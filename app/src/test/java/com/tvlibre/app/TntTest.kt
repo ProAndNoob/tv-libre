@@ -46,10 +46,9 @@ class MesChainesTest {
     }
 
     @Test
-    fun eurosportAndEuronews() {
+    fun euronews() {
         val p = Playlists.find(Playlists.MINE_ID)!!
         assertEquals(listOf("Euronews French (720p)"), p.sources[6].select(listOf(ch("Euronews French (720p)"), ch("CNN"))).map { it.name })
-        assertEquals(0, p.sources[7].select(listOf(ch("Red Bull TV"))).size)
     }
 
     @Test

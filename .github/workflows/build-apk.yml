@@ -21,14 +21,6 @@ jobs:
 
       - uses: gradle/actions/setup-gradle@v4
 
-      - name: Chaînes TNT disponibles dans iptv-org (info)
-        run: curl -s https://iptv-org.github.io/iptv/countries/fr.m3u | grep -iE ',(TF1|France [2345]|M6|Arte|LCP|Public S|W9|TMC|TFX|Gulli|BFM|CNews|LCI|France ?info|CStar|T18|Novo|6ter|RMC|Ch.rie|Canal\+|Paris Pr|C8|NRJ|L.(É|E)quipe)' || true
-
-      - name: Algérie, Tunisie, Euronews, Eurosport dans iptv-org (info)
-        run: |
-          for f in countries/dz countries/tn countries/ma countries/sa countries/qa countries/ca; do echo "== $f"; curl -s https://iptv-org.github.io/iptv/$f.m3u | grep '^#EXTINF' | sed 's/.*,//'; done
-          echo "== euronews / eurosport"; curl -s https://iptv-org.github.io/iptv/index.m3u | grep -iE ',(euronews|eurosport)' | sed 's/.*,//' || true
-
       - name: Tests du parseur M3U
         run: ./gradlew testDebugUnitTest
 

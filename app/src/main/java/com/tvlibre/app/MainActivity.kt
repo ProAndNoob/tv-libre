@@ -86,9 +86,10 @@ class MainActivity : AppCompatActivity() {
         lifecycleScope.launch {
             val errors = mutableListOf<String>()
             val result = withContext(Dispatchers.IO) {
+                val downloaded = mutableMapOf<String, List<Channel>>() // une seule fois par URL
                 sources.flatMap { src ->
                     try {
-                        src.select(M3uParser.parse(download(src.url)))
+                        src.select(downloaded.getOrPut(src.url) { M3uParser.parse(download(src.url)) })
                     } catch (e: Exception) {
                         errors += e.message ?: e.javaClass.simpleName
                         emptyList()
