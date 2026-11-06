@@ -44,6 +44,8 @@ object Playlists {
                 Source("$IPTV_ORG/countries/sa.m3u", named("La Mecque - Coran & Sunnah", "quran", "qur'an", "coran", "sunnah", "makkah", "mecque", "madinah")),
                 Source("$IPTV_ORG/categories/news.m3u", named("Al Jazeera", "jazeera")),
                 Source("$IPTV_ORG/categories/news.m3u", named("Euronews", "euronews")),
+                Source("$IPTV_ORG/countries/ch.m3u", allAs("Suisse", Ranking.SWITZERLAND)),
+                Source("$IPTV_ORG/countries/be.m3u", allAs("Belgique", Ranking.BELGIUM)),
                 Source("$IPTV_ORG/countries/ca.m3u", allAs("Canada", Ranking.CANADA)),
             ),
             sortGroups = false,
@@ -81,6 +83,8 @@ object Ranking {
         listOf("al aoula", "alaoula"), listOf("2m"), listOf("arryadia", "arriadia"), listOf("athaqafia", "assaqafia"),
         listOf("al maghribia", "almaghribia"), listOf("assadissa", "mohammed vi"), listOf("tamazight"), listOf("laayoune"),
     )
+    val SWITZERLAND = listOf(listOf("rts 1", "rts un"), listOf("rts 2", "rts deux"), listOf("srf 1"), listOf("srf zwei", "srf 2"), listOf("rsi la 1", "rsi"))
+    val BELGIUM = listOf(listOf("la une"), listOf("tipik"), listOf("la trois"), listOf("rtl tvi"), listOf("een"), listOf("canvas"))
     val CANADA = listOf(listOf("ici tele", "ici télé", "radio-canada"), listOf("cbc"), listOf("tele-quebec", "télé-québec"), listOf("tva"), listOf("tv5", "unis"))
 
     fun rank(c: Channel, firsts: List<List<String>>): Int {

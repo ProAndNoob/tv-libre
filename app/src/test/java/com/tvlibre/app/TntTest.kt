@@ -70,6 +70,13 @@ class MesChainesTest {
     }
 
     @Test
+    fun swissAndBelgian() {
+        val p = Playlists.find(Playlists.MINE_ID)!!
+        assertEquals(listOf("RTS 1 (1080p)", "Léman Bleu"), p.sources[7].select(listOf(ch("Léman Bleu"), ch("RTS 1 (1080p)"))).map { it.name })
+        assertEquals("Belgique", p.sources[8].select(listOf(ch("La Une (720p)"))).first().group)
+    }
+
+    @Test
     fun writeThenParseKeepsChannels() {
         val list = listOf(Channel("TF1 (1080p)", "http://a/b.m3u8", "http://l.png", "TNT France", "TF1.fr"))
         assertEquals(list, M3uParser.parse(M3uParser.write(list)))
