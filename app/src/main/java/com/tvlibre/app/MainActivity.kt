@@ -1,0 +1,186 @@
+package com.tvlibre.app
+
+import android.content.Intent
+import android.net.Uri
+import android.os.Bundle
+import android.text.Editable
+import android.text.TextWatcher
+import android.view.View
+import android.widget.AdapterView
+import android.widget.ArrayAdapter
+import android.widget.EditText
+import android.widget.Spinner
+import android.widget.TextView
+import android.widget.Toast
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.appcompat.app.AlertDialog
+import androidx.appcompat.app.AppCompatActivity
+import androidx.lifecycle.lifecycleScope
+import androidx.recyclerview.widget.LinearLayoutManager
+import androidx.recyclerview.widget.RecyclerView
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import java.net.HttpURLConnection
+import java.net.URL
+
+class MainActivity : AppCompatActivity() {
+
+    private lateinit var prefs: Prefs
+    private lateinit var adapter: ChannelAdapter
+    private lateinit var search: EditText
+    private lateinit var category: Spinner
+    private lateinit var status: TextView
+
+    private var channels: List<Channel> = emptyList()
+    private var visible: List<Channel> = emptyList()
+    private var categories: List<String> = emptyList()
+
+    private val openFile = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri: Uri? ->
+        uri ?: return@registerForActivityResult
+        val text = contentResolver.openInputStream(uri)?.bufferedReader()?.use { it.readText() }
+        if (text != null) {
+            prefs.cachedPlaylist = text
+            prefs.playlistUrl = uri.toString()
+            useText(text)
+        }
+    }
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        setContentView(R.layout.activity_main)
+        prefs = Prefs(this)
+
+        search = findViewById(R.id.search)
+        category = findViewById(R.id.category)
+        status = findViewById(R.id.status)
+
+        adapter = ChannelAdapter(onClick = ::play, onStar = ::toggleFavorite)
+        findViewById<RecyclerView>(R.id.list).apply {
+            layoutManager = LinearLayoutManager(this@MainActivity)
+            adapter = this@MainActivity.adapter
+        }
+
+        search.addTextChangedListener(object : TextWatcher {
+            override fun afterTextChanged(s: Editable?) = applyFilter()
+            override fun beforeTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
+            override fun onTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
+        })
+        category.onItemSelectedListener = object : AdapterView.OnItemSelectedListener {
+            override fun onItemSelected(p: AdapterView<*>?, v: View?, pos: Int, id: Long) = applyFilter()
+            override fun onNothingSelected(p: AdapterView<*>?) {}
+        }
+        findViewById<View>(R.id.playlistButton).setOnClickListener { choosePlaylist() }
+
+        // Affiche tout de suite la playlist en cache, puis la met à jour depuis Internet.
+        prefs.cachedPlaylist?.let { useText(it) }
+        val url = prefs.playlistUrl
+        if (url.startsWith("http")) load(url)
+    }
+
+    private fun load(url: String) {
+        status.text = getString(R.string.loading)
+        lifecycleScope.launch {
+            try {
+                val text = withContext(Dispatchers.IO) { download(url) }
+                prefs.playlistUrl = url
+                prefs.cachedPlaylist = text
+                useText(text)
+            } catch (e: Exception) {
+                status.text = getString(R.string.load_error, e.message ?: e.javaClass.simpleName)
+            }
+        }
+    }
+
+    private fun download(url: String): String {
+        var current = URL(url)
+        repeat(5) { // suit les redirections, y compris http <-> https
+            val conn = (current.openConnection() as HttpURLConnection).apply {
+                connectTimeout = 15_000
+                readTimeout = 30_000
+                instanceFollowRedirects = false
+                setRequestProperty("User-Agent", "TVLibre/1.0 (Android)")
+            }
+            try {
+                when (conn.responseCode) {
+                    in 200..299 -> return conn.inputStream.bufferedReader().use { it.readText() }
+                    in 300..399 -> current = URL(current, conn.getHeaderField("Location"))
+                    else -> throw Exception("HTTP ${conn.responseCode}")
+                }
+            } finally {
+                conn.disconnect()
+            }
+        }
+        throw Exception("Trop de redirections")
+    }
+
+    private fun useText(text: String) {
+        channels = M3uParser.parse(text)
+        val groups = channels.map { it.group }.distinct().sortedWith(String.CASE_INSENSITIVE_ORDER)
+        categories = listOf(getString(R.string.all_categories), getString(R.string.favorites)) + groups
+        category.adapter = ArrayAdapter(this, android.R.layout.simple_spinner_dropdown_item, categories)
+        applyFilter()
+    }
+
+    private fun applyFilter() {
+        val q = search.text.toString().trim()
+        val pos = category.selectedItemPosition.coerceAtLeast(0)
+        val favs = prefs.favorites
+        visible = channels.filter { c ->
+            (q.isEmpty() || c.name.contains(q, ignoreCase = true)) &&
+                when (pos) {
+                    0 -> true
+                    1 -> c.url in favs
+                    else -> c.group == categories.getOrNull(pos)
+                }
+        }
+        status.text = getString(R.string.count, visible.size, channels.size)
+        adapter.submit(visible, favs)
+    }
+
+    private fun play(c: Channel) {
+        startActivity(
+            Intent(this, PlayerActivity::class.java)
+                .putExtra(PlayerActivity.EXTRA_URLS, ArrayList(visible.map { it.url }))
+                .putExtra(PlayerActivity.EXTRA_NAMES, ArrayList(visible.map { it.name }))
+                .putExtra(PlayerActivity.EXTRA_INDEX, visible.indexOf(c))
+        )
+    }
+
+    private fun toggleFavorite(c: Channel) {
+        val added = prefs.toggleFavorite(c.url)
+        Toast.makeText(this, if (added) R.string.fav_added else R.string.fav_removed, Toast.LENGTH_SHORT).show()
+        applyFilter()
+    }
+
+    private fun choosePlaylist() {
+        val labels = Playlists.presets.map { it.first } +
+            getString(R.string.custom_url) + getString(R.string.open_file)
+        AlertDialog.Builder(this)
+            .setTitle(R.string.playlist)
+            .setItems(labels.toTypedArray()) { _, which ->
+                when {
+                    which < Playlists.presets.size -> load(Playlists.presets[which].second)
+                    which == Playlists.presets.size -> askCustomUrl()
+                    else -> openFile.launch(arrayOf("*/*"))
+                }
+            }
+            .show()
+    }
+
+    private fun askCustomUrl() {
+        val input = EditText(this).apply {
+            hint = "https://…/playlist.m3u"
+            setText(prefs.playlistUrl.takeIf { it.startsWith("http") })
+        }
+        AlertDialog.Builder(this)
+            .setTitle(R.string.custom_url)
+            .setView(input)
+            .setPositiveButton(R.string.ok) { _, _ ->
+                val url = input.text.toString().trim()
+                if (url.startsWith("http")) load(url)
+            }
+            .setNegativeButton(R.string.cancel, null)
+            .show()
+    }
+}

@@ -1,0 +1,28 @@
+package com.tvlibre.app
+
+import android.content.Context
+
+/** Stockage local : dernière playlist, favoris, cache de la playlist. */
+class Prefs(context: Context) {
+    private val sp = context.getSharedPreferences("tvlibre", Context.MODE_PRIVATE)
+    private val cacheFile = java.io.File(context.cacheDir, "playlist.m3u")
+
+    var playlistUrl: String
+        get() = sp.getString("playlist", null) ?: Playlists.default
+        set(v) = sp.edit().putString("playlist", v).apply()
+
+    var favorites: Set<String>
+        get() = sp.getStringSet("favorites", emptySet())!!.toSet()
+        set(v) = sp.edit().putStringSet("favorites", v).apply()
+
+    fun toggleFavorite(url: String): Boolean {
+        val f = favorites.toMutableSet()
+        val added = f.add(url) || run { f.remove(url); false }
+        favorites = f
+        return added
+    }
+
+    var cachedPlaylist: String?
+        get() = if (cacheFile.exists()) cacheFile.readText() else null
+        set(v) { if (v == null) cacheFile.delete() else cacheFile.writeText(v) }
+}

@@ -1,0 +1,17 @@
+<resources>
+    <string name="app_name">TV Libre</string>
+    <string name="search_hint">Rechercher une chaîne…</string>
+    <string name="all_categories">Toutes les catégories</string>
+    <string name="favorites">★ Favoris</string>
+    <string name="loading">Chargement de la playlist…</string>
+    <string name="load_error">Impossible de charger la playlist : %1$s</string>
+    <string name="count">%1$d chaîne(s) sur %2$d</string>
+    <string name="playlist">Playlist</string>
+    <string name="custom_url">URL personnalisée</string>
+    <string name="open_file">Ouvrir un fichier .m3u</string>
+    <string name="ok">OK</string>
+    <string name="cancel">Annuler</string>
+    <string name="stream_error">Flux indisponible pour le moment. Essaie une autre chaîne.</string>
+    <string name="fav_added">Ajoutée aux favoris</string>
+    <string name="fav_removed">Retirée des favoris</string>
+</resources>

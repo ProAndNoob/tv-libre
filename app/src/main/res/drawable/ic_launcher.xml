@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Icône simple : un écran de TV bleu -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp" android:height="108dp"
+    android:viewportWidth="108" android:viewportHeight="108">
+    <path android:fillColor="#FF0F1115" android:pathData="M0,0h108v108h-108z" />
+    <path android:fillColor="#FF4F8CFF" android:pathData="M22,32h64a6,6 0,0 1,6 6v34a6,6 0,0 1,-6 6h-64a6,6 0,0 1,-6 -6v-34a6,6 0,0 1,6 -6z" />
+    <path android:fillColor="#FFFFFFFF" android:pathData="M48,43l16,12l-16,12z" />
+    <path android:fillColor="#FF4F8CFF" android:pathData="M40,82h28v4h-28z" />
+    <path android:fillColor="#FF4F8CFF" android:pathData="M42,22l12,10l12,-10" android:strokeColor="#FF4F8CFF" android:strokeWidth="3" />
+</vector>

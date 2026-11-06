@@ -1,0 +1,58 @@
+<!doctype html>
+<html lang="fr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>TV Libre</title>
+  <link rel="stylesheet" href="style.css">
+  <!-- hls.js : lecture des flux HLS (.m3u8) dans Chrome, Firefox, Edge -->
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/hls.js/1.5.13/hls.min.js"></script>
+</head>
+<body>
+  <header class="topbar">
+    <h1>📺 TV Libre</h1>
+    <form id="playlist-form" class="playlist-form">
+      <select id="preset" aria-label="Playlist prédéfinie">
+        <option value="https://iptv-org.github.io/iptv/countries/fr.m3u">France (iptv-org)</option>
+        <option value="https://iptv-org.github.io/iptv/countries/dz.m3u">Algérie (iptv-org)</option>
+        <option value="https://iptv-org.github.io/iptv/countries/ma.m3u">Maroc (iptv-org)</option>
+        <option value="https://iptv-org.github.io/iptv/countries/tn.m3u">Tunisie (iptv-org)</option>
+        <option value="https://iptv-org.github.io/iptv/languages/ara.m3u">Langue arabe (iptv-org)</option>
+        <option value="https://iptv-org.github.io/iptv/languages/fra.m3u">Langue française (iptv-org)</option>
+        <option value="https://iptv-org.github.io/iptv/categories/news.m3u">Infos, monde (iptv-org)</option>
+        <option value="custom">URL personnalisée…</option>
+      </select>
+      <input id="custom-url" type="url" placeholder="https://…/playlist.m3u" hidden>
+      <button type="submit">Charger</button>
+      <label class="file-btn">Fichier .m3u<input id="file-input" type="file" accept=".m3u,.m3u8,audio/x-mpegurl" hidden></label>
+    </form>
+  </header>
+
+  <main class="layout">
+    <section class="player-zone">
+      <div class="video-wrap">
+        <video id="video" controls playsinline></video>
+        <div id="overlay" class="overlay">Choisis une chaîne dans la liste</div>
+      </div>
+      <div class="now-playing">
+        <img id="np-logo" alt="" hidden>
+        <div>
+          <div id="np-name" class="np-name">Aucune chaîne</div>
+          <div id="np-group" class="np-group"></div>
+        </div>
+        <button id="fav-toggle" class="fav-btn" title="Ajouter aux favoris" hidden>☆</button>
+      </div>
+    </section>
+
+    <aside class="sidebar">
+      <input id="search" type="search" placeholder="Rechercher une chaîne…" aria-label="Rechercher">
+      <select id="category" aria-label="Catégorie"><option value="">Toutes les catégories</option></select>
+      <div id="status" class="status">Chargement…</div>
+      <ul id="channel-list" class="channel-list"></ul>
+    </aside>
+  </main>
+
+  <script src="m3u.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>
