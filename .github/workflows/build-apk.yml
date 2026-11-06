@@ -5,6 +5,9 @@ on:
     branches: [main]
   workflow_dispatch:
 
+permissions:
+  contents: write
+
 jobs:
   build:
     runs-on: ubuntu-latest
@@ -28,3 +31,12 @@ jobs:
         with:
           name: TVLibre-apk
           path: app/build/outputs/apk/release/*.apk
+
+      # Publie l'APK dans « Releases » : lien direct à ouvrir sur le téléphone.
+      - name: Publier l'APK
+        run: |
+          cp app/build/outputs/apk/release/app-release.apk TVLibre.apk
+          gh release delete latest --yes --cleanup-tag || true
+          gh release create latest TVLibre.apk --title "TV Libre (dernière version)" --notes "Télécharge TVLibre.apk et ouvre-le sur ton téléphone Android."
+        env:
+          GH_TOKEN: ${{ github.token }}
