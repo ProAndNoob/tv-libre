@@ -19,6 +19,10 @@ class Prefs(context: Context) {
         get() = sp.getString("playlist", null) ?: Playlists.default
         set(v) = sp.edit().putString("playlist", v).apply()
 
+    var quality: Quality.Mode
+        get() = runCatching { Quality.Mode.valueOf(sp.getString("quality", null) ?: "SD") }.getOrDefault(Quality.Mode.SD)
+        set(v) = sp.edit().putString("quality", v.name).apply()
+
     var favorites: Set<String>
         get() = sp.getStringSet("favorites", emptySet())!!.toSet()
         set(v) = sp.edit().putStringSet("favorites", v).apply()

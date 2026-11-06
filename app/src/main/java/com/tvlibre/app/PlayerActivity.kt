@@ -61,10 +61,14 @@ class PlayerActivity : AppCompatActivity() {
         player = ExoPlayer.Builder(this)
             .setMediaSourceFactory(DefaultMediaSourceFactory(this).setDataSourceFactory(http))
             .build().also { p ->
-                // Qualité HD : toujours choisir la meilleure version du flux (1080p, 720p…).
-                p.trackSelectionParameters = p.trackSelectionParameters.buildUpon()
-                    .setForceHighestSupportedBitrate(true)
-                    .build()
+                // Qualité : SD = bas débit (480p max), HD = toujours la meilleure, Auto = selon la connexion.
+                val params = p.trackSelectionParameters.buildUpon()
+                when (Prefs(this).quality) {
+                    Quality.Mode.SD -> params.setMaxVideoSize(854, 480).setMaxVideoBitrate(1_500_000)
+                    Quality.Mode.HD -> params.setForceHighestSupportedBitrate(true)
+                    Quality.Mode.AUTO -> Unit
+                }
+                p.trackSelectionParameters = params.build()
                 playerView.player = p
                 p.addListener(object : Player.Listener {
                     override fun onPlayerError(e: PlaybackException) {

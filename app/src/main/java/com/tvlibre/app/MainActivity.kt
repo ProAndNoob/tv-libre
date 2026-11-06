@@ -50,6 +50,7 @@ class MainActivity : AppCompatActivity() {
         super.onCreate(savedInstanceState)
         setContentView(R.layout.activity_main)
         prefs = Prefs(this)
+        Quality.mode = prefs.quality
 
         search = findViewById(R.id.search)
         category = findViewById(R.id.category)
@@ -71,6 +72,18 @@ class MainActivity : AppCompatActivity() {
             override fun onNothingSelected(p: AdapterView<*>?) {}
         }
         findViewById<View>(R.id.playlistButton).setOnClickListener { choosePlaylist() }
+        val qualityButton = findViewById<TextView>(R.id.qualityButton)
+        qualityButton.text = getString(R.string.quality, Quality.mode.label)
+        qualityButton.setOnClickListener {
+            // SD -> Auto -> HD -> SD
+            val modes = Quality.Mode.values()
+            val next = modes[(Quality.mode.ordinal + 1) % modes.size]
+            Quality.mode = next
+            prefs.quality = next
+            qualityButton.text = getString(R.string.quality, next.label)
+            Toast.makeText(this, getString(R.string.quality_help, next.label), Toast.LENGTH_SHORT).show()
+            load(prefs.playlistUrl)
+        }
 
         // Affiche tout de suite la playlist en cache, puis la met à jour depuis Internet.
         prefs.cachedPlaylist?.let { useText(it) }

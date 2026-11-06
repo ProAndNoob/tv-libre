@@ -130,6 +130,11 @@ object Tnt {
 
 /** Garde la meilleure qualité quand une chaîne existe en plusieurs versions (1080p, 720p, 480p…). */
 object Quality {
+    enum class Mode(val label: String) { SD("SD"), AUTO("Auto"), HD("HD") }
+
+    /** Mode choisi par l'utilisateur (SD = bas débit, HD = meilleure qualité, Auto = selon la connexion). */
+    @Volatile var mode: Mode = Mode.SD
+
     fun height(name: String): Int =
         Regex("""(\d{3,4})p""").find(name)?.groupValues?.get(1)?.toIntOrNull()
             ?: when {
@@ -141,5 +146,11 @@ object Quality {
 
     fun bestPerChannel(list: List<Channel>): List<Channel> =
         list.groupBy { Tnt.key(it.name) + "|" + it.tvgId.substringBefore('@') }
-            .values.map { versions -> versions.maxBy { height(it.name) } }
+            .values.map { versions ->
+                when (mode) {
+                    // SD : la plus petite version connue (480p, 576p…), sinon celle qui existe.
+                    Mode.SD -> versions.minBy { height(it.name).let { h -> if (h == 0) 9999 else h } }
+                    else -> versions.maxBy { height(it.name) }
+                }
+            }
 }

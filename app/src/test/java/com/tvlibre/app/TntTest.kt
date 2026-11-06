@@ -7,7 +7,19 @@ class TntTest {
     private fun ch(name: String, id: String = "") = Channel(name = name, url = "http://x/$name", tvgId = id)
 
     @Test
+    fun sdModeKeepsLowestVersion() {
+        Quality.mode = Quality.Mode.SD
+        try {
+            val out = Quality.bestPerChannel(listOf(ch("France 2 (1080p)", "France2.fr"), ch("France 2 (480p)", "France2.fr"), ch("TF1 (1080p)", "TF1.fr")))
+            assertEquals(listOf("France 2 (480p)", "TF1 (1080p)"), out.map { it.name })
+        } finally {
+            Quality.mode = Quality.Mode.HD
+        }
+    }
+
+    @Test
     fun keepsTntInOrderWithBestQuality() {
+        Quality.mode = Quality.Mode.HD
         val all = listOf(
             ch("Arte (720p)", "Arte.fr@SD"),
             ch("France 2 (480p) [Geo-blocked]", "France2.fr"),
@@ -36,6 +48,9 @@ class TntTest {
 
 class MesChainesTest {
     private fun ch(name: String) = Channel(name = name, url = "http://x/$name")
+
+    @org.junit.Before
+    fun hd() { Quality.mode = Quality.Mode.HD }
 
     @Test
     fun algeriaPublicChannelsFirst() {

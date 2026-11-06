@@ -14,4 +14,6 @@
     <string name="stream_error">Flux indisponible pour le moment. Essaie une autre chaîne.</string>
     <string name="fav_added">Ajoutée aux favoris</string>
     <string name="fav_removed">Retirée des favoris</string>
+    <string name="quality">Qualité : %1$s</string>
+    <string name="quality_help">Qualité %1$s (SD = bas débit, HD = haute qualité, Auto = selon ta connexion)</string>
 </resources>
