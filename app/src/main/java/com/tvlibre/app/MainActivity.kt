@@ -74,21 +74,34 @@ class MainActivity : AppCompatActivity() {
 
         // Affiche tout de suite la playlist en cache, puis la met à jour depuis Internet.
         prefs.cachedPlaylist?.let { useText(it) }
-        val url = prefs.playlistUrl
-        if (url.startsWith("http")) load(url)
+        val key = prefs.playlistUrl
+        if (key.startsWith("http") || Playlists.find(key) != null) load(key)
     }
 
-    private fun load(url: String) {
+    /** [key] : id d'une playlist proposée, ou URL personnalisée. */
+    private fun load(key: String) {
+        val preset = Playlists.find(key)
+        val sources = preset?.sources ?: listOf(Source(key))
         status.text = getString(R.string.loading)
         lifecycleScope.launch {
-            try {
-                val text = withContext(Dispatchers.IO) { download(url) }
-                prefs.playlistUrl = url
-                prefs.cachedPlaylist = text
-                useText(text)
-            } catch (e: Exception) {
-                status.text = getString(R.string.load_error, e.message ?: e.javaClass.simpleName)
+            val errors = mutableListOf<String>()
+            val result = withContext(Dispatchers.IO) {
+                sources.flatMap { src ->
+                    try {
+                        src.select(M3uParser.parse(download(src.url)))
+                    } catch (e: Exception) {
+                        errors += e.message ?: e.javaClass.simpleName
+                        emptyList()
+                    }
+                }
             }
+            if (result.isEmpty() && errors.isNotEmpty()) {
+                status.text = getString(R.string.load_error, errors.first())
+                return@launch
+            }
+            prefs.playlistUrl = preset?.id ?: key
+            prefs.cachedPlaylist = M3uParser.write(result)
+            useChannels(result)
         }
     }
 
@@ -114,9 +127,13 @@ class MainActivity : AppCompatActivity() {
         throw Exception("Trop de redirections")
     }
 
-    private fun useText(text: String) {
-        channels = M3uParser.parse(text)
-        val groups = channels.map { it.group }.distinct().sortedWith(String.CASE_INSENSITIVE_ORDER)
+    private fun useText(text: String) = useChannels(M3uParser.parse(text))
+
+    private fun useChannels(list: List<Channel>) {
+        channels = list
+        val sort = Playlists.find(prefs.playlistUrl)?.sortGroups ?: true
+        val groups = channels.map { it.group }.distinct()
+            .let { if (sort) it.sortedWith(String.CASE_INSENSITIVE_ORDER) else it }
         categories = listOf(getString(R.string.all_categories), getString(R.string.favorites)) + groups
         category.adapter = ArrayAdapter(this, android.R.layout.simple_spinner_dropdown_item, categories)
         applyFilter()
@@ -154,13 +171,13 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun choosePlaylist() {
-        val labels = Playlists.presets.map { it.first } +
+        val labels = Playlists.presets.map { it.label } +
             getString(R.string.custom_url) + getString(R.string.open_file)
         AlertDialog.Builder(this)
             .setTitle(R.string.playlist)
             .setItems(labels.toTypedArray()) { _, which ->
                 when {
-                    which < Playlists.presets.size -> load(Playlists.presets[which].second)
+                    which < Playlists.presets.size -> load(Playlists.presets[which].id)
                     which == Playlists.presets.size -> askCustomUrl()
                     else -> openFile.launch(arrayOf("*/*"))
                 }

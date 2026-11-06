@@ -54,6 +54,16 @@ object M3uParser {
         return result
     }
 
+    /** Écrit une liste de chaînes au format M3U (pour le cache). */
+    fun write(channels: List<Channel>): String = buildString {
+        appendLine("#EXTM3U")
+        for (c in channels) {
+            fun q(v: String) = v.replace("\"", "'")
+            appendLine("#EXTINF:-1 tvg-id=\"${q(c.tvgId)}\" tvg-logo=\"${q(c.logo)}\" group-title=\"${q(c.group)}\",${c.name}")
+            appendLine(c.url)
+        }
+    }
+
     private fun nameAfterComma(line: String): String {
         var inQuotes = false
         var lastComma = -1

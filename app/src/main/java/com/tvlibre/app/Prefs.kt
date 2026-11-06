@@ -7,6 +7,14 @@ class Prefs(context: Context) {
     private val sp = context.getSharedPreferences("tvlibre", Context.MODE_PRIVATE)
     private val cacheFile = java.io.File(context.cacheDir, "playlist.m3u")
 
+    init {
+        // Version 2 : « Mes chaînes » devient la playlist par défaut (une seule fois).
+        if (sp.getInt("defaults", 1) < 2) {
+            sp.edit().putString("playlist", Playlists.default).putInt("defaults", 2).apply()
+            cacheFile.delete()
+        }
+    }
+
     var playlistUrl: String
         get() = sp.getString("playlist", null) ?: Playlists.default
         set(v) = sp.edit().putString("playlist", v).apply()
