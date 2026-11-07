@@ -21,7 +21,8 @@ Fonctions :
 • Réglage de qualité : SD (économise les données), Auto ou HD
 • Android TV et box TV : navigation à la télécommande, CH+ / CH- pour zapper
 • Démarrage rapide grâce à la dernière playlist gardée en mémoire
-• Aucun compte, aucune publicité, aucune collecte de données
+• Aucun compte à créer
+• Application gratuite, financée par la publicité
 
 Une démo avec des vidéos de test est incluse pour essayer le lecteur.
 
@@ -41,9 +42,16 @@ URL de la page confidentialite.html (une fois en ligne).
 **Accès à l'application** : « Toutes les fonctionnalités sont disponibles sans accès spécial ».
 Instructions pour les testeurs : « Appuyez sur Playlist > Démo (vidéos de test) pour essayer le lecteur. L'application ne contient aucune chaîne : l'utilisateur ajoute sa propre playlist M3U. »
 
-**Annonces** : Non, l'application ne contient pas d'annonces.
+**Annonces** : Oui, l'application contient des annonces (Google AdMob).
 
-**Sécurité des données** : L'application ne collecte ni ne partage aucune donnée utilisateur. (Tout reste sur l'appareil.)
+**Identifiant publicitaire** : Oui, l'application l'utilise (publicité).
+
+**Sécurité des données** (à cause d'AdMob) :
+- Données collectées et partagées : oui
+- Chiffrées pendant le transfert : oui ; suppression possible : non (pas de compte)
+- Types : « Identifiants de l'appareil ou autres » (identifiant publicitaire), « Activité dans les applis » (interactions avec l'appli), « Infos et performances de l'appli » (diagnostics, journaux de plantage)
+- Utilisations : Publicité ou marketing, Analyses, Prévention des fraudes et sécurité
+- Collecte obligatoire (pas facultative)
 
 **Classification du contenu** : Catégorie « Utilitaire / Productivité ». Répondre Non à toutes les questions de contenu (violence, etc.). Remarque : l'application lit du contenu ajouté par l'utilisateur.
 

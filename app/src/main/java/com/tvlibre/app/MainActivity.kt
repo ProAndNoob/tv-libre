@@ -93,6 +93,8 @@ class MainActivity : AppCompatActivity() {
             load(prefs.playlistUrl)
         }
 
+        Ads.start(this, findViewById(R.id.adBanner))
+
         // Affiche tout de suite la playlist en cache, puis la met à jour depuis Internet.
         prefs.cachedPlaylist?.let { useText(it) }
         val key = prefs.playlistUrl
@@ -179,7 +181,7 @@ class MainActivity : AppCompatActivity() {
         adapter.submit(visible, favs)
     }
 
-    private fun play(c: Channel) {
+    private fun play(c: Channel) = Ads.beforePlay(this) {
         startActivity(
             Intent(this, PlayerActivity::class.java)
                 .putExtra(PlayerActivity.EXTRA_URLS, ArrayList(visible.map { it.url }))
@@ -195,15 +197,18 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun choosePlaylist() {
+        val privacy = Ads.privacyOptionsAvailable()
         val labels = Playlists.presets.map { it.label } +
-            getString(R.string.custom_url) + getString(R.string.open_file)
+            getString(R.string.custom_url) + getString(R.string.open_file) +
+            (if (privacy) listOf(getString(R.string.privacy_options)) else emptyList())
         AlertDialog.Builder(this)
             .setTitle(R.string.playlist)
             .setItems(labels.toTypedArray()) { _, which ->
                 when {
                     which < Playlists.presets.size -> load(Playlists.presets[which].id)
                     which == Playlists.presets.size -> askCustomUrl()
-                    else -> openFile.launch(arrayOf("*/*"))
+                    which == Playlists.presets.size + 1 -> openFile.launch(arrayOf("*/*"))
+                    else -> Ads.showPrivacyOptions(this)
                 }
             }
             .show()

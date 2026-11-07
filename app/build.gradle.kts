@@ -11,8 +11,8 @@ android {
         applicationId = "com.tvlibre.app"
         minSdk = 21
         targetSdk = 36
-        versionCode = 5
-        versionName = "1.4"
+        versionCode = 6
+        versionName = "1.5"
     }
 
     buildFeatures {
@@ -44,6 +44,11 @@ android {
         create("play") {
             dimension = "store"
             buildConfigField("boolean", "WITH_PRESETS", "false")
+            // Publicité AdMob. Ce sont les identifiants de TEST de Google :
+            // à remplacer par ceux du compte AdMob avant de publier.
+            manifestPlaceholders["admobAppId"] = "ca-app-pub-3940256099942544~3347511713"
+            buildConfigField("String", "ADMOB_BANNER_ID", "\"ca-app-pub-3940256099942544/9214589741\"")
+            buildConfigField("String", "ADMOB_INTERSTITIAL_ID", "\"ca-app-pub-3940256099942544/1033173712\"")
             signingConfig = if (uploadKeystore != null) signingConfigs.getByName("upload") else null
         }
     }
@@ -74,6 +79,10 @@ dependencies {
     implementation("androidx.lifecycle:lifecycle-runtime-ktx:2.8.7")
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.9.0")
     implementation("io.coil-kt:coil:2.7.0")
+
+    // Publicité : seulement dans la version Play Store.
+    "playImplementation"("com.google.android.gms:play-services-ads:23.6.0")
+    "playImplementation"("com.google.android.ump:user-messaging-platform:3.1.0")
 
     testImplementation("junit:junit:4.13.2")
 }

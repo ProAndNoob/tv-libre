@@ -75,4 +75,11 @@
         android:clipToPadding="false"
         android:paddingHorizontal="8dp"
         android:paddingBottom="16dp" />
+
+    <!-- Bannière publicitaire (version Play Store seulement) -->
+    <FrameLayout
+        android:id="@+id/adBanner"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:visibility="gone" />
 </LinearLayout>
