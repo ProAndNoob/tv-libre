@@ -3,6 +3,7 @@ name: Compiler l'APK
 on:
   push:
     branches: [main]
+  pull_request:
   workflow_dispatch:
 
 permissions:
@@ -22,20 +23,24 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
 
       - name: Tests du parseur M3U
-        run: ./gradlew testDebugUnitTest
+        run: ./gradlew testDirectDebugUnitTest testPlayDebugUnitTest
 
       - name: Compiler l'APK
-        run: ./gradlew assembleRelease
+        run: ./gradlew assembleDirectRelease
+
+      - name: Vérifier la version Play Store (sans signature)
+        run: ./gradlew bundlePlayRelease
 
       - uses: actions/upload-artifact@v4
         with:
           name: TVLibre-apk
-          path: app/build/outputs/apk/release/*.apk
+          path: app/build/outputs/apk/direct/release/*.apk
 
       # Publie l'APK dans « Releases » : lien direct à ouvrir sur le téléphone.
       - name: Publier l'APK
+        if: github.event_name != 'pull_request'
         run: |
-          cp app/build/outputs/apk/release/app-release.apk TVLibre.apk
+          cp app/build/outputs/apk/direct/release/app-direct-release.apk TVLibre.apk
           gh release delete latest --yes --cleanup-tag || true
           gh release create latest TVLibre.apk --title "TV Libre (dernière version)" --notes "Télécharge TVLibre.apk et ouvre-le sur ton téléphone Android."
         env:

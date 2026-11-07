@@ -15,6 +15,8 @@ import android.widget.Toast
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowInsetsCompat
 import androidx.lifecycle.lifecycleScope
 import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.RecyclerView
@@ -49,6 +51,12 @@ class MainActivity : AppCompatActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         setContentView(R.layout.activity_main)
+        // Android 15+ : l'appli s'affiche sous les barres système, on garde une marge.
+        ViewCompat.setOnApplyWindowInsetsListener(findViewById(R.id.root)) { v, insets ->
+            val bars = insets.getInsets(WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout())
+            v.setPadding(bars.left, bars.top, bars.right, bars.bottom)
+            insets
+        }
         prefs = Prefs(this)
         Quality.mode = prefs.quality
 
@@ -89,6 +97,7 @@ class MainActivity : AppCompatActivity() {
         prefs.cachedPlaylist?.let { useText(it) }
         val key = prefs.playlistUrl
         if (key.startsWith("http") || Playlists.find(key) != null) load(key)
+        else if (prefs.cachedPlaylist == null) status.text = getString(R.string.empty_hint)
     }
 
     /** [key] : id d'une playlist proposée, ou URL personnalisée. */
@@ -120,6 +129,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun download(url: String): String {
+        if (url == Playlists.DEMO_URL) return Playlists.DEMO_M3U
         var current = URL(url)
         repeat(5) { // suit les redirections, y compris http <-> https
             val conn = (current.openConnection() as HttpURLConnection).apply {

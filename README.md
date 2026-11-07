@@ -30,13 +30,20 @@ ou de ta propre playlist.
 
 ### Option 3 : ligne de commande
 ```bash
-./gradlew assembleRelease   # APK dans app/build/outputs/apk/release/
-./gradlew testDebugUnitTest # tests du lecteur de playlist
+./gradlew assembleDirectRelease   # APK dans app/build/outputs/apk/direct/release/
+./gradlew testDirectDebugUnitTest # tests du lecteur de playlist
 ```
 (nécessite le SDK Android, variable `ANDROID_HOME`).
 
 > L'APK « release » est signée avec la clé de debug pour s'installer directement.
-> Pour le Play Store, crée ta propre clé de signature.
+
+## Deux versions
+- **direct** : l'APK à installer soi-même, avec les playlists prêtes (« Mes chaînes »…).
+- **play** : la version Google Play. Simple lecteur, aucune chaîne fournie
+  (seulement une démo avec des vidéos de test). L'action **« Fichier Play Store (AAB) »**
+  la construit et la signe si les secrets `TVLIBRE_KEYSTORE_BASE64` et
+  `TVLIBRE_KEYSTORE_PASSWORD` existent. Textes de la fiche et politique de
+  confidentialité : dossier `docs/play-store/`.
 
 ## Structure
 ```

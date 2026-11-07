@@ -16,4 +16,5 @@
     <string name="fav_removed">Retirée des favoris</string>
     <string name="quality">Qualité : %1$s</string>
     <string name="quality_help">Qualité %1$s (SD = bas débit, HD = haute qualité, Auto = selon ta connexion)</string>
+    <string name="empty_hint">TV Libre ne fournit aucune chaîne. Appuie sur « Playlist » pour ajouter ta playlist M3U (lien ou fichier).</string>
 </resources>
