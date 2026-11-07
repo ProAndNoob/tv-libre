@@ -33,7 +33,18 @@ object Playlists {
             .sortedWith(compareBy({ Ranking.rank(it, firsts) }, { it.name }))
     }
 
-    val presets: List<Preset> = listOf(
+    /** Vidéos de test publiques (pour essayer le lecteur, et pour la vérification Google Play). */
+    const val DEMO_URL = "demo:tests"
+    const val DEMO_M3U = """#EXTM3U
+#EXTINF:-1 group-title="Démo",Vidéo de test 1 (HLS)
+https://test-streams.mux.dev/x36xhzz/x36xhzz.m3u8
+#EXTINF:-1 group-title="Démo",Vidéo de test 2 (HLS)
+https://devstreaming-cdn.apple.com/videos/streaming/examples/img_bipbop_adv_example_fmp4/master.m3u8
+"""
+    private val demo = Preset("demo", "Démo (vidéos de test)", DEMO_URL)
+
+    /** Version Google Play (WITH_PRESETS = false) : aucune chaîne fournie, seulement la démo. */
+    val presets: List<Preset> = if (!BuildConfig.WITH_PRESETS) listOf(demo) else listOf(
         Preset(
             MINE_ID, "Mes chaînes",
             listOf(
@@ -62,7 +73,8 @@ object Playlists {
         Preset("kids", "Enfants", "$IPTV_ORG/categories/kids.m3u"),
     )
 
-    val default: String = MINE_ID
+    /** Playlist au premier lancement ("" = aucune : la personne ajoute la sienne). */
+    val default: String = if (BuildConfig.WITH_PRESETS) MINE_ID else ""
 
     /** Retrouve une playlist par son id (ou par son ancienne URL). */
     fun find(key: String): Preset? =

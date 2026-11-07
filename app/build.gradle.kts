@@ -5,22 +5,52 @@ plugins {
 
 android {
     namespace = "com.tvlibre.app"
-    compileSdk = 35
+    compileSdk = 36
 
     defaultConfig {
         applicationId = "com.tvlibre.app"
         minSdk = 21
-        targetSdk = 35
-        versionCode = 4
-        versionName = "1.3"
+        targetSdk = 36
+        versionCode = 5
+        versionName = "1.4"
+    }
+
+    buildFeatures {
+        buildConfig = true
+    }
+
+    // Clé d'envoi Play Store : fournie par GitHub Actions (secrets), jamais dans le dépôt.
+    val uploadKeystore = System.getenv("TVLIBRE_KEYSTORE")?.takeIf { it.isNotBlank() }
+    signingConfigs {
+        create("upload") {
+            if (uploadKeystore != null) {
+                storeFile = file(uploadKeystore)
+                storePassword = System.getenv("TVLIBRE_KEYSTORE_PASSWORD")
+                keyAlias = "tvlibre"
+                keyPassword = System.getenv("TVLIBRE_KEYSTORE_PASSWORD")
+            }
+        }
+    }
+
+    flavorDimensions += "store"
+    productFlavors {
+        // APK à installer directement, avec les playlists prêtes (« Mes chaînes »…).
+        create("direct") {
+            dimension = "store"
+            buildConfigField("boolean", "WITH_PRESETS", "true")
+            signingConfig = signingConfigs.getByName("debug")
+        }
+        // Version Google Play : simple lecteur, aucune chaîne fournie.
+        create("play") {
+            dimension = "store"
+            buildConfigField("boolean", "WITH_PRESETS", "false")
+            signingConfig = if (uploadKeystore != null) signingConfigs.getByName("upload") else null
+        }
     }
 
     buildTypes {
         release {
             isMinifyEnabled = false
-            // Signée avec la clé de debug pour pouvoir l'installer directement.
-            // Pour publier sur le Play Store, crée ta propre clé de signature.
-            signingConfig = signingConfigs.getByName("debug")
         }
     }
     compileOptions {

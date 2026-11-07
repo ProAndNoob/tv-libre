@@ -1,0 +1,67 @@
+name: Fichier Play Store (AAB)
+
+# Construit le fichier .aab signé à envoyer dans la Google Play Console.
+# Il faut deux secrets dans GitHub (Settings > Secrets and variables > Actions) :
+#   TVLIBRE_KEYSTORE_BASE64   la clé d'envoi (.jks) encodée en base64
+#   TVLIBRE_KEYSTORE_PASSWORD son mot de passe
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  aab:
+    runs-on: ubuntu-latest
+    env:
+      KEYSTORE_BASE64: ${{ secrets.TVLIBRE_KEYSTORE_BASE64 }}
+      TVLIBRE_KEYSTORE_PASSWORD: ${{ secrets.TVLIBRE_KEYSTORE_PASSWORD }}
+    steps:
+      - name: Vérifier la clé de signature
+        id: key
+        run: |
+          if [ -z "$KEYSTORE_BASE64" ] || [ -z "$TVLIBRE_KEYSTORE_PASSWORD" ]; then
+            echo "::notice::Secrets de signature absents : le fichier Play Store n'est pas construit."
+            echo "ok=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "ok=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - uses: actions/checkout@v4
+        if: steps.key.outputs.ok == 'true'
+
+      - uses: actions/setup-java@v4
+        if: steps.key.outputs.ok == 'true'
+        with:
+          distribution: temurin
+          java-version: 17
+
+      - uses: gradle/actions/setup-gradle@v4
+        if: steps.key.outputs.ok == 'true'
+
+      - name: Construire l'AAB signé
+        if: steps.key.outputs.ok == 'true'
+        run: |
+          echo "$KEYSTORE_BASE64" | base64 -d > "$RUNNER_TEMP/upload.jks"
+          export TVLIBRE_KEYSTORE="$RUNNER_TEMP/upload.jks"
+          ./gradlew testPlayReleaseUnitTest bundlePlayRelease
+          cp app/build/outputs/bundle/playRelease/app-play-release.aab TVLibre-PlayStore.aab
+          rm -f "$RUNNER_TEMP/upload.jks"
+
+      - uses: actions/upload-artifact@v4
+        if: steps.key.outputs.ok == 'true'
+        with:
+          name: TVLibre-aab
+          path: TVLibre-PlayStore.aab
+
+      # Lien direct : Releases > « play-store » > TVLibre-PlayStore.aab
+      - name: Publier l'AAB
+        if: steps.key.outputs.ok == 'true'
+        run: |
+          gh release delete play-store --yes --cleanup-tag || true
+          gh release create play-store TVLibre-PlayStore.aab --title "Fichier pour le Play Store" --notes "Envoie TVLibre-PlayStore.aab dans la Google Play Console (Production > Créer une release)." --repo "$GITHUB_REPOSITORY"
+        env:
+          GH_TOKEN: ${{ github.token }}
