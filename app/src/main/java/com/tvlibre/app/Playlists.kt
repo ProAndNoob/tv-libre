@@ -28,9 +28,97 @@ object Playlists {
             .sortedBy { it.name }
     }
 
-    private fun allAs(group: String, firsts: List<List<String>> = emptyList()): (List<Channel>) -> List<Channel> = { all ->
-        Quality.bestPerChannel(all).map { it.copy(group = group) }
+    private fun allAs(
+        group: String,
+        firsts: List<List<String>> = emptyList(),
+        noGeoBlocked: Boolean = false,
+    ): (List<Channel>) -> List<Channel> = { all ->
+        Quality.bestPerChannel(all.filter { !noGeoBlocked || !isGeoBlocked(it) }).map { it.copy(group = group) }
             .sortedWith(compareBy({ Ranking.rank(it, firsts) }, { it.name }))
+    }
+
+    /** Domaine du flux : "https://live.alarabiya.net/x.m3u8" -> "live.alarabiya.net". */
+    fun host(url: String): String = url.substringAfter("://").substringBefore('/').substringBefore(':').lowercase()
+
+    /**
+     * Garde seulement les flux servis par la chaîne elle-même (ou son diffuseur officiel),
+     * pour écarter les copies pirates qu'on trouve parfois dans les listes publiques.
+     */
+    private fun official(
+        group: String,
+        hosts: List<String>,
+        exclude: List<String> = emptyList(),
+        firsts: List<List<String>> = emptyList(),
+    ): (List<Channel>) -> List<Channel> = { all ->
+        Quality.bestPerChannel(all.filter { c ->
+            val h = host(c.url)
+            hosts.any { h == it || h.endsWith(".$it") } && !isGeoBlocked(c) &&
+                exclude.none { c.name.contains(it, ignoreCase = true) }
+        }).map { it.copy(group = group) }
+            .sortedWith(compareBy({ Ranking.rank(it, firsts) }, { it.name }))
+    }
+
+    /** Qatar : Qatar TV, Al Rayyan, Al Araby, QBC (Al Jazeera a déjà son groupe). */
+    private val qatar = official(
+        "Qatar",
+        listOf("qatartv.akamaized.net", "qna.org.qa", "kwikmotion.com", "vidgyor.com", "alkassdigital.net"),
+        exclude = listOf("jazeera", "quran"),
+        firsts = Ranking.QATAR,
+    )
+
+    /** MBC : flux officiels de Shahid (la plateforme de MBC), version arabe. */
+    private val mbc = official(
+        "MBC",
+        listOf("shd-gcp-live.edgenextcdn.net"),
+        exclude = listOf("persia", "bollywood", "fm", "usa"),
+        firsts = Ranking.MBC,
+    )
+
+    /** Émirats : chaînes publiques et officielles (Sharjah, Fujairah, Al Arabiya, Sky News Arabia…). */
+    private val emirates = official(
+        "Émirats",
+        listOf(
+            "alarabiya.net", "skynewsarabia.com", "kwikmotion.com", "itworkscdn.net",
+            "cnbc-live.akamaized.net", "hlspackager.akamaized.net", "cdn-globecast.akamaized.net", "amagi.tv",
+        ),
+        exclude = listOf("radio", "portrait", "vertical", "mbc", "bein"),
+        firsts = Ranking.EMIRATES,
+    )
+
+    /** Chaînes bloquées hors de leur pays : elles ne marchent pas depuis l'Algérie. */
+    fun isGeoBlocked(c: Channel) = c.name.contains("[Geo-blocked]", ignoreCase = true)
+
+    /**
+     * Chaînes de sport gratuites et légales : chaînes publiques (Koweït, Oman, Bahreïn)
+     * et chaînes gratuites officielles (beIN SPORTS XTRA, Red Bull TV).
+     * beIN Sports (arabe) et Eurosport sont payantes : jamais ajoutées.
+     */
+    const val SPORT_GROUP = "Sport (gratuit)"
+    private val freeSports = listOf(
+        "ktvsport", "ktvsportplus", "omansportstv", "bahrainsports1", "bahrainsports2",
+        "beinsportsxtra", "redbulltv",
+    )
+
+    fun freeSport(all: List<Channel>): List<Channel> =
+        Quality.bestPerChannel(all.filter { Tnt.key(it.name) in freeSports && !isGeoBlocked(it) })
+            .map { it.copy(group = SPORT_GROUP) }
+            .sortedWith(compareBy({ freeSports.indexOf(Tnt.key(it.name)) }, { it.name }))
+
+    /** Nettoie une playlist proposée : une seule BFM, pas de doublon dans un même groupe. */
+    fun cleanUp(list: List<Channel>): List<Channel> =
+        onlyOneBfm(list).distinctBy { it.group + "|" + Tnt.key(it.name) }
+
+    /** Une seule chaîne BFM : BFM TV (les autres BFM sont retirées de toutes les listes). */
+    fun onlyOneBfm(list: List<Channel>): List<Channel> {
+        var kept = false
+        return list.filter { c ->
+            val k = Tnt.key(c.name)
+            when {
+                !k.startsWith("bfm") -> true
+                k == "bfmtv" && !kept -> { kept = true; true }
+                else -> false
+            }
+        }
     }
 
     /** Vidéos de test publiques (pour essayer le lecteur, et pour la vérification Google Play). */
@@ -55,9 +143,18 @@ https://devstreaming-cdn.apple.com/videos/streaming/examples/img_bipbop_adv_exam
                 Source("$IPTV_ORG/countries/sa.m3u", named("La Mecque - Coran & Sunnah", "quran", "qur'an", "coran", "sunnah", "makkah", "mecque", "madinah")),
                 Source("$IPTV_ORG/categories/news.m3u", named("Al Jazeera", "jazeera")),
                 Source("$IPTV_ORG/categories/news.m3u", named("Euronews", "euronews")),
+                Source("$IPTV_ORG/countries/qa.m3u", qatar),
+                Source("$IPTV_ORG/countries/ae.m3u", mbc),
+                Source("$IPTV_ORG/countries/eg.m3u", mbc),
+                Source("$IPTV_ORG/countries/ae.m3u", emirates),
                 Source("$IPTV_ORG/countries/ch.m3u", allAs("Suisse", Ranking.SWITZERLAND)),
-                Source("$IPTV_ORG/countries/be.m3u", allAs("Belgique", Ranking.BELGIUM)),
-                Source("$IPTV_ORG/countries/ca.m3u", allAs("Canada", Ranking.CANADA)),
+                Source("$IPTV_ORG/countries/be.m3u", allAs("Belgique", Ranking.BELGIUM, noGeoBlocked = true)),
+                Source("$IPTV_ORG/countries/ca.m3u", allAs("Canada", Ranking.CANADA, noGeoBlocked = true)),
+                Source("$IPTV_ORG/countries/kw.m3u", ::freeSport),
+                Source("$IPTV_ORG/countries/om.m3u", ::freeSport),
+                Source("$IPTV_ORG/countries/bh.m3u", ::freeSport),
+                Source("$IPTV_ORG/countries/us.m3u", ::freeSport),
+                Source("$IPTV_ORG/countries/at.m3u", ::freeSport),
             ),
             sortGroups = false,
         ),
@@ -99,6 +196,10 @@ object Ranking {
     val BELGIUM = listOf(listOf("la une"), listOf("tipik"), listOf("la trois"), listOf("rtl tvi"), listOf("een"), listOf("canvas"))
     val CANADA = listOf(listOf("ici tele", "ici télé", "radio-canada"), listOf("cbc"), listOf("tele-quebec", "télé-québec"), listOf("tva"), listOf("tv5", "unis"))
 
+    val QATAR = listOf(listOf("qatar television", "qatar tv"), listOf("al rayyan"), listOf("al araby", "alaraby"), listOf("qbc"))
+    val MBC = listOf(listOf("mbc 1"), listOf("mbc masr"), listOf("mbc drama"), listOf("mbc 4"), listOf("mbc 5"))
+    val EMIRATES = listOf(listOf("sharjah tv"), listOf("fujairah"), listOf("al arabiya", "alarabiya"), listOf("sky news arabia"))
+
     fun rank(c: Channel, firsts: List<List<String>>): Int {
         val n = c.name.lowercase()
         val i = firsts.indexOfFirst { words -> words.any { w -> Regex("""(^|\W)${Regex.escape(w)}(\W|$)""").containsMatchIn(n) } }
@@ -112,7 +213,7 @@ object Tnt {
         "TF1", "France 2", "France 3", "France 4", "France 5", "M6", "Arte", "LCP", "Public Sénat",
         "W9", "TMC", "TFX", "Gulli", "BFM TV", "CNews", "LCI", "franceinfo", "CStar", "T18", "Novo19",
         "TF1 Séries Films", "L'Équipe", "6ter", "RMC Story", "RMC Découverte", "RMC Life", "Chérie 25",
-        "Canal+", "Paris Première", "C8", "NRJ 12", "BFM Business", "France 24",
+        "Canal+", "Paris Première", "C8", "NRJ 12", "France 24",
     )
     private val aliases = mapOf("franceinfo" to listOf("franceinfo", "franceinfotv", "franceinfo:"))
     private val order: Map<String, Int> = channels.mapIndexed { i, n -> key(n) to i }.toMap()

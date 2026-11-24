@@ -45,8 +45,51 @@ class MesChainesTest {
     @Test
     fun swissAndBelgian() {
         val p = Playlists.find(Playlists.MINE_ID)!!
-        assertEquals(listOf("RTS 1 (1080p)", "Léman Bleu"), p.sources[7].select(listOf(ch("Léman Bleu"), ch("RTS 1 (1080p)"))).map { it.name })
-        assertEquals("Belgique", p.sources[8].select(listOf(ch("La Une (720p)"))).first().group)
+        assertEquals(listOf("RTS 1 (1080p)", "Léman Bleu"), p.sources[11].select(listOf(ch("Léman Bleu"), ch("RTS 1 (1080p)"))).map { it.name })
+        assertEquals("Belgique", p.sources[12].select(listOf(ch("La Une (720p)"))).first().group)
+    }
+
+    private fun source(i: Int) = Playlists.find(Playlists.MINE_ID)!!.sources[i]
+
+    @Test
+    fun qatarOfficialOnly() {
+        val out = source(7).select(TEST_CHANNELS.take(4)).map { it.name }
+        assertEquals(listOf("Qatar Television (1080p)", "Al Rayyan (1080p)", "QBC (1080p)"), out)
+    }
+
+    @Test
+    fun mbcFromShahidOnly() {
+        val out = source(8).select(TEST_CHANNELS).map { it.name }
+        assertEquals(listOf("MBC 1 (1080p)", "MBC Drama (1080p)"), out)
+    }
+
+    @Test
+    fun emiratesOfficialOnly() {
+        val out = source(10).select(TEST_CHANNELS).map { it.name }
+        assertEquals(listOf("Sharjah TV (1080p)", "Al Arabiya (1080p)"), out)
+    }
+
+    @Test
+    fun freeSportOnly() {
+        val out = Playlists.freeSport(TEST_CHANNELS).map { it.name }
+        assertEquals(listOf("KTV Sport (1080p)", "beIN SPORTS XTRA (1080p)", "Red Bull TV (1080p)"), out)
+        assertEquals(Playlists.SPORT_GROUP, Playlists.freeSport(TEST_CHANNELS).first().group)
+    }
+
+    @Test
+    fun noGeoBlockedInCanada() {
+        val ca = source(13)
+        val out = ca.select(listOf(ch("CBC News Network (1080p)"), ch("TVA [Geo-blocked]"))).map { it.name }
+        assertEquals(listOf("CBC News Network (1080p)"), out)
+    }
+
+    @Test
+    fun onlyOneBfmAndNoDuplicates() {
+        val list = listOf(
+            ch("BFM TV (1080p)").copy(group = "TNT"), ch("BFM Lyon (576p)"), ch("BFM2 (1080p)"),
+            ch("BFM Business"), ch("BFM TV (576p)").copy(group = "TNT"), ch("TF1").copy(group = "TNT"),
+        )
+        assertEquals(listOf("BFM TV (1080p)", "TF1"), Playlists.cleanUp(list).map { it.name })
     }
 
     @Test
@@ -55,3 +98,21 @@ class MesChainesTest {
         assertEquals(list, M3uParser.parse(M3uParser.write(list)))
     }
 }
+
+private val TEST_CHANNELS = listOf(
+    Channel("Qatar Television (1080p)", "https://qatartv.akamaized.net/hls/live/1/qtv1/master.m3u8"),
+    Channel("Al Rayyan (1080p)", "https://alrayyancdn.vidgyor.com/live/index.m3u8"),
+    Channel("QBC (1080p)", "https://googlecdn1.alkassdigital.net/livestream/qbc4/main.m3u8"),
+    Channel("beIN Sports 1", "https://vg162.adcdsd123321.shop/7.m3u8"),
+    Channel("MBC 1 (1080p)", "https://shd-gcp-live.edgenextcdn.net/live/bitmovin-mbc-1-na/x/index.m3u8"),
+    Channel("MBC Drama (1080p)", "https://shd-gcp-live.edgenextcdn.net/live/bitmovin-mbc-drama/x/index.m3u8"),
+    Channel("MBC Persia (1080p)", "https://shd-gcp-live.edgenextcdn.net/live/bitmovin-mbc-persia/x/index.m3u8"),
+    Channel("MBC (1080p)", "https://cdn8.fntvchannel.com/mbc/index.m3u8"),
+    Channel("Sharjah TV (1080p)", "https://live.kwikmotion.com/sharjahtvlive/sharjahtv.smil/playlist.m3u8"),
+    Channel("Al Arabiya (1080p)", "https://live.alarabiya.net/alarabiapublish/alarabiya.smil/playlist.m3u8"),
+    Channel("Dubai TV International (1080p)", "http://185.9.2.18/dubai/index.m3u8"),
+    Channel("Sharjah Sports (1080p) [Geo-blocked]", "https://svs.itworkscdn.net/smc4sportslive/smc4tv.smil/playlist.m3u8"),
+    Channel("KTV Sport (1080p)", "https://kwtspta.cdn.mangomolo.com/sp/smil:sp.stream.smil/chunklist.m3u8"),
+    Channel("beIN SPORTS XTRA (1080p)", "https://bein-xtra-bein.amagi.tv/playlist.m3u8"),
+    Channel("Red Bull TV (1080p)", "https://rbmn-live.akamaized.net/hls/live/590964/BoRB-AT/master.m3u8"),
+)

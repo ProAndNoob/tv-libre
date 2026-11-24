@@ -11,8 +11,8 @@ android {
         applicationId = "com.tvlibre.app"
         minSdk = 21
         targetSdk = 36
-        versionCode = 5
-        versionName = "1.4"
+        versionCode = 6
+        versionName = "1.5"
     }
 
     buildFeatures {
@@ -38,7 +38,8 @@ android {
         create("direct") {
             dimension = "store"
             buildConfigField("boolean", "WITH_PRESETS", "true")
-            signingConfig = signingConfigs.getByName("debug")
+            // Toujours la même clé : chaque nouvelle version s'installe par-dessus l'ancienne.
+            signingConfig = signingConfigs.getByName(if (uploadKeystore != null) "upload" else "debug")
         }
         // Version Google Play : simple lecteur, aucune chaîne fournie.
         create("play") {

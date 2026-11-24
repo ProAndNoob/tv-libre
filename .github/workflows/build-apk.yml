@@ -25,8 +25,21 @@ jobs:
       - name: Tests du parseur M3U
         run: ./gradlew testDirectDebugUnitTest testPlayDebugUnitTest
 
+      # Toujours la même clé de signature (secrets GitHub) : chaque nouvelle
+      # version s'installe par-dessus l'ancienne, sans la désinstaller.
       - name: Compiler l'APK
-        run: ./gradlew assembleDirectRelease
+        env:
+          KEYSTORE_BASE64: ${{ secrets.TVLIBRE_KEYSTORE_BASE64 }}
+          TVLIBRE_KEYSTORE_PASSWORD: ${{ secrets.TVLIBRE_KEYSTORE_PASSWORD }}
+        run: |
+          if [ -n "$KEYSTORE_BASE64" ] && [ -n "$TVLIBRE_KEYSTORE_PASSWORD" ]; then
+            echo "$KEYSTORE_BASE64" | base64 -d > "$RUNNER_TEMP/upload.jks"
+            export TVLIBRE_KEYSTORE="$RUNNER_TEMP/upload.jks"
+          else
+            echo "::warning::Secrets de signature absents : APK signé avec une clé de test (pas de mise à jour possible)."
+          fi
+          ./gradlew assembleDirectRelease
+          rm -f "$RUNNER_TEMP/upload.jks"
 
       - name: Vérifier la version Play Store (sans signature)
         run: ./gradlew bundlePlayRelease
