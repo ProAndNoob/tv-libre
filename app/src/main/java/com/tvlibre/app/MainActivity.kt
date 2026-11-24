@@ -116,7 +116,7 @@ class MainActivity : AppCompatActivity() {
                         errors += e.message ?: e.javaClass.simpleName
                         emptyList()
                     }
-                }
+                }.let { if (preset != null) Playlists.cleanUp(it) else it }
             }
             if (result.isEmpty() && errors.isNotEmpty()) {
                 status.text = getString(R.string.load_error, errors.first())
