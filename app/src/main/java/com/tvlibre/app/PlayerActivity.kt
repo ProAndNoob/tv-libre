@@ -101,11 +101,12 @@ class PlayerActivity : AppCompatActivity() {
 
     private var http: DefaultHttpDataSource.Factory? = null
     private var alt = 0 // adresse de secours en cours pour la chaîne affichée
+    private var webOpened = -1 // chaîne déjà ouverte dans YouTube (pas en boucle)
 
     override fun onStart() {
         super.onStart()
         val http = DefaultHttpDataSource.Factory().also { this.http = it }
-            .setUserAgent("TVLibre/1.0 (Android)")
+            .setUserAgent(StreamUrl.USER_AGENT)
             .setAllowCrossProtocolRedirects(true)
             .setConnectTimeoutMs(15_000)
         // FFmpeg d'abord pour le son : lit aussi le MP2 / AC3 de certaines chaînes (sinon pas de son).
@@ -119,7 +120,20 @@ class PlayerActivity : AppCompatActivity() {
                 p.addListener(object : Player.Listener {
                     override fun onPlayerError(e: PlaybackException) {
                         // Essaie l'adresse de secours de la chaîne avant d'afficher l'erreur.
-                        if (alt + 1 < StreamUrl.alternatives(urls[index]).size) { alt++; playAlt(); return }
+                        val alts = StreamUrl.alternatives(urls[index])
+                        if (alt + 1 < alts.size) {
+                            alt++
+                            // Dernier secours : le direct de la chaîne sur YouTube (une fois par chaîne).
+                            if (StreamUrl.isWeb(alts[alt])) {
+                                if (webOpened != index) {
+                                    webOpened = index
+                                    try { startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse(alts[alt]))) } catch (_: Exception) {}
+                                }
+                                error.visibility = View.VISIBLE
+                                return
+                            }
+                            playAlt(); return
+                        }
                         error.visibility = View.VISIBLE
                     }
                     override fun onIsPlayingChanged(isPlaying: Boolean) {

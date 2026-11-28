@@ -188,6 +188,7 @@ object Playlists {
             "https://echorouk-live-tv.dzsecurity.net/echo/EchoroukTV/playlist.m3u8$DZSEC_REF",
             "https://echorouk-live-tv.dzsecurity.net/echo/EchoroukTV/chunks.m3u8$DZSEC_REF",
             "$HTA/Echorouk_TV_HD/playlist.m3u8",
+            "https://www.youtube.com/channel/UCd9ox6D3VbhNp3kJNTxQzCQ/live",
         ).joinToString(StreamUrl.ALT),
         "Echorouk News" to listOf(
             "https://echorouk-live-tv.dzsecurity.net/echo/EchoroukNews/chunks.m3u8$DZSEC_REF",
@@ -203,9 +204,21 @@ object Playlists {
         ).joinToString(StreamUrl.ALT),
         "Beur TV" to "$HTA/Beur_TV/playlist.m3u8",
     )
+    /** Chaînes privées surtout en direct sur YouTube (recherche du direct). */
+    private val algeriaYoutube = listOf(
+        "Dzair TV", "Dzair News", "Numidia News", "Ennahar Laki", "Echorouk Plus",
+    )
+    private fun youtubeName(name: String) = name.substringBefore(" (").let { "$it Algérie" }
     val ALGERIA_M3U: String = buildString {
         appendLine("#EXTM3U")
-        algeria.forEach { (name, url) -> appendLine("#EXTINF:-1 group-title=\"Algérie\",$name"); appendLine(url) }
+        algeria.forEach { (name, url) ->
+            appendLine("#EXTINF:-1 group-title=\"Algérie\",$name")
+            appendLine(url + StreamUrl.ALT + StreamUrl.youtubeLive(youtubeName(name)))
+        }
+        algeriaYoutube.forEach { name ->
+            appendLine("#EXTINF:-1 group-title=\"Algérie\",$name · YouTube")
+            appendLine(StreamUrl.youtubeLive(name))
+        }
     }
 
     /**
