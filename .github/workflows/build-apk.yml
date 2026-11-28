@@ -54,7 +54,9 @@ jobs:
         if: github.event_name != 'pull_request'
         run: |
           cp app/build/outputs/apk/direct/release/app-direct-release.apk TVLibre.apk
+          # version.txt : lu par l'appli au démarrage pour proposer la mise à jour.
+          grep -oP 'versionCode = \K[0-9]+' app/build.gradle.kts > version.txt
           gh release delete latest --yes --cleanup-tag || true
-          gh release create latest TVLibre.apk --title "TV Libre (dernière version)" --notes "Télécharge TVLibre.apk et ouvre-le sur ton téléphone Android."
+          gh release create latest TVLibre.apk version.txt --title "TV Libre (dernière version)" --notes "Télécharge TVLibre.apk et ouvre-le sur ton téléphone Android."
         env:
           GH_TOKEN: ${{ github.token }}

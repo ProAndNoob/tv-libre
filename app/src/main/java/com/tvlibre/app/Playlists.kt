@@ -104,20 +104,36 @@ object Playlists {
             .map { it.copy(group = SPORT_GROUP) }
             .sortedWith(compareBy({ freeSports.indexOf(Tnt.key(it.name)) }, { it.name }))
 
+    /**
+     * Documentaires et nature : chaînes gratuites officielles (diffusées par Rakuten TV,
+     * Samsung TV Plus, Plex…). BBC Earth n'a pas de flux gratuit légal : pas ajoutée.
+     */
+    const val DOC_GROUP = "Documentaires & nature"
+    private val docs = listOf(
+        "terramaterwildenglish", "terramaterwild", "adventureearth", "curiositynowen",
+        "documentary+", "documentary+international", "autentichistory", "autentictravel",
+    )
+    private val fastHosts = listOf("amagi.tv", "wurl.tv", "wurl.com", "amazonaws.com")
+
+    fun documentaries(all: List<Channel>): List<Channel> =
+        Quality.bestPerChannel(all.filter { c ->
+            val h = host(c.url)
+            Tnt.key(c.name) in docs && !isGeoBlocked(c) && fastHosts.any { h == it || h.endsWith(".$it") }
+        }).map { it.copy(group = DOC_GROUP) }
+            .sortedWith(compareBy({ docs.indexOf(Tnt.key(it.name)) }, { it.name }))
+
     /** Nettoie une playlist proposée : une seule BFM, pas de doublon dans un même groupe. */
     fun cleanUp(list: List<Channel>): List<Channel> =
-        onlyOneBfm(list).distinctBy { it.group + "|" + Tnt.key(it.name) }
+        onlyOneBfm(list)
+            .distinctBy { it.group + "|" + Tnt.key(it.name) + (if (Quality.both) "|" + Quality.isHd(it) else "") }
+            .let { if (Quality.both) Quality.sdThenHd(it) else it }
 
     /** Une seule chaîne BFM : BFM TV (les autres BFM sont retirées de toutes les listes). */
     fun onlyOneBfm(list: List<Channel>): List<Channel> {
-        var kept = false
+        val first = list.firstOrNull { Tnt.key(it.name) == "bfmtv" }?.group
         return list.filter { c ->
             val k = Tnt.key(c.name)
-            when {
-                !k.startsWith("bfm") -> true
-                k == "bfmtv" && !kept -> { kept = true; true }
-                else -> false
-            }
+            !k.startsWith("bfm") || (k == "bfmtv" && c.group == first)
         }
     }
 
@@ -150,6 +166,8 @@ https://devstreaming-cdn.apple.com/videos/streaming/examples/img_bipbop_adv_exam
                 Source("$IPTV_ORG/countries/ch.m3u", allAs("Suisse", Ranking.SWITZERLAND)),
                 Source("$IPTV_ORG/countries/be.m3u", allAs("Belgique", Ranking.BELGIUM, noGeoBlocked = true)),
                 Source("$IPTV_ORG/countries/ca.m3u", allAs("Canada", Ranking.CANADA, noGeoBlocked = true)),
+                Source("$IPTV_ORG/countries/de.m3u", ::documentaries),
+                Source("$IPTV_ORG/countries/us.m3u", ::documentaries),
                 Source("$IPTV_ORG/countries/kw.m3u", ::freeSport),
                 Source("$IPTV_ORG/countries/om.m3u", ::freeSport),
                 Source("$IPTV_ORG/countries/bh.m3u", ::freeSport),
@@ -257,13 +275,35 @@ object Quality {
                 else -> 0
             }
 
+    /** true : garder une version SD et une version HD de chaque chaîne (au choix dans la liste). */
+    @Volatile var both: Boolean = false
+
+    fun isHd(c: Channel) = height(c.name) >= 720
+
+    /** SD = la plus légère connue sous 720p ; HD = la meilleure à partir de 720p. */
+    private fun sdAndHd(versions: List<Channel>): List<Channel> {
+        val sd = versions.filter { height(it.name) in 1..719 }.minByOrNull { height(it.name) }
+        val hd = versions.filter { isHd(it) }.maxByOrNull { height(it.name) }
+        return listOfNotNull(sd, hd).ifEmpty { listOf(versions.first()) }
+    }
+
     fun bestPerChannel(list: List<Channel>): List<Channel> =
         list.groupBy { Tnt.key(it.name) + "|" + it.tvgId.substringBefore('@') }
-            .values.map { versions ->
-                when (mode) {
-                    // SD : la plus petite version connue (480p, 576p…), sinon celle qui existe.
-                    Mode.SD -> versions.minBy { height(it.name).let { h -> if (h == 0) 9999 else h } }
-                    else -> versions.maxBy { height(it.name) }
-                }
+            .values.flatMap { versions ->
+                if (both) sdAndHd(versions)
+                else listOf(
+                    when (mode) {
+                        // SD : la plus petite version connue (480p, 576p…), sinon celle qui existe.
+                        Mode.SD -> versions.minBy { height(it.name).let { h -> if (h == 0) 9999 else h } }
+                        else -> versions.maxBy { height(it.name) }
+                    }
+                )
             }
+
+    /** Dans chaque groupe : d'abord toutes les chaînes SD, puis toutes les HD (ordre gardé). */
+    fun sdThenHd(list: List<Channel>): List<Channel> =
+        list.map { it.group }.distinct().flatMap { g ->
+            val inGroup = list.filter { it.group == g }
+            inGroup.filterNot { isHd(it) } + inGroup.filter { isHd(it) }
+        }
 }

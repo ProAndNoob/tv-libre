@@ -21,6 +21,10 @@ import androidx.lifecycle.lifecycleScope
 import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.RecyclerView
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.net.HttpURLConnection
@@ -48,6 +52,12 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    companion object {
+        private const val RELEASE = "https://github.com/ProAndNoob/tv-libre/releases/download/latest"
+        const val UPDATE_VERSION_URL = "$RELEASE/version.txt"
+        const val UPDATE_APK_URL = "$RELEASE/TVLibre.apk"
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         setContentView(R.layout.activity_main)
@@ -59,6 +69,7 @@ class MainActivity : AppCompatActivity() {
         }
         prefs = Prefs(this)
         Quality.mode = prefs.quality
+        Quality.both = true // chaque chaîne en SD et en HD quand les deux existent
 
         search = findViewById(R.id.search)
         category = findViewById(R.id.category)
@@ -98,6 +109,30 @@ class MainActivity : AppCompatActivity() {
         val key = prefs.playlistUrl
         if (key.startsWith("http") || Playlists.find(key) != null) load(key)
         else if (prefs.cachedPlaylist == null) status.text = getString(R.string.empty_hint)
+        checkForUpdate()
+    }
+
+    /** Au démarrage : si une version plus récente est en ligne, propose de la télécharger. */
+    private fun checkForUpdate() {
+        if (!BuildConfig.WITH_PRESETS) return
+        lifecycleScope.launch {
+            val latest = withContext(Dispatchers.IO) {
+                runCatching { download(UPDATE_VERSION_URL).trim().toInt() }.getOrNull()
+            } ?: return@launch
+            if (latest <= BuildConfig.VERSION_CODE || isFinishing) return@launch
+            AlertDialog.Builder(this@MainActivity)
+                .setTitle(R.string.update_title)
+                .setMessage(R.string.update_message)
+                .setPositiveButton(R.string.update_now) { _, _ ->
+                    try {
+                        startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(UPDATE_APK_URL)))
+                    } catch (e: Exception) {
+                        Toast.makeText(this@MainActivity, R.string.update_no_browser, Toast.LENGTH_LONG).show()
+                    }
+                }
+                .setNegativeButton(R.string.update_later, null)
+                .show()
+        }
     }
 
     /** [key] : id d'une playlist proposée, ou URL personnalisée. */
@@ -125,6 +160,28 @@ class MainActivity : AppCompatActivity() {
             prefs.playlistUrl = preset?.id ?: key
             prefs.cachedPlaylist = M3uParser.write(result)
             useChannels(result)
+            if (preset != null) removeDeadChannels(result)
+        }
+    }
+
+    /**
+     * Teste chaque chaîne depuis la connexion de l'utilisateur et retire celles qui ne
+     * répondent pas. La liste s'affiche tout de suite ; le tri se fait en arrière-plan.
+     */
+    private fun removeDeadChannels(all: List<Channel>) {
+        lifecycleScope.launch {
+            status.text = getString(R.string.checking, all.size)
+            val limit = Semaphore(16)
+            val alive = withContext(Dispatchers.IO) {
+                all.map { c -> async { limit.withPermit { if (StreamCheck.works(c.url)) c else null } } }
+                    .awaitAll().filterNotNull()
+            }
+            // Pas de réseau du tout : on garde la liste telle quelle.
+            if (alive.isEmpty()) { applyFilter(); return@launch }
+            val removed = all.size - alive.size
+            prefs.cachedPlaylist = M3uParser.write(alive)
+            useChannels(alive)
+            if (removed > 0) Toast.makeText(this@MainActivity, getString(R.string.dead_removed, removed), Toast.LENGTH_LONG).show()
         }
     }
 

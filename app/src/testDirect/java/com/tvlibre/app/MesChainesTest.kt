@@ -77,6 +77,34 @@ class MesChainesTest {
     }
 
     @Test
+    fun documentariesOfficialOnly() {
+        val list = listOf(
+            Channel("Documentary+ (1080p)", "https://ef79.mediatailor.us-west-2.amazonaws.com/v1/master/x/playlist.m3u8"),
+            Channel("Terra Mater WILD English (1080p)", "https://amg01775-amg01775c1-amgplt0343.playout.now3.amagi.tv/playlist.m3u8"),
+            Channel("Animal Planet (720p)", "http://23.237.104.106:8080/animal/index.m3u8"),
+            Channel("Adventure Earth (720p)", "http://1.2.3.4/adventure/index.m3u8"),
+        )
+        val out = Playlists.documentaries(list)
+        assertEquals(listOf("Terra Mater WILD English (1080p)", "Documentary+ (1080p)"), out.map { it.name })
+        assertEquals(Playlists.DOC_GROUP, out.first().group)
+    }
+
+    @Test
+    fun sdAndHdVersionsSdFirst() {
+        Quality.both = true
+        try {
+            val list = listOf(
+                ch("France 2 (1080p)"), ch("France 2 (480p)"), ch("France 2 (720p)"),
+                ch("TF1 (720p)"), ch("M6 (576p)"),
+            )
+            val out = Playlists.cleanUp(Quality.bestPerChannel(list).map { it.copy(group = "TNT") })
+            assertEquals(listOf("France 2 (480p)", "M6 (576p)", "France 2 (1080p)", "TF1 (720p)"), out.map { it.name })
+        } finally {
+            Quality.both = false
+        }
+    }
+
+    @Test
     fun noGeoBlockedInCanada() {
         val ca = source(13)
         val out = ca.select(listOf(ch("CBC News Network (1080p)"), ch("TVA [Geo-blocked]"))).map { it.name }
