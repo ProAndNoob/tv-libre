@@ -38,3 +38,13 @@ class AdultFilterTest {
         assertEquals(listOf("France 2", "Canal+", "Gulli", "Arte"), Playlists.noAdult(list).map { it.name })
     }
 }
+
+class WebLiveTest {
+    @Test
+    fun youtubeListParsesAndOpensOutside() {
+        val list = M3uParser.parse(Playlists.WEB_M3U)
+        assertTrue(list.size >= 15 && list.all { StreamUrl.isWeb(it.url) && it.group == Playlists.WEB_GROUP })
+        assertEquals(list.size, list.map { Tnt.key(it.name) }.distinct().size)
+        assertTrue(StreamCheck.works("https://www.youtube.com/c/FRANCE24/live"))
+    }
+}

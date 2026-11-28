@@ -208,6 +208,42 @@ object Playlists {
         algeria.forEach { (name, url) -> appendLine("#EXTINF:-1 group-title=\"Algérie\",$name"); appendLine(url) }
     }
 
+    /**
+     * Directs gratuits sur les chaînes YouTube / Dailymotion officielles des télés
+     * (repris de la liste Free-TV/IPTV, en français, arabe et anglais seulement).
+     * Ils s'ouvrent dans l'appli YouTube.
+     */
+    const val WEB_URL = "builtin:web"
+    const val WEB_GROUP = "YouTube en direct"
+    private val web = listOf(
+        "franceinfo · FR" to "https://www.youtube.com/c/franceinfo/live",
+        "France 24 · FR" to "https://www.youtube.com/c/FRANCE24/live",
+        "Euronews Français · FR" to "https://www.youtube.com/euronewsfr/live",
+        "Africanews · FR" to "https://www.youtube.com/c/Africanewsfr/live",
+        "France Inter · FR" to "https://www.youtube.com/c/FranceInter/live",
+        "L'Équipe · FR" to "https://www.youtube.com/@lequipe/live",
+        "CNews · FR" to "https://www.dailymotion.com/video/x3b68jn",
+        "France 24 العربية · AR" to "https://www.youtube.com/c/FRANCE24Arabic/live",
+        "Sky News · EN" to "https://www.youtube.com/channel/UCoMdktPbSTixAyNGwb-UYkQ/live",
+        "France 24 English · EN" to "https://www.youtube.com/c/france24english/live",
+        "Euronews English · EN" to "https://www.youtube.com/euronews/live",
+        "Africanews · EN" to "https://www.youtube.com/africanews/live",
+        "TRT World · EN" to "https://www.youtube.com/channel/UC7fWeaHhqgM4Ry-RMpM2YYw/live",
+        "NHK World Japan · EN" to "https://www.youtube.com/channel/UCSPEjw8F2nQDtmUKPFNF7_A/live",
+        "CNA · EN" to "https://www.youtube.com/channel/UC83jt4dlz1Gjl58fzQrrKZg/live",
+        "ABC News Australia · EN" to "https://www.youtube.com/@abcnewsaustralia/live",
+        "CNBC · EN" to "https://www.youtube.com/c/CNBC/live",
+        "CTV News · EN" to "https://www.youtube.com/c/CTVNews/live",
+        "WION · EN" to "https://www.youtube.com/channel/UC_gUM8rL-Lrg6O3adPW9K1g/live",
+    )
+    val WEB_M3U: String = buildString {
+        appendLine("#EXTM3U")
+        web.forEach { (name, url) -> appendLine("#EXTINF:-1 group-title=\"$WEB_GROUP\",$name"); appendLine(url) }
+    }
+
+    /** Groupes intégrés à l'appli (gardés par le filtre de langue). */
+    val BUILTIN_GROUPS = setOf("Algérie", WEB_GROUP)
+
     /** Chaînes de la liste iptv-org déjà présentes dans la liste intégrée (ou douteuses). */
     private val algeriaDup = listOf("tv2", "tv4", "al24news", "elheddaftv", "elwataniatv", "niledrama")
 
@@ -251,6 +287,7 @@ https://devstreaming-cdn.apple.com/videos/streaming/examples/img_bipbop_adv_exam
                 Source("$IPTV_ORG/countries/bh.m3u", ::freeSport),
                 Source("$IPTV_ORG/countries/us.m3u", ::freeSport),
                 Source("$IPTV_ORG/countries/at.m3u", ::freeSport),
+                Source(WEB_URL),
             ),
             sortGroups = false,
         ),
@@ -261,6 +298,7 @@ https://devstreaming-cdn.apple.com/videos/streaming/examples/img_bipbop_adv_exam
         Preset("tn", "Tunisie", "$IPTV_ORG/countries/tn.m3u"),
         Preset("ara", "Langue arabe", "$IPTV_ORG/languages/ara.m3u"),
         Preset("fra", "Langue française", "$IPTV_ORG/languages/fra.m3u"),
+        Preset("web", WEB_GROUP, WEB_URL),
         Preset("news", "Infos (monde)", "$IPTV_ORG/categories/news.m3u"),
         Preset("sports", "Sport (gratuit)", "$IPTV_ORG/categories/sports.m3u"),
         Preset("kids", "Enfants", "$IPTV_ORG/categories/kids.m3u"),

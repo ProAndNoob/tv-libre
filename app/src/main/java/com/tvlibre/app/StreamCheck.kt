@@ -6,7 +6,8 @@ import java.net.URL
 /** Vérifie rapidement qu'un flux répond (depuis la connexion de l'utilisateur). */
 object StreamCheck {
     /** Vrai si au moins une des adresses de la chaîne répond. */
-    fun works(url: String): Boolean = StreamUrl.alternatives(url).any { worksOne(it) }
+    fun works(url: String): Boolean =
+        StreamUrl.isWeb(url) || StreamUrl.alternatives(url).any { worksOne(it) }
 
     private fun worksOne(full: String): Boolean = try {
         val (url, headers) = StreamUrl.split(full)
@@ -56,6 +57,12 @@ object StreamCheck {
  */
 object StreamUrl {
     const val ALT = " || "
+
+    /** Direct sur YouTube ou Dailymotion : ouvert dans l'appli YouTube / le navigateur. */
+    fun isWeb(url: String): Boolean {
+        val h = url.substringAfter("://").substringBefore('/').lowercase()
+        return h.endsWith("youtube.com") || h == "youtu.be" || h.endsWith("dailymotion.com")
+    }
 
     fun alternatives(url: String): List<String> = url.split(ALT).map { it.trim() }.filter { it.isNotEmpty() }
 

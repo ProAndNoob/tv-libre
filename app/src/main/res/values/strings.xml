@@ -34,4 +34,5 @@
     <string name="original">D\'origine</string>
     <string name="no_subtitles">Aucun</string>
     <string name="lang_note">Seulement si la chaîne diffuse ces langues.</string>
+    <string name="no_youtube">Installe l\'appli YouTube pour voir ce direct.</string>
 </resources>

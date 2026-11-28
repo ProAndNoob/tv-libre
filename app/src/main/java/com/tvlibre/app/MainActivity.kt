@@ -198,7 +198,7 @@ class MainActivity : AppCompatActivity() {
         val urls = allowed.map { StreamUrl.split(it.url).first }.toHashSet()
         val ids = allowed.map { it.tvgId.substringBefore('@') }.filter { it.isNotEmpty() }.toHashSet()
         return list.filter { c ->
-            c.group == "Algérie" && c.tvgId.isEmpty() ||
+            c.tvgId.isEmpty() && c.group in Playlists.BUILTIN_GROUPS ||
                 StreamUrl.split(c.url).first in urls || c.tvgId.substringBefore('@') in ids
         }
     }
@@ -206,6 +206,7 @@ class MainActivity : AppCompatActivity() {
     private fun download(url: String): String {
         if (url == Playlists.DEMO_URL) return Playlists.DEMO_M3U
         if (url == Playlists.ALGERIA_URL) return Playlists.ALGERIA_M3U
+        if (url == Playlists.WEB_URL) return Playlists.WEB_M3U
         var current = URL(url)
         repeat(5) { // suit les redirections, y compris http <-> https
             val conn = (current.openConnection() as HttpURLConnection).apply {
@@ -256,11 +257,21 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun play(c: Channel) {
+        // Direct YouTube / Dailymotion : s'ouvre dans l'appli YouTube (ou le navigateur).
+        if (StreamUrl.isWeb(c.url)) {
+            try {
+                startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(c.url)))
+            } catch (e: Exception) {
+                Toast.makeText(this, R.string.no_youtube, Toast.LENGTH_LONG).show()
+            }
+            return
+        }
+        val playable = visible.filterNot { StreamUrl.isWeb(it.url) }
         startActivity(
             Intent(this, PlayerActivity::class.java)
-                .putExtra(PlayerActivity.EXTRA_URLS, ArrayList(visible.map { it.url }))
-                .putExtra(PlayerActivity.EXTRA_NAMES, ArrayList(visible.map { it.name }))
-                .putExtra(PlayerActivity.EXTRA_INDEX, visible.indexOf(c))
+                .putExtra(PlayerActivity.EXTRA_URLS, ArrayList(playable.map { it.url }))
+                .putExtra(PlayerActivity.EXTRA_NAMES, ArrayList(playable.map { it.name }))
+                .putExtra(PlayerActivity.EXTRA_INDEX, playable.indexOf(c))
         )
     }
 
