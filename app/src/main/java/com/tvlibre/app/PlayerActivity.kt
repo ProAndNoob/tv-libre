@@ -17,6 +17,9 @@ import androidx.media3.common.MediaItem
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
 import androidx.media3.datasource.DefaultHttpDataSource
+import androidx.appcompat.app.AlertDialog
+import androidx.media3.common.C
+import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.ui.PlayerView
@@ -73,6 +76,7 @@ class PlayerActivity : AppCompatActivity() {
         }
         findViewById<View>(R.id.channelsButton).setOnClickListener { toggleList() }
         onBackPressedDispatcher.addCallback(this, closeList)
+        findViewById<View>(R.id.langButton).setOnClickListener { chooseLanguages() }
         findViewById<View>(R.id.prevChannel).setOnClickListener { zap(-1) }
         findViewById<View>(R.id.nextChannel).setOnClickListener { zap(1) }
 
@@ -104,7 +108,11 @@ class PlayerActivity : AppCompatActivity() {
             .setUserAgent("TVLibre/1.0 (Android)")
             .setAllowCrossProtocolRedirects(true)
             .setConnectTimeoutMs(15_000)
-        player = ExoPlayer.Builder(this)
+        // FFmpeg d'abord pour le son : lit aussi le MP2 / AC3 de certaines chaînes (sinon pas de son).
+        val renderers = DefaultRenderersFactory(this)
+            .setExtensionRendererMode(DefaultRenderersFactory.EXTENSION_RENDERER_MODE_PREFER)
+            .setEnableDecoderFallback(true)
+        player = ExoPlayer.Builder(this, renderers)
             .setMediaSourceFactory(DefaultMediaSourceFactory(this).setDataSourceFactory(http))
             .build().also { p ->
                 playerView.player = p
@@ -157,7 +165,56 @@ class PlayerActivity : AppCompatActivity() {
             Quality.Mode.HD -> params.setForceHighestSupportedBitrate(true)
             Quality.Mode.AUTO -> Unit
         }
+        applyLanguages(params)
         p.trackSelectionParameters = params.build()
+    }
+
+    /** Langues choisies par l'utilisateur (gardées pour toutes les chaînes). */
+    private fun applyLanguages(params: androidx.media3.common.TrackSelectionParameters.Builder) {
+        val prefs = Prefs(this)
+        params.clearOverridesOfType(C.TRACK_TYPE_AUDIO).clearOverridesOfType(C.TRACK_TYPE_TEXT)
+        if (prefs.audioLang.isEmpty()) params.setPreferredAudioLanguages() else params.setPreferredAudioLanguage(prefs.audioLang)
+        if (prefs.subtitleLang.isEmpty()) {
+            params.setTrackTypeDisabled(C.TRACK_TYPE_TEXT, true)
+        } else {
+            params.setTrackTypeDisabled(C.TRACK_TYPE_TEXT, false)
+                .setPreferredTextLanguage(prefs.subtitleLang)
+                .setSelectUndeterminedTextLanguage(false)
+        }
+    }
+
+    /** Choix de la langue audio et des sous-titres (français, arabe, anglais), en option. */
+    private fun chooseLanguages() {
+        val prefs = Prefs(this)
+        val langs = listOf("", "fr", "ar", "en")
+        val audioNames = arrayOf(getString(R.string.original), "Français", "العربية", "English")
+        val subNames = arrayOf(getString(R.string.no_subtitles), "Français", "العربية", "English")
+        val available = player?.currentTracks?.groups.orEmpty()
+        fun has(type: Int, lang: String) = available.any { g ->
+            g.type == type && (0 until g.length).any { g.getTrackFormat(it).language?.startsWith(lang) == true }
+        }
+        fun mark(names: Array<String>, type: Int) = names.mapIndexed { i, n ->
+            if (i > 0 && has(type, langs[i])) "$n  ✓" else n
+        }.toTypedArray()
+        AlertDialog.Builder(this)
+            .setTitle(getString(R.string.audio) + " — " + getString(R.string.lang_note))
+            .setSingleChoiceItems(mark(audioNames, C.TRACK_TYPE_AUDIO), langs.indexOf(prefs.audioLang).coerceAtLeast(0)) { d, i ->
+                prefs.audioLang = langs[i]
+                d.dismiss()
+                AlertDialog.Builder(this)
+                    .setTitle(getString(R.string.subtitles))
+                    .setSingleChoiceItems(mark(subNames, C.TRACK_TYPE_TEXT), langs.indexOf(prefs.subtitleLang).coerceAtLeast(0)) { d2, j ->
+                        prefs.subtitleLang = langs[j]
+                        d2.dismiss()
+                        player?.let { p ->
+                            val b = p.trackSelectionParameters.buildUpon()
+                            applyLanguages(b)
+                            p.trackSelectionParameters = b.build()
+                        }
+                    }
+                    .show()
+            }
+            .show()
     }
 
     private fun zap(delta: Int) {

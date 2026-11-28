@@ -28,4 +28,10 @@
     <string name="signature" translatable="false">SABEG</string>
     <string name="checking">Vérification de %1$d chaînes…</string>
     <string name="dead_removed">%1$d chaîne(s) qui ne marchent pas ont été retirées</string>
+    <string name="lang_button">Audio et sous-titres</string>
+    <string name="audio">Audio</string>
+    <string name="subtitles">Sous-titres</string>
+    <string name="original">D\'origine</string>
+    <string name="no_subtitles">Aucun</string>
+    <string name="lang_note">Seulement si la chaîne diffuse ces langues.</string>
 </resources>
