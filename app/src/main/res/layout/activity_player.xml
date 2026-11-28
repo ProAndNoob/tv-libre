@@ -30,6 +30,18 @@
         android:orientation="vertical">
 
         <Button
+            android:id="@+id/channelsButton"
+            android:layout_width="72dp"
+            android:layout_height="72dp"
+            android:layout_marginBottom="24dp"
+            android:background="#99000000"
+            android:contentDescription="@string/channel_list"
+            android:focusable="false"
+            android:text="☰"
+            android:textColor="#FFFFFFFF"
+            android:textSize="30sp" />
+
+        <Button
             android:id="@+id/prevChannel"
             android:layout_width="72dp"
             android:layout_height="72dp"
@@ -52,6 +64,19 @@
             android:textColor="#FFFFFFFF"
             android:textSize="30sp" />
     </LinearLayout>
+
+    <!-- Liste des chaînes transparente, par-dessus la vidéo. -->
+    <ListView
+        android:id="@+id/channelList"
+        android:layout_width="320dp"
+        android:layout_height="match_parent"
+        android:layout_gravity="start"
+        android:background="#B3000000"
+        android:choiceMode="singleChoice"
+        android:divider="#33FFFFFF"
+        android:dividerHeight="1dp"
+        android:listSelector="#5533B5E5"
+        android:visibility="gone" />
 
     <TextView
         android:id="@+id/error"

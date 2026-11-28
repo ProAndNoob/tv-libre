@@ -19,4 +19,5 @@
     <string name="empty_hint">TV Libre ne fournit aucune chaîne. Appuie sur « Playlist » pour ajouter ta playlist M3U (lien ou fichier).</string>
     <string name="prev_channel">Chaîne précédente</string>
     <string name="next_channel">Chaîne suivante</string>
+    <string name="channel_list">Liste des chaînes</string>
 </resources>
