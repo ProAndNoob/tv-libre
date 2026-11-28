@@ -1,6 +1,9 @@
 package com.tvlibre.app
 
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
+import android.view.MotionEvent
 import android.view.KeyEvent
 import android.view.View
 import android.view.ViewGroup
@@ -38,6 +41,11 @@ class PlayerActivity : AppCompatActivity() {
     private lateinit var names: List<String>
     private var index = 0
     private lateinit var list: ListView
+    private lateinit var zapControls: View
+    private val handler = Handler(Looper.getMainLooper())
+    private val hideControls = Runnable {
+        if (list.visibility != View.VISIBLE) zapControls.visibility = View.GONE
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -52,6 +60,7 @@ class PlayerActivity : AppCompatActivity() {
         index = savedInstanceState?.getInt(EXTRA_INDEX) ?: intent.getIntExtra(EXTRA_INDEX, 0)
         if (urls.isEmpty()) finish()
 
+        zapControls = findViewById(R.id.zapControls)
         list = findViewById(R.id.channelList)
         list.adapter = object : ArrayAdapter<String>(this, android.R.layout.simple_list_item_activated_1, names) {
             override fun getView(position: Int, convertView: View?, parent: ViewGroup): View =
@@ -69,7 +78,21 @@ class PlayerActivity : AppCompatActivity() {
 
         playerView.setControllerVisibilityListener(PlayerView.ControllerVisibilityListener { v ->
             title.visibility = v
+            if (v == View.VISIBLE) showControls()
         })
+        showControls()
+    }
+
+    /** Affiche les petits boutons, puis les cache après 4 secondes. */
+    private fun showControls() {
+        zapControls.visibility = View.VISIBLE
+        handler.removeCallbacks(hideControls)
+        handler.postDelayed(hideControls, 4_000)
+    }
+
+    override fun dispatchTouchEvent(ev: MotionEvent): Boolean {
+        if (ev.actionMasked == MotionEvent.ACTION_DOWN) showControls()
+        return super.dispatchTouchEvent(ev)
     }
 
     override fun onStart() {
@@ -117,6 +140,7 @@ class PlayerActivity : AppCompatActivity() {
         index = (index + delta + urls.size) % urls.size
         playCurrent()
         title.visibility = View.VISIBLE
+        showControls()
     }
 
     private fun toggleList() = if (list.visibility == View.VISIBLE) hideList() else showList()
@@ -137,6 +161,7 @@ class PlayerActivity : AppCompatActivity() {
     private fun hideList() {
         closeList.isEnabled = false
         list.visibility = View.GONE
+        showControls()
     }
 
     override fun onKeyDown(keyCode: Int, event: KeyEvent?): Boolean {
@@ -160,6 +185,7 @@ class PlayerActivity : AppCompatActivity() {
 
     override fun onStop() {
         super.onStop()
+        handler.removeCallbacks(hideControls)
         player?.release()
         player = null
     }
