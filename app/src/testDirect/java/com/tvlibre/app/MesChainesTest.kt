@@ -12,60 +12,61 @@ class MesChainesTest {
 
     @Test
     fun algeriaPublicChannelsFirst() {
-        val dz = Playlists.find(Playlists.MINE_ID)!!.sources[1]
-        val out = dz.select(listOf(ch("Echorouk TV (720p)"), ch("Canal Algérie (1080p)"), ch("Programme National (1080p)"), ch("Canal Algérie (480p)")))
-        assertEquals(listOf("Programme National (1080p)", "Canal Algérie (1080p)", "Echorouk TV (720p)"), out.map { it.name })
+        val p = Playlists.find(Playlists.MINE_ID)!!
+        assertEquals(Playlists.ALGERIA_URL, p.sources[1].url)
+        val out = p.sources[2].select(listOf(ch("TV2 (1080p)"), ch("CNA (360p)"), ch("Elwatania TV (1080i)")))
+        assertEquals(listOf("CNA (360p)"), out.map { it.name })
         assertEquals("Algérie", out.first().group)
     }
 
     @Test
     fun euronews() {
         val p = Playlists.find(Playlists.MINE_ID)!!
-        assertEquals(listOf("Euronews French (720p)"), p.sources[6].select(listOf(ch("Euronews French (720p)"), ch("CNN"))).map { it.name })
+        assertEquals(listOf("Euronews French (720p)"), p.sources[7].select(listOf(ch("Euronews French (720p)"), ch("CNN"))).map { it.name })
     }
 
     @Test
     fun saudiQuranSunnah() {
-        val ksa = Playlists.find(Playlists.MINE_ID)!!.sources[4]
+        val ksa = Playlists.find(Playlists.MINE_ID)!!.sources[5]
         assertEquals(listOf("Saudi Quran (1080p)", "Saudi Sunnah (720p)"), ksa.select(listOf(ch("Saudi Sunnah (720p)"), ch("MBC 1"), ch("Saudi Quran (1080p)"))).map { it.name })
     }
 
     @Test
     fun moroccoPublicFirst() {
-        val ma = Playlists.find(Playlists.MINE_ID)!!.sources[3]
+        val ma = Playlists.find(Playlists.MINE_ID)!!.sources[4]
         assertEquals(listOf("Al Aoula (720p)", "2M Monde (1080p)", "Chada TV"), ma.select(listOf(ch("Chada TV"), ch("2M Monde (1080p)"), ch("Al Aoula (720p)"))).map { it.name })
     }
 
     @Test
     fun alJazeera() {
-        val qa = Playlists.find(Playlists.MINE_ID)!!.sources[5]
+        val qa = Playlists.find(Playlists.MINE_ID)!!.sources[6]
         assertEquals(listOf("Al Jazeera (1080p)", "Al Jazeera Mubasher (720p)"), qa.select(listOf(ch("Al Jazeera Mubasher (720p)"), ch("Qatar TV"), ch("Al Jazeera (1080p)"))).map { it.name })
     }
 
     @Test
     fun swissAndBelgian() {
         val p = Playlists.find(Playlists.MINE_ID)!!
-        assertEquals(listOf("RTS 1 (1080p)", "Léman Bleu"), p.sources[11].select(listOf(ch("Léman Bleu"), ch("RTS 1 (1080p)"))).map { it.name })
-        assertEquals("Belgique", p.sources[12].select(listOf(ch("La Une (720p)"))).first().group)
+        assertEquals(listOf("RTS 1 (1080p)", "Léman Bleu"), p.sources[12].select(listOf(ch("Léman Bleu"), ch("RTS 1 (1080p)"))).map { it.name })
+        assertEquals("Belgique", p.sources[13].select(listOf(ch("La Une (720p)"))).first().group)
     }
 
     private fun source(i: Int) = Playlists.find(Playlists.MINE_ID)!!.sources[i]
 
     @Test
     fun qatarOfficialOnly() {
-        val out = source(7).select(TEST_CHANNELS.take(4)).map { it.name }
+        val out = source(8).select(TEST_CHANNELS.take(4)).map { it.name }
         assertEquals(listOf("Qatar Television (1080p)", "Al Rayyan (1080p)", "QBC (1080p)"), out)
     }
 
     @Test
     fun mbcFromShahidOnly() {
-        val out = source(8).select(TEST_CHANNELS).map { it.name }
+        val out = source(9).select(TEST_CHANNELS).map { it.name }
         assertEquals(listOf("MBC 1 (1080p)", "MBC Drama (1080p)"), out)
     }
 
     @Test
     fun emiratesOfficialOnly() {
-        val out = source(10).select(TEST_CHANNELS).map { it.name }
+        val out = source(11).select(TEST_CHANNELS).map { it.name }
         assertEquals(listOf("Sharjah TV (1080p)", "Al Arabiya (1080p)"), out)
     }
 
@@ -106,7 +107,7 @@ class MesChainesTest {
 
     @Test
     fun noGeoBlockedInCanada() {
-        val ca = source(13)
+        val ca = source(14)
         val out = ca.select(listOf(ch("CBC News Network (1080p)"), ch("TVA [Geo-blocked]"))).map { it.name }
         assertEquals(listOf("CBC News Network (1080p)"), out)
     }
