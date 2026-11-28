@@ -382,8 +382,15 @@ object Tnt {
         return null
     }
 
+    /** Copies non officielles (serveurs à adresse IP, proxys) : écartées. */
+    fun isRestream(c: Channel): Boolean {
+        val h = Playlists.host(c.url)
+        return Regex("""^\d+\.\d+\.\d+\.\d+$""").matches(h) ||
+            listOf("proxy", "filegear", "freem3u").any { it in c.url.lowercase() }
+    }
+
     fun select(all: List<Channel>): List<Channel> =
-        Quality.bestPerChannel(all.filter { rank(it) != null })
+        Quality.bestPerChannel(all.filter { rank(it) != null && !isRestream(it) })
             .map { it.copy(group = "TNT") }
             .sortedWith(compareBy({ rank(it) }, { it.name }))
 }
@@ -419,7 +426,7 @@ object Quality {
     fun bestPerChannel(list: List<Channel>): List<Channel> =
         list.groupBy { Tnt.key(it.name) + "|" + it.tvgId.substringBefore('@') }
             .values.flatMap { versions ->
-                if (both) sdAndHd(versions)
+                val picks = if (both) sdAndHd(versions)
                 else listOf(
                     when (mode) {
                         // SD : la plus petite version connue (480p, 576p…), sinon celle qui existe.
@@ -427,7 +434,19 @@ object Quality {
                         else -> versions.maxBy { height(it.name) }
                     }
                 )
+                withBackups(picks, versions)
             }
+
+    /**
+     * Les autres versions d'une chaîne deviennent des adresses de secours : si la version
+     * choisie ne marche pas, la chaîne reste dans la liste et le lecteur essaie la suivante.
+     */
+    fun withBackups(picks: List<Channel>, versions: List<Channel>): List<Channel> {
+        val others = versions.filter { v -> picks.none { it.url == v.url } }
+            .sortedByDescending { height(it.name) }.map { it.url }
+        if (others.isEmpty()) return picks
+        return picks.map { p -> p.copy(url = (listOf(p.url) + others).distinct().joinToString(StreamUrl.ALT)) }
+    }
 
     /** Dans chaque groupe : d'abord toutes les chaînes SD, puis toutes les HD (ordre gardé). */
     fun sdThenHd(list: List<Channel>): List<Channel> =
