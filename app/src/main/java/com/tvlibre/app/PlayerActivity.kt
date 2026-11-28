@@ -47,6 +47,9 @@ class PlayerActivity : AppCompatActivity() {
         index = savedInstanceState?.getInt(EXTRA_INDEX) ?: intent.getIntExtra(EXTRA_INDEX, 0)
         if (urls.isEmpty()) finish()
 
+        findViewById<View>(R.id.prevChannel).setOnClickListener { zap(-1) }
+        findViewById<View>(R.id.nextChannel).setOnClickListener { zap(1) }
+
         playerView.setControllerVisibilityListener(PlayerView.ControllerVisibilityListener { v ->
             title.visibility = v
         })
