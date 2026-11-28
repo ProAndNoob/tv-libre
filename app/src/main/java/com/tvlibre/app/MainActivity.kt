@@ -151,7 +151,7 @@ class MainActivity : AppCompatActivity() {
                         errors += e.message ?: e.javaClass.simpleName
                         emptyList()
                     }
-                }.let { if (preset != null) Playlists.cleanUp(if (preset.id == "demo") it else onlyAllowedLanguages(it, downloaded)) else it }
+                }.let { if (preset != null) Playlists.cleanUp(if (preset.id == "demo") it else onlyAllowedLanguages(it, downloaded)) else Playlists.noAdult(it) }
             }
             if (result.isEmpty() && errors.isNotEmpty()) {
                 status.text = getString(R.string.load_error, errors.first())
@@ -227,7 +227,7 @@ class MainActivity : AppCompatActivity() {
         throw Exception("Trop de redirections")
     }
 
-    private fun useText(text: String) = useChannels(M3uParser.parse(text))
+    private fun useText(text: String) = useChannels(Playlists.noAdult(M3uParser.parse(text)))
 
     private fun useChannels(list: List<Channel>) {
         channels = list

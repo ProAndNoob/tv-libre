@@ -28,3 +28,13 @@ class AlgeriaTest {
         assertEquals("http://h/i.m3u8|Referer=https://entv.dz/", M3uParser.parse(m3u).single().url)
     }
 }
+
+class AdultFilterTest {
+    @Test
+    fun adultChannelsRemoved() {
+        fun c(n: String, g: String = "Autres") = Channel(name = n, url = "http://x/$n", group = g)
+        val list = listOf(c("France 2"), c("Canal+"), c("Playboy TV"), c("Film 18+"), c("X", "XXX"), c("Hot Club"),
+            c("Erotic TV"), c("Gulli", "Kids"), c("Sexy Hot"), c("Adult Swim"), c("Arte"))
+        assertEquals(listOf("France 2", "Canal+", "Gulli", "Arte"), Playlists.noAdult(list).map { it.name })
+    }
+}

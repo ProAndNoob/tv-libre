@@ -125,9 +125,23 @@ object Playlists {
         }).map { it.copy(group = DOC_GROUP) }
             .sortedWith(compareBy({ docs.indexOf(Tnt.key(it.name)) }, { it.name }))
 
+    /**
+     * Chaînes pour adultes, 16+ ou 18+ : interdites partout dans l'appli
+     * (playlists proposées et playlists ajoutées par l'utilisateur).
+     */
+    private val adultWords = Regex(
+        """(\bxxx\b|\badult|\b18\s*\+|\+\s*18\b|\b16\s*\+|\+\s*16\b|\bnsfw\b|\bporn|\bsexy?\b|\berot|playboy|hustler|penthouse|brazzers|redlight|private\s*tv|dorcel|vivid|\bhot\s*(tv|club)|blue\s*hustler|pink\s*tv)""",
+        RegexOption.IGNORE_CASE,
+    )
+
+    fun isAdult(c: Channel): Boolean =
+        adultWords.containsMatchIn(c.name) || adultWords.containsMatchIn(c.group) || adultWords.containsMatchIn(c.tvgId)
+
+    fun noAdult(list: List<Channel>): List<Channel> = list.filterNot(::isAdult)
+
     /** Nettoie une playlist proposée : une seule BFM, pas de doublon dans un même groupe. */
     fun cleanUp(list: List<Channel>): List<Channel> =
-        onlyOneBfm(list)
+        onlyOneBfm(noAdult(list))
             .distinctBy { it.group + "|" + Tnt.key(it.name) + (if (Quality.both) "|" + Quality.isHd(it) else "") }
             .let { if (Quality.both) Quality.sdThenHd(it) else it }
 
