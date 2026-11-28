@@ -65,6 +65,7 @@ class MainActivity : AppCompatActivity() {
         }
         prefs = Prefs(this)
         Quality.mode = prefs.quality
+        Quality.both = true // chaque chaîne en SD et en HD quand les deux existent
 
         search = findViewById(R.id.search)
         category = findViewById(R.id.category)

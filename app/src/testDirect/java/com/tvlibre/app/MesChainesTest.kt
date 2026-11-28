@@ -90,6 +90,21 @@ class MesChainesTest {
     }
 
     @Test
+    fun sdAndHdVersionsSdFirst() {
+        Quality.both = true
+        try {
+            val list = listOf(
+                ch("France 2 (1080p)"), ch("France 2 (480p)"), ch("France 2 (720p)"),
+                ch("TF1 (720p)"), ch("M6 (576p)"),
+            )
+            val out = Playlists.cleanUp(Quality.bestPerChannel(list).map { it.copy(group = "TNT") })
+            assertEquals(listOf("France 2 (480p)", "M6 (576p)", "France 2 (1080p)", "TF1 (720p)"), out.map { it.name })
+        } finally {
+            Quality.both = false
+        }
+    }
+
+    @Test
     fun noGeoBlockedInCanada() {
         val ca = source(13)
         val out = ca.select(listOf(ch("CBC News Network (1080p)"), ch("TVA [Geo-blocked]"))).map { it.name }

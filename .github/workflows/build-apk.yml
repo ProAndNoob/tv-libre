@@ -24,11 +24,16 @@ jobs:
 
       - name: TEMP vérifier les flux documentaires
         continue-on-error: true
+        shell: bash
         run: |
-          for c in de us; do curl -s https://iptv-org.github.io/iptv/countries/$c.m3u; done > all.m3u
-          grep -A1 -iE ",(Adventure Earth|Autentic History|Autentic Travel|Curiosity NOW EN|Terra Mater WILD|Documentary\+)" all.m3u | grep '^http' | while read u; do
-            code=$(curl -s -o /tmp/p -m 20 -w '%{http_code}' "$u"); echo "$code $(head -c 60 /tmp/p | tr '\n' ' ') $u"
-          done
+          set +e
+          for c in de us; do curl -sL "https://raw.githubusercontent.com/iptv-org/iptv/master/streams/${c}.m3u"; done | tr -d '\r' > all.m3u
+          wc -l all.m3u
+          grep -A1 -iE ",(Adventure Earth|Autentic History|Autentic Travel|Curiosity NOW EN|Terra Mater WILD|Documentary\+)" all.m3u | grep '^http' > urls.txt
+          while read -r u; do
+            code=$(curl -s -o page.txt -m 20 -w '%{http_code}' "$u")
+            echo "STREAM $code $(head -c 40 page.txt | tr '\n' ' ') $u"
+          done < urls.txt
 
       - name: Tests du parseur M3U
         run: ./gradlew testDirectDebugUnitTest testPlayDebugUnitTest
