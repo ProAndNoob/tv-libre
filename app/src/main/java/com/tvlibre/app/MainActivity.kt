@@ -173,7 +173,8 @@ class MainActivity : AppCompatActivity() {
             status.text = getString(R.string.checking, all.size)
             val limit = Semaphore(16)
             val alive = withContext(Dispatchers.IO) {
-                all.map { c -> async { limit.withPermit { if (StreamCheck.works(c.url)) c else null } } }
+                // Les chaînes intégrées (Algérie…) restent toujours : elles ont un secours YouTube.
+                all.map { c -> async { limit.withPermit { if (c.group in Playlists.BUILTIN_GROUPS || StreamCheck.works(c.url)) c else null } } }
                     .awaitAll().filterNotNull()
             }
             // Pas de réseau du tout : on garde la liste telle quelle.
@@ -213,7 +214,7 @@ class MainActivity : AppCompatActivity() {
                 connectTimeout = 15_000
                 readTimeout = 30_000
                 instanceFollowRedirects = false
-                setRequestProperty("User-Agent", "TVLibre/1.0 (Android)")
+                setRequestProperty("User-Agent", StreamUrl.USER_AGENT)
             }
             try {
                 when (conn.responseCode) {

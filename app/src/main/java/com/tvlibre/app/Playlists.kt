@@ -188,6 +188,7 @@ object Playlists {
             "https://echorouk-live-tv.dzsecurity.net/echo/EchoroukTV/playlist.m3u8$DZSEC_REF",
             "https://echorouk-live-tv.dzsecurity.net/echo/EchoroukTV/chunks.m3u8$DZSEC_REF",
             "$HTA/Echorouk_TV_HD/playlist.m3u8",
+            "https://www.youtube.com/channel/UCd9ox6D3VbhNp3kJNTxQzCQ/live",
         ).joinToString(StreamUrl.ALT),
         "Echorouk News" to listOf(
             "https://echorouk-live-tv.dzsecurity.net/echo/EchoroukNews/chunks.m3u8$DZSEC_REF",
@@ -203,9 +204,21 @@ object Playlists {
         ).joinToString(StreamUrl.ALT),
         "Beur TV" to "$HTA/Beur_TV/playlist.m3u8",
     )
+    /** Chaînes privées surtout en direct sur YouTube (recherche du direct). */
+    private val algeriaYoutube = listOf(
+        "Dzair TV", "Dzair News", "Numidia News", "Ennahar Laki", "Echorouk Plus",
+    )
+    private fun youtubeName(name: String) = name.substringBefore(" (").let { "$it Algérie" }
     val ALGERIA_M3U: String = buildString {
         appendLine("#EXTM3U")
-        algeria.forEach { (name, url) -> appendLine("#EXTINF:-1 group-title=\"Algérie\",$name"); appendLine(url) }
+        algeria.forEach { (name, url) ->
+            appendLine("#EXTINF:-1 group-title=\"Algérie\",$name")
+            appendLine(url + StreamUrl.ALT + StreamUrl.youtubeLive(youtubeName(name)))
+        }
+        algeriaYoutube.forEach { name ->
+            appendLine("#EXTINF:-1 group-title=\"Algérie\",$name · YouTube")
+            appendLine(StreamUrl.youtubeLive(name))
+        }
     }
 
     /**
@@ -369,8 +382,15 @@ object Tnt {
         return null
     }
 
+    /** Copies non officielles (serveurs à adresse IP, proxys) : écartées. */
+    fun isRestream(c: Channel): Boolean {
+        val h = Playlists.host(c.url)
+        return Regex("""^\d+\.\d+\.\d+\.\d+$""").matches(h) ||
+            listOf("proxy", "filegear", "freem3u").any { it in c.url.lowercase() }
+    }
+
     fun select(all: List<Channel>): List<Channel> =
-        Quality.bestPerChannel(all.filter { rank(it) != null })
+        Quality.bestPerChannel(all.filter { rank(it) != null && !isRestream(it) })
             .map { it.copy(group = "TNT") }
             .sortedWith(compareBy({ rank(it) }, { it.name }))
 }
@@ -406,7 +426,7 @@ object Quality {
     fun bestPerChannel(list: List<Channel>): List<Channel> =
         list.groupBy { Tnt.key(it.name) + "|" + it.tvgId.substringBefore('@') }
             .values.flatMap { versions ->
-                if (both) sdAndHd(versions)
+                val picks = if (both) sdAndHd(versions)
                 else listOf(
                     when (mode) {
                         // SD : la plus petite version connue (480p, 576p…), sinon celle qui existe.
@@ -414,7 +434,19 @@ object Quality {
                         else -> versions.maxBy { height(it.name) }
                     }
                 )
+                withBackups(picks, versions)
             }
+
+    /**
+     * Les autres versions d'une chaîne deviennent des adresses de secours : si la version
+     * choisie ne marche pas, la chaîne reste dans la liste et le lecteur essaie la suivante.
+     */
+    fun withBackups(picks: List<Channel>, versions: List<Channel>): List<Channel> {
+        val others = versions.filter { v -> picks.none { it.url == v.url } }
+            .sortedByDescending { height(it.name) }.map { it.url }
+        if (others.isEmpty()) return picks
+        return picks.map { p -> p.copy(url = (listOf(p.url) + others).distinct().joinToString(StreamUrl.ALT)) }
+    }
 
     /** Dans chaque groupe : d'abord toutes les chaînes SD, puis toutes les HD (ordre gardé). */
     fun sdThenHd(list: List<Channel>): List<Channel> =

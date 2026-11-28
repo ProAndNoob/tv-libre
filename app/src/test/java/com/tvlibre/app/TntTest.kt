@@ -45,3 +45,18 @@ class TntTest {
         assertEquals(0, Quality.height("LCP"))
     }
 }
+
+class BackupTest {
+    @Test
+    fun otherVersionsBecomeBackupsAndRestreamsAreDropped() {
+        Quality.mode = Quality.Mode.HD
+        val all = listOf(
+            Channel("France 5 (1080p)", "https://a.cdn/f5.m3u8", tvgId = "France5.fr"),
+            Channel("France 5 (720p)", "https://b.cdn/f5.m3u8", tvgId = "France5.fr"),
+            Channel("M6 (1080p)", "http://99.27.51.147:8080/M6/index.m3u8", tvgId = "M6.fr"),
+        )
+        val out = Tnt.select(all)
+        assertEquals(listOf("France 5 (1080p)"), out.map { it.name })
+        assertEquals(listOf("https://a.cdn/f5.m3u8", "https://b.cdn/f5.m3u8"), StreamUrl.alternatives(out[0].url))
+    }
+}
