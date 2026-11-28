@@ -1,10 +1,17 @@
 package com.tvlibre.app
 
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
+import android.view.MotionEvent
 import android.view.KeyEvent
 import android.view.View
+import android.view.ViewGroup
+import android.widget.ArrayAdapter
+import android.widget.ListView
 import android.view.WindowManager
 import android.widget.TextView
+import androidx.activity.OnBackPressedCallback
 import androidx.appcompat.app.AppCompatActivity
 import androidx.media3.common.MediaItem
 import androidx.media3.common.PlaybackException
@@ -33,6 +40,12 @@ class PlayerActivity : AppCompatActivity() {
     private lateinit var urls: List<String>
     private lateinit var names: List<String>
     private var index = 0
+    private lateinit var list: ListView
+    private lateinit var zapControls: View
+    private val handler = Handler(Looper.getMainLooper())
+    private val hideControls = Runnable {
+        if (list.visibility != View.VISIBLE) zapControls.visibility = View.GONE
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -47,12 +60,39 @@ class PlayerActivity : AppCompatActivity() {
         index = savedInstanceState?.getInt(EXTRA_INDEX) ?: intent.getIntExtra(EXTRA_INDEX, 0)
         if (urls.isEmpty()) finish()
 
+        zapControls = findViewById(R.id.zapControls)
+        list = findViewById(R.id.channelList)
+        list.adapter = object : ArrayAdapter<String>(this, android.R.layout.simple_list_item_activated_1, names) {
+            override fun getView(position: Int, convertView: View?, parent: ViewGroup): View =
+                (super.getView(position, convertView, parent) as TextView).apply { setTextColor(0xFFFFFFFF.toInt()) }
+        }
+        list.setOnItemClickListener { _, _, pos, _ ->
+            index = pos
+            playCurrent()
+            hideList()
+        }
+        findViewById<View>(R.id.channelsButton).setOnClickListener { toggleList() }
+        onBackPressedDispatcher.addCallback(this, closeList)
         findViewById<View>(R.id.prevChannel).setOnClickListener { zap(-1) }
         findViewById<View>(R.id.nextChannel).setOnClickListener { zap(1) }
 
         playerView.setControllerVisibilityListener(PlayerView.ControllerVisibilityListener { v ->
             title.visibility = v
+            if (v == View.VISIBLE) showControls()
         })
+        showControls()
+    }
+
+    /** Affiche les petits boutons, puis les cache après 4 secondes. */
+    private fun showControls() {
+        zapControls.visibility = View.VISIBLE
+        handler.removeCallbacks(hideControls)
+        handler.postDelayed(hideControls, 4_000)
+    }
+
+    override fun dispatchTouchEvent(ev: MotionEvent): Boolean {
+        if (ev.actionMasked == MotionEvent.ACTION_DOWN) showControls()
+        return super.dispatchTouchEvent(ev)
     }
 
     override fun onStart() {
@@ -100,12 +140,38 @@ class PlayerActivity : AppCompatActivity() {
         index = (index + delta + urls.size) % urls.size
         playCurrent()
         title.visibility = View.VISIBLE
+        showControls()
+    }
+
+    private fun toggleList() = if (list.visibility == View.VISIBLE) hideList() else showList()
+
+    // Retour : ferme d'abord la liste, sans quitter le lecteur.
+    private val closeList = object : OnBackPressedCallback(false) {
+        override fun handleOnBackPressed() = hideList()
+    }
+
+    private fun showList() {
+        closeList.isEnabled = true
+        list.visibility = View.VISIBLE
+        list.setItemChecked(index, true)
+        list.setSelection(maxOf(0, index - 3))
+        list.requestFocus()
+    }
+
+    private fun hideList() {
+        closeList.isEnabled = false
+        list.visibility = View.GONE
+        showControls()
     }
 
     override fun onKeyDown(keyCode: Int, event: KeyEvent?): Boolean {
+        if (keyCode == KeyEvent.KEYCODE_MENU || keyCode == KeyEvent.KEYCODE_GUIDE) { toggleList(); return true }
+        // Liste ouverte : les flèches de la télécommande servent à choisir dans la liste.
+        if (list.visibility == View.VISIBLE) return super.onKeyDown(keyCode, event)
         when (keyCode) {
             KeyEvent.KEYCODE_CHANNEL_UP -> { zap(1); return true }
             KeyEvent.KEYCODE_CHANNEL_DOWN -> { zap(-1); return true }
+            KeyEvent.KEYCODE_DPAD_LEFT -> if (!playerView.isControllerFullyVisible) { showList(); return true }
             KeyEvent.KEYCODE_DPAD_UP -> if (!playerView.isControllerFullyVisible) { zap(-1); return true }
             KeyEvent.KEYCODE_DPAD_DOWN -> if (!playerView.isControllerFullyVisible) { zap(1); return true }
         }
@@ -119,6 +185,7 @@ class PlayerActivity : AppCompatActivity() {
 
     override fun onStop() {
         super.onStop()
+        handler.removeCallbacks(hideControls)
         player?.release()
         player = null
     }
