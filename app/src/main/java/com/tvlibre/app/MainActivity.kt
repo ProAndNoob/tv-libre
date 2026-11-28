@@ -48,6 +48,12 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    companion object {
+        private const val RELEASE = "https://github.com/ProAndNoob/tv-libre/releases/download/latest"
+        const val UPDATE_VERSION_URL = "$RELEASE/version.txt"
+        const val UPDATE_APK_URL = "$RELEASE/TVLibre.apk"
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         setContentView(R.layout.activity_main)
@@ -98,6 +104,30 @@ class MainActivity : AppCompatActivity() {
         val key = prefs.playlistUrl
         if (key.startsWith("http") || Playlists.find(key) != null) load(key)
         else if (prefs.cachedPlaylist == null) status.text = getString(R.string.empty_hint)
+        checkForUpdate()
+    }
+
+    /** Au démarrage : si une version plus récente est en ligne, propose de la télécharger. */
+    private fun checkForUpdate() {
+        if (!BuildConfig.WITH_PRESETS) return
+        lifecycleScope.launch {
+            val latest = withContext(Dispatchers.IO) {
+                runCatching { download(UPDATE_VERSION_URL).trim().toInt() }.getOrNull()
+            } ?: return@launch
+            if (latest <= BuildConfig.VERSION_CODE || isFinishing) return@launch
+            AlertDialog.Builder(this@MainActivity)
+                .setTitle(R.string.update_title)
+                .setMessage(R.string.update_message)
+                .setPositiveButton(R.string.update_now) { _, _ ->
+                    try {
+                        startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(UPDATE_APK_URL)))
+                    } catch (e: Exception) {
+                        Toast.makeText(this@MainActivity, R.string.update_no_browser, Toast.LENGTH_LONG).show()
+                    }
+                }
+                .setNegativeButton(R.string.update_later, null)
+                .show()
+        }
     }
 
     /** [key] : id d'une playlist proposée, ou URL personnalisée. */

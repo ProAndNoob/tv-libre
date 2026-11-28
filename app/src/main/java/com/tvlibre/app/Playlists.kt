@@ -104,6 +104,24 @@ object Playlists {
             .map { it.copy(group = SPORT_GROUP) }
             .sortedWith(compareBy({ freeSports.indexOf(Tnt.key(it.name)) }, { it.name }))
 
+    /**
+     * Documentaires et nature : chaînes gratuites officielles (diffusées par Rakuten TV,
+     * Samsung TV Plus, Plex…). BBC Earth n'a pas de flux gratuit légal : pas ajoutée.
+     */
+    const val DOC_GROUP = "Documentaires & nature"
+    private val docs = listOf(
+        "terramaterwildenglish", "terramaterwild", "adventureearth", "curiositynowen",
+        "documentary+", "documentary+international", "autentichistory", "autentictravel",
+    )
+    private val fastHosts = listOf("amagi.tv", "wurl.tv", "wurl.com", "amazonaws.com")
+
+    fun documentaries(all: List<Channel>): List<Channel> =
+        Quality.bestPerChannel(all.filter { c ->
+            val h = host(c.url)
+            Tnt.key(c.name) in docs && !isGeoBlocked(c) && fastHosts.any { h == it || h.endsWith(".$it") }
+        }).map { it.copy(group = DOC_GROUP) }
+            .sortedWith(compareBy({ docs.indexOf(Tnt.key(it.name)) }, { it.name }))
+
     /** Nettoie une playlist proposée : une seule BFM, pas de doublon dans un même groupe. */
     fun cleanUp(list: List<Channel>): List<Channel> =
         onlyOneBfm(list).distinctBy { it.group + "|" + Tnt.key(it.name) }
@@ -150,6 +168,8 @@ https://devstreaming-cdn.apple.com/videos/streaming/examples/img_bipbop_adv_exam
                 Source("$IPTV_ORG/countries/ch.m3u", allAs("Suisse", Ranking.SWITZERLAND)),
                 Source("$IPTV_ORG/countries/be.m3u", allAs("Belgique", Ranking.BELGIUM, noGeoBlocked = true)),
                 Source("$IPTV_ORG/countries/ca.m3u", allAs("Canada", Ranking.CANADA, noGeoBlocked = true)),
+                Source("$IPTV_ORG/countries/de.m3u", ::documentaries),
+                Source("$IPTV_ORG/countries/us.m3u", ::documentaries),
                 Source("$IPTV_ORG/countries/kw.m3u", ::freeSport),
                 Source("$IPTV_ORG/countries/om.m3u", ::freeSport),
                 Source("$IPTV_ORG/countries/bh.m3u", ::freeSport),

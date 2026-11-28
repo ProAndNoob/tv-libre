@@ -22,6 +22,14 @@ jobs:
 
       - uses: gradle/actions/setup-gradle@v4
 
+      - name: TEMP vérifier les flux documentaires
+        continue-on-error: true
+        run: |
+          for c in de us; do curl -s https://iptv-org.github.io/iptv/countries/$c.m3u; done > all.m3u
+          grep -A1 -iE ",(Adventure Earth|Autentic History|Autentic Travel|Curiosity NOW EN|Terra Mater WILD|Documentary\+)" all.m3u | grep '^http' | while read u; do
+            code=$(curl -s -o /tmp/p -m 20 -w '%{http_code}' "$u"); echo "$code $(head -c 60 /tmp/p | tr '\n' ' ') $u"
+          done
+
       - name: Tests du parseur M3U
         run: ./gradlew testDirectDebugUnitTest testPlayDebugUnitTest
 
@@ -54,7 +62,9 @@ jobs:
         if: github.event_name != 'pull_request'
         run: |
           cp app/build/outputs/apk/direct/release/app-direct-release.apk TVLibre.apk
+          # version.txt : lu par l'appli au démarrage pour proposer la mise à jour.
+          grep -oP 'versionCode = \K[0-9]+' app/build.gradle.kts > version.txt
           gh release delete latest --yes --cleanup-tag || true
-          gh release create latest TVLibre.apk --title "TV Libre (dernière version)" --notes "Télécharge TVLibre.apk et ouvre-le sur ton téléphone Android."
+          gh release create latest TVLibre.apk version.txt --title "TV Libre (dernière version)" --notes "Télécharge TVLibre.apk et ouvre-le sur ton téléphone Android."
         env:
           GH_TOKEN: ${{ github.token }}
