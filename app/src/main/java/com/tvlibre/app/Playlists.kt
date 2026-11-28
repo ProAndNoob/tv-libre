@@ -137,6 +137,66 @@ object Playlists {
         }
     }
 
+    /**
+     * Chaînes algériennes : liste intégrée à l'appli (EPTV, Ennahar, Echorouk, El Bilad…),
+     * avec des adresses de secours. Les chaînes qui ne répondent pas depuis la connexion
+     * de l'utilisateur sont retirées au chargement.
+     */
+    const val ALGERIA_URL = "builtin:algerie"
+    private const val HTA = "https://cdn02.hta.dz/abr_htatv"
+    private const val EPTV_REF = "|Referer=https://www.entv.dz/"
+    private const val DZSEC_REF = "|Referer=https://echorouk.dzsecurity.net/embed/echorouk.php"
+    private val algeria = listOf(
+        "Programme National (TV1)" to "$HTA/PROGRAMME_NATIONAL/playlist.m3u8",
+        "Canal Algérie (TV2)" to listOf(
+            "$HTA/CANAL_ALGERIE/playlist.m3u8",
+            "http://185.9.2.18/chid_347/index.m3u8$EPTV_REF",
+            "https://r.eu.cdn-redge.media/livehls/oeu/mt/live/canal_algerie/live.livx/playlist.m3u8",
+        ).joinToString(StreamUrl.ALT),
+        "A3 (TV3)" to "$HTA/A3_HD/playlist.m3u8",
+        "Tamazight (TV4)" to "$HTA/TV_4/playlist.m3u8",
+        "Coran (TV5)" to "$HTA/TV_5/playlist.m3u8",
+        "TV6" to "$HTA/TV_6_HD/playlist.m3u8",
+        "El Maarifa (TV7)" to "$HTA/TV7_ELMAARIFA/playlist.m3u8",
+        "Edhakira (TV8)" to "$HTA/TV8_EDHAKIRA/playlist.m3u8",
+        "AL24 News" to listOf(
+            "$HTA/AL24_News/playlist.m3u8",
+            "https://cdn.live.easybroadcast.io/abr_corp/66_al24_u4yga6h/corp/66_al24_u4yga6h_240p/chunks.m3u8",
+        ).joinToString(StreamUrl.ALT),
+        "Ennahar TV" to listOf(
+            "https://ennahar-live.dzsecurity.net/fullres/EnnaharTV_First/chunks.m3u8$DZSEC_REF",
+            "$HTA/ENNAHAR_TV/playlist.m3u8",
+        ).joinToString(StreamUrl.ALT),
+        "Echorouk TV" to listOf(
+            "https://echorouk-live-tv.dzsecurity.net/echo/EchoroukTV/playlist.m3u8$DZSEC_REF",
+            "https://echorouk-live-tv.dzsecurity.net/echo/EchoroukTV/chunks.m3u8$DZSEC_REF",
+            "$HTA/Echorouk_TV_HD/playlist.m3u8",
+        ).joinToString(StreamUrl.ALT),
+        "Echorouk News" to listOf(
+            "https://echorouk-live-tv.dzsecurity.net/echo/EchoroukNews/chunks.m3u8$DZSEC_REF",
+            "$HTA/ECHOROUK_NEWS/playlist.m3u8",
+        ).joinToString(StreamUrl.ALT),
+        "El Bilad" to "$HTA/EL_BILAD/playlist.m3u8",
+        "El Djazair N1" to "$HTA/El_Djazair_N1/playlist.m3u8",
+        "El Hayat TV" to "$HTA/EL_HAYAT_TV_ALGERIE/playlist.m3u8",
+        "Samira TV" to "$HTA/SamiraTV/playlist.m3u8",
+        "El Heddaf TV" to listOf(
+            "$HTA/EL_HEDDAF_TV/playlist.m3u8",
+            "https://live.elheddaftv.com:8081/elheddaftv/index.m3u8",
+        ).joinToString(StreamUrl.ALT),
+        "Beur TV" to "$HTA/Beur_TV/playlist.m3u8",
+    )
+    val ALGERIA_M3U: String = buildString {
+        appendLine("#EXTM3U")
+        algeria.forEach { (name, url) -> appendLine("#EXTINF:-1 group-title=\"Algérie\",$name"); appendLine(url) }
+    }
+
+    /** Chaînes de la liste iptv-org déjà présentes dans la liste intégrée (ou douteuses). */
+    private val algeriaDup = listOf("tv2", "tv4", "al24news", "elheddaftv", "elwataniatv", "niledrama")
+
+    private fun algeriaExtras(all: List<Channel>): List<Channel> =
+        allAs("Algérie")(all.filter { Tnt.key(it.name) !in algeriaDup })
+
     /** Vidéos de test publiques (pour essayer le lecteur, et pour la vérification Google Play). */
     const val DEMO_URL = "demo:tests"
     const val DEMO_M3U = """#EXTM3U
@@ -153,7 +213,8 @@ https://devstreaming-cdn.apple.com/videos/streaming/examples/img_bipbop_adv_exam
             MINE_ID, "Mes chaînes",
             listOf(
                 Source("$IPTV_ORG/countries/fr.m3u") { Tnt.select(it).map { c -> c.copy(group = "TNT France") } },
-                Source("$IPTV_ORG/countries/dz.m3u", allAs("Algérie", Ranking.ALGERIA)),
+                Source(ALGERIA_URL),
+                Source("$IPTV_ORG/countries/dz.m3u", ::algeriaExtras),
                 Source("$IPTV_ORG/countries/tn.m3u", allAs("Tunisie", Ranking.TUNISIA)),
                 Source("$IPTV_ORG/countries/ma.m3u", allAs("TNT Maroc", Ranking.MOROCCO)),
                 Source("$IPTV_ORG/countries/sa.m3u", named("La Mecque - Coran & Sunnah", "quran", "qur'an", "coran", "sunnah", "makkah", "mecque", "madinah")),
@@ -178,7 +239,7 @@ https://devstreaming-cdn.apple.com/videos/streaming/examples/img_bipbop_adv_exam
         ),
         Preset(TNT_ID, "TNT France", listOf(Source("$IPTV_ORG/countries/fr.m3u", Tnt::select))),
         Preset("fr", "France (toutes)", "$IPTV_ORG/countries/fr.m3u"),
-        Preset("dz", "Algérie", "$IPTV_ORG/countries/dz.m3u"),
+        Preset("dz", "Algérie", listOf(Source(ALGERIA_URL), Source("$IPTV_ORG/countries/dz.m3u", ::algeriaExtras)), sortGroups = false),
         Preset("ma", "Maroc", "$IPTV_ORG/countries/ma.m3u"),
         Preset("tn", "Tunisie", "$IPTV_ORG/countries/tn.m3u"),
         Preset("ara", "Langue arabe", "$IPTV_ORG/languages/ara.m3u"),

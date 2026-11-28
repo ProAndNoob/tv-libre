@@ -95,9 +95,12 @@ class PlayerActivity : AppCompatActivity() {
         return super.dispatchTouchEvent(ev)
     }
 
+    private var http: DefaultHttpDataSource.Factory? = null
+    private var alt = 0 // adresse de secours en cours pour la chaîne affichée
+
     override fun onStart() {
         super.onStart()
-        val http = DefaultHttpDataSource.Factory()
+        val http = DefaultHttpDataSource.Factory().also { this.http = it }
             .setUserAgent("TVLibre/1.0 (Android)")
             .setAllowCrossProtocolRedirects(true)
             .setConnectTimeoutMs(15_000)
@@ -107,6 +110,8 @@ class PlayerActivity : AppCompatActivity() {
                 playerView.player = p
                 p.addListener(object : Player.Listener {
                     override fun onPlayerError(e: PlaybackException) {
+                        // Essaie l'adresse de secours de la chaîne avant d'afficher l'erreur.
+                        if (alt + 1 < StreamUrl.alternatives(urls[index]).size) { alt++; playAlt(); return }
                         error.visibility = View.VISIBLE
                     }
                     override fun onIsPlayingChanged(isPlaying: Boolean) {
@@ -123,7 +128,15 @@ class PlayerActivity : AppCompatActivity() {
         error.visibility = View.GONE
         title.text = names.getOrElse(index) { "" }
         applyQuality(p, title.text.toString())
-        p.setMediaItem(MediaItem.fromUri(urls[index]))
+        alt = 0
+        playAlt()
+    }
+
+    private fun playAlt() {
+        val p = player ?: return
+        val (url, headers) = StreamUrl.split(StreamUrl.alternatives(urls[index]).getOrElse(alt) { urls[index] })
+        http?.setDefaultRequestProperties(headers)
+        p.setMediaItem(MediaItem.fromUri(url))
         p.prepare()
         p.playWhenReady = true
     }

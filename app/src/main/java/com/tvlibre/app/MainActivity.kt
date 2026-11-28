@@ -187,6 +187,7 @@ class MainActivity : AppCompatActivity() {
 
     private fun download(url: String): String {
         if (url == Playlists.DEMO_URL) return Playlists.DEMO_M3U
+        if (url == Playlists.ALGERIA_URL) return Playlists.ALGERIA_M3U
         var current = URL(url)
         repeat(5) { // suit les redirections, y compris http <-> https
             val conn = (current.openConnection() as HttpURLConnection).apply {

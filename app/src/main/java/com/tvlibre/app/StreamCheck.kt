@@ -5,7 +5,11 @@ import java.net.URL
 
 /** Vérifie rapidement qu'un flux répond (depuis la connexion de l'utilisateur). */
 object StreamCheck {
-    fun works(url: String): Boolean = try {
+    /** Vrai si au moins une des adresses de la chaîne répond. */
+    fun works(url: String): Boolean = StreamUrl.alternatives(url).any { worksOne(it) }
+
+    private fun worksOne(full: String): Boolean = try {
+        val (url, headers) = StreamUrl.split(full)
         var current = URL(url)
         var ok = false
         for (i in 0 until 5) { // suit les redirections
@@ -14,6 +18,7 @@ object StreamCheck {
                 readTimeout = 6_000
                 instanceFollowRedirects = false
                 setRequestProperty("User-Agent", "TVLibre/1.0 (Android)")
+                headers.forEach { (k, v) -> setRequestProperty(k, v) }
             }
             try {
                 val code = conn.responseCode
@@ -41,5 +46,25 @@ object StreamCheck {
         if (h.startsWith("#EXTM3U")) return true
         if (h.startsWith("<!DOCTYPE", true) || h.startsWith("<html", true)) return false
         return !url.substringBefore('?').endsWith(".m3u8", true)
+    }
+}
+
+/**
+ * Adresse d'une chaîne :
+ *  - plusieurs adresses de secours séparées par " || " (la première qui marche est jouée) ;
+ *  - en-têtes à la manière de Kodi : "https://…/flux.m3u8|Referer=https://site/".
+ */
+object StreamUrl {
+    const val ALT = " || "
+
+    fun alternatives(url: String): List<String> = url.split(ALT).map { it.trim() }.filter { it.isNotEmpty() }
+
+    fun split(one: String): Pair<String, Map<String, String>> {
+        val parts = one.split('|')
+        val headers = parts.drop(1).mapNotNull { h ->
+            val i = h.indexOf('=')
+            if (i <= 0) null else h.substring(0, i).trim() to h.substring(i + 1).trim()
+        }.toMap()
+        return parts.first().trim() to headers
     }
 }
