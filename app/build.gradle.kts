@@ -11,8 +11,8 @@ android {
         applicationId = "com.tvlibre.app"
         minSdk = 21
         targetSdk = 36
-        versionCode = 9
-        versionName = "1.8"
+        versionCode = 10
+        versionName = "1.9"
     }
 
     buildFeatures {
@@ -68,6 +68,8 @@ dependencies {
     implementation("androidx.media3:media3-exoplayer:$media3")
     implementation("androidx.media3:media3-exoplayer-hls:$media3")
     implementation("androidx.media3:media3-ui:$media3")
+    // Décodeur audio FFmpeg : son des chaînes en MP2 / AC3 (EPTV…) que le téléphone ne sait pas lire.
+    implementation("org.jellyfin.media3:media3-ffmpeg-decoder:1.5.0+1")
 
     implementation("androidx.appcompat:appcompat:1.7.0")
     implementation("androidx.recyclerview:recyclerview:1.3.2")

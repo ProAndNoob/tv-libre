@@ -21,6 +21,7 @@ object M3uParser {
     fun parse(text: String): List<Channel> {
         val result = mutableListOf<Channel>()
         var pending: Channel? = null
+        var referer = ""
 
         for (raw in text.lineSequence()) {
             val line = raw.trim()
@@ -44,10 +45,14 @@ object M3uParser {
                     val g = line.substringAfter(':').trim()
                     if (g.isNotEmpty()) pending = pending?.copy(group = g)
                 }
+                line.startsWith("#EXTVLCOPT:http-referrer=", ignoreCase = true) ->
+                    referer = line.substringAfter('=').trim()
                 line.startsWith("#") -> Unit // autres directives ignorées
                 else -> {
-                    pending?.let { result += it.copy(url = line) }
+                    val url = if (referer.isNotEmpty() && '|' !in line) "$line|Referer=$referer" else line
+                    pending?.let { result += it.copy(url = url) }
                     pending = null
+                    referer = ""
                 }
             }
         }

@@ -23,6 +23,16 @@ class Prefs(context: Context) {
         get() = runCatching { Quality.Mode.valueOf(sp.getString("quality", null) ?: "SD") }.getOrDefault(Quality.Mode.SD)
         set(v) = sp.edit().putString("quality", v.name).apply()
 
+    /** Langue audio préférée ("" = celle de la chaîne). */
+    var audioLang: String
+        get() = sp.getString("audioLang", "") ?: ""
+        set(v) = sp.edit().putString("audioLang", v).apply()
+
+    /** Langue des sous-titres ("" = pas de sous-titres). */
+    var subtitleLang: String
+        get() = sp.getString("subtitleLang", "") ?: ""
+        set(v) = sp.edit().putString("subtitleLang", v).apply()
+
     var favorites: Set<String>
         get() = sp.getStringSet("favorites", emptySet())!!.toSet()
         set(v) = sp.edit().putStringSet("favorites", v).apply()
