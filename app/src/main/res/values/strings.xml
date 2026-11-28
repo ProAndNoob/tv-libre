@@ -35,4 +35,6 @@
     <string name="no_subtitles">Aucun</string>
     <string name="lang_note">Seulement si la chaîne diffuse ces langues.</string>
     <string name="no_youtube">Installe l\'appli YouTube pour voir ce direct.</string>
+    <string name="cast">Caster l\'écran sur la télé</string>
+    <string name="cast_help">Ouvre les réglages rapides (glisse du haut de l\'écran) et appuie sur « Caster », « Smart View » ou « Duplication d\'écran ».</string>
 </resources>

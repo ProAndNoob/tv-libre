@@ -46,6 +46,19 @@
             android:textSize="18sp" />
 
         <TextView
+            android:id="@+id/castButton"
+            android:layout_width="44dp"
+            android:layout_height="44dp"
+            android:layout_marginBottom="10dp"
+            android:background="@drawable/zap_button_bg"
+            android:contentDescription="@string/cast"
+            android:focusable="false"
+            android:gravity="center"
+            android:text="📺"
+            android:textColor="#FFFFFFFF"
+            android:textSize="18sp" />
+
+        <TextView
             android:id="@+id/langButton"
             android:layout_width="44dp"
             android:layout_height="44dp"

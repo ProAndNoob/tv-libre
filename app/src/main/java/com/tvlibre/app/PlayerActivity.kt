@@ -77,6 +77,7 @@ class PlayerActivity : AppCompatActivity() {
         findViewById<View>(R.id.channelsButton).setOnClickListener { toggleList() }
         onBackPressedDispatcher.addCallback(this, closeList)
         findViewById<View>(R.id.langButton).setOnClickListener { chooseLanguages() }
+        findViewById<View>(R.id.castButton).setOnClickListener { castScreen() }
         findViewById<View>(R.id.prevChannel).setOnClickListener { zap(-1) }
         findViewById<View>(R.id.nextChannel).setOnClickListener { zap(1) }
 
@@ -195,6 +196,22 @@ class PlayerActivity : AppCompatActivity() {
                 .setPreferredTextLanguage(prefs.subtitleLang)
                 .setSelectUndeterminedTextLanguage(false)
         }
+    }
+
+    /**
+     * Caster l'écran du téléphone sur la télé (Chromecast, Smart View, Miracast…) :
+     * ouvre le réglage « Caster » d'Android ; la vidéo continue pendant ce temps.
+     */
+    private fun castScreen() {
+        val tries = listOf("android.settings.CAST_SETTINGS", "android.settings.WIFI_DISPLAY_SETTINGS", "com.samsung.android.smartmirroring.SETTINGS")
+        for (action in tries) {
+            try {
+                startActivity(android.content.Intent(action).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK))
+                android.widget.Toast.makeText(this, R.string.cast, android.widget.Toast.LENGTH_SHORT).show()
+                return
+            } catch (_: Exception) {}
+        }
+        android.widget.Toast.makeText(this, R.string.cast_help, android.widget.Toast.LENGTH_LONG).show()
     }
 
     /** Choix de la langue audio et des sous-titres (français, arabe, anglais), en option. */
