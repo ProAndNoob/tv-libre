@@ -21,6 +21,10 @@ import androidx.lifecycle.lifecycleScope
 import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.RecyclerView
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.net.HttpURLConnection
@@ -156,6 +160,28 @@ class MainActivity : AppCompatActivity() {
             prefs.playlistUrl = preset?.id ?: key
             prefs.cachedPlaylist = M3uParser.write(result)
             useChannels(result)
+            if (preset != null) removeDeadChannels(result)
+        }
+    }
+
+    /**
+     * Teste chaque chaîne depuis la connexion de l'utilisateur et retire celles qui ne
+     * répondent pas. La liste s'affiche tout de suite ; le tri se fait en arrière-plan.
+     */
+    private fun removeDeadChannels(all: List<Channel>) {
+        lifecycleScope.launch {
+            status.text = getString(R.string.checking, all.size)
+            val limit = Semaphore(16)
+            val alive = withContext(Dispatchers.IO) {
+                all.map { c -> async { limit.withPermit { if (StreamCheck.works(c.url)) c else null } } }
+                    .awaitAll().filterNotNull()
+            }
+            // Pas de réseau du tout : on garde la liste telle quelle.
+            if (alive.isEmpty()) { applyFilter(); return@launch }
+            val removed = all.size - alive.size
+            prefs.cachedPlaylist = M3uParser.write(alive)
+            useChannels(alive)
+            if (removed > 0) Toast.makeText(this@MainActivity, getString(R.string.dead_removed, removed), Toast.LENGTH_LONG).show()
         }
     }
 

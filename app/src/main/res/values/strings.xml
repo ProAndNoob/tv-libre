@@ -26,4 +26,6 @@
     <string name="update_later">Plus tard</string>
     <string name="update_no_browser">Ouvre Downloader et tape le code 5082500 pour installer la mise à jour.</string>
     <string name="signature" translatable="false">SABEG</string>
+    <string name="checking">Vérification de %1$d chaînes…</string>
+    <string name="dead_removed">%1$d chaîne(s) qui ne marchent pas ont été retirées</string>
 </resources>
