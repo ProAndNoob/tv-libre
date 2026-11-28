@@ -20,6 +20,9 @@ object Playlists {
     private const val IPTV_ORG = "https://iptv-org.github.io/iptv"
 
     const val MINE_ID = "mes-chaines"
+
+    /** Langues gardées dans les playlists proposées : français, arabe, anglais. */
+    val LANGUAGE_URLS = listOf("fra", "ara", "eng").map { "$IPTV_ORG/languages/$it.m3u" }
     const val TNT_ID = "tnt-france"
 
     private fun named(group: String, vararg words: String): (List<Channel>) -> List<Channel> = { all ->

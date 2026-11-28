@@ -151,7 +151,7 @@ class MainActivity : AppCompatActivity() {
                         errors += e.message ?: e.javaClass.simpleName
                         emptyList()
                     }
-                }.let { if (preset != null) Playlists.cleanUp(it) else it }
+                }.let { if (preset != null) Playlists.cleanUp(if (preset.id == "demo") it else onlyAllowedLanguages(it, downloaded)) else it }
             }
             if (result.isEmpty() && errors.isNotEmpty()) {
                 status.text = getString(R.string.load_error, errors.first())
@@ -182,6 +182,24 @@ class MainActivity : AppCompatActivity() {
             prefs.cachedPlaylist = M3uParser.write(alive)
             useChannels(alive)
             if (removed > 0) Toast.makeText(this@MainActivity, getString(R.string.dead_removed, removed), Toast.LENGTH_LONG).show()
+        }
+    }
+
+    /**
+     * Garde seulement les chaînes en français, arabe ou anglais (listes de langues iptv-org).
+     * Les chaînes intégrées à l'appli sont toujours gardées. Sans réseau : rien n'est retiré.
+     */
+    private fun onlyAllowedLanguages(list: List<Channel>, downloaded: MutableMap<String, List<Channel>>): List<Channel> {
+        val allowed = try {
+            Playlists.LANGUAGE_URLS.flatMap { downloaded.getOrPut(it) { M3uParser.parse(download(it)) } }
+        } catch (e: Exception) {
+            return list
+        }
+        val urls = allowed.map { StreamUrl.split(it.url).first }.toHashSet()
+        val ids = allowed.map { it.tvgId.substringBefore('@') }.filter { it.isNotEmpty() }.toHashSet()
+        return list.filter { c ->
+            c.group == "Algérie" && c.tvgId.isEmpty() ||
+                StreamUrl.split(c.url).first in urls || c.tvgId.substringBefore('@') in ids
         }
     }
 
