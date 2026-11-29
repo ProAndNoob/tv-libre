@@ -61,10 +61,6 @@ object StreamUrl {
     /** Comme un navigateur : certains serveurs refusent les applis inconnues. */
     const val USER_AGENT = "Mozilla/5.0 (Linux; Android 10; TV) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0 Mobile Safari/537.36"
 
-    /** Recherche du direct sur YouTube (secours quand le flux de la chaîne ne marche pas). */
-    fun youtubeLive(query: String): String =
-        "https://www.youtube.com/results?search_query=" + java.net.URLEncoder.encode("$query direct live", "UTF-8") + "&sp=EgJAAQ%253D%253D"
-
     /** Direct sur YouTube ou Dailymotion : ouvert dans l'appli YouTube / le navigateur. */
     fun isWeb(url: String): Boolean {
         val h = url.substringAfter("://").substringBefore('/').lowercase()
