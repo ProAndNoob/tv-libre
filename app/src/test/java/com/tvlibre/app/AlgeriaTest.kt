@@ -11,6 +11,8 @@ class AlgeriaTest {
         assertEquals("Programme National (TV1)", list.first().name)
         assertTrue(list.all { it.group == "Algérie" && it.url.startsWith("http") })
         assertTrue(list.any { it.name == "Ennahar TV" } && list.any { it.name == "Echorouk TV" })
+        // Aucune vidéo YouTube dans les chaînes algériennes : seulement des flux directs.
+        assertTrue(list.all { c -> StreamUrl.alternatives(c.url).none { StreamUrl.isWeb(it) } })
     }
 
     @Test

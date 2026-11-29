@@ -161,63 +161,52 @@ object Playlists {
      */
     const val ALGERIA_URL = "builtin:algerie"
     private const val HTA = "https://cdn02.hta.dz/abr_htatv"
-    private const val EPTV_REF = "|Referer=https://www.entv.dz/"
     private const val DZSEC_REF = "|Referer=https://echorouk.dzsecurity.net/embed/echorouk.php"
-    private val algeria = listOf(
-        "Programme National (TV1)" to "$HTA/PROGRAMME_NATIONAL/playlist.m3u8",
-        "Canal Algérie (TV2)" to listOf(
-            "$HTA/CANAL_ALGERIE/playlist.m3u8",
-            "http://185.9.2.18/chid_347/index.m3u8$EPTV_REF",
-            "https://r.eu.cdn-redge.media/livehls/oeu/mt/live/canal_algerie/live.livx/playlist.m3u8",
-        ).joinToString(StreamUrl.ALT),
-        "A3 (TV3)" to "$HTA/A3_HD/playlist.m3u8",
-        "Tamazight (TV4)" to "$HTA/TV_4/playlist.m3u8",
-        "Coran (TV5)" to "$HTA/TV_5/playlist.m3u8",
-        "TV6" to "$HTA/TV_6_HD/playlist.m3u8",
-        "El Maarifa (TV7)" to "$HTA/TV7_ELMAARIFA/playlist.m3u8",
-        "Edhakira (TV8)" to "$HTA/TV8_EDHAKIRA/playlist.m3u8",
-        "AL24 News" to listOf(
-            "$HTA/AL24_News/playlist.m3u8",
+    /** Flux HTA : la playlist principale, puis directement la version 720p. */
+    private fun hta(id: String) = listOf("$HTA/$id/playlist.m3u8", "$HTA/$id/htatv/${id}_720p/chunks.m3u8")
+    private const val DZSEC = "http://hls-distrib-rlb1.dzsecurity.net/live"
+
+    /** Uniquement des flux directs (comme une télé), jamais de vidéo YouTube. */
+    private val algeria: List<Pair<String, List<String>>> = listOf(
+        "Programme National (TV1)" to hta("PROGRAMME_NATIONAL"),
+        "Canal Algérie (TV2)" to hta("CANAL_ALGERIE"),
+        "A3 (TV3)" to hta("A3_HD"),
+        "Tamazight (TV4)" to hta("TV_4"),
+        "Coran (TV5)" to hta("TV_5"),
+        "TV6" to hta("TV_6_HD"),
+        "El Maarifa (TV7)" to hta("TV7_ELMAARIFA"),
+        "Edhakira (TV8)" to hta("TV8_EDHAKIRA"),
+        "AL24 News" to hta("AL24_News") + listOf(
+            "https://cdn.live.easybroadcast.io/abr_corp/66_al24_u4yga6h/playlist.m3u8",
             "https://cdn.live.easybroadcast.io/abr_corp/66_al24_u4yga6h/corp/66_al24_u4yga6h_240p/chunks.m3u8",
-        ).joinToString(StreamUrl.ALT),
+        ),
         "Ennahar TV" to listOf(
+            "$DZSEC/EnnaharTV/playlist.m3u8",
             "https://ennahar-live.dzsecurity.net/fullres/EnnaharTV_First/chunks.m3u8$DZSEC_REF",
-            "$HTA/ENNAHAR_TV/playlist.m3u8",
-        ).joinToString(StreamUrl.ALT),
+        ) + hta("ENNAHAR_TV"),
         "Echorouk TV" to listOf(
+            "$DZSEC/EchoroukTV/playlist.m3u8",
             "https://echorouk-live-tv.dzsecurity.net/echo/EchoroukTV/playlist.m3u8$DZSEC_REF",
             "https://echorouk-live-tv.dzsecurity.net/echo/EchoroukTV/chunks.m3u8$DZSEC_REF",
-            "$HTA/Echorouk_TV_HD/playlist.m3u8",
-            "https://www.youtube.com/channel/UCd9ox6D3VbhNp3kJNTxQzCQ/live",
-        ).joinToString(StreamUrl.ALT),
+        ) + hta("Echorouk_TV_HD"),
         "Echorouk News" to listOf(
+            "$DZSEC/EchoroukNews/playlist.m3u8",
             "https://echorouk-live-tv.dzsecurity.net/echo/EchoroukNews/chunks.m3u8$DZSEC_REF",
-            "$HTA/ECHOROUK_NEWS/playlist.m3u8",
-        ).joinToString(StreamUrl.ALT),
-        "El Bilad" to "$HTA/EL_BILAD/playlist.m3u8",
-        "El Djazair N1" to "$HTA/El_Djazair_N1/playlist.m3u8",
-        "El Hayat TV" to "$HTA/EL_HAYAT_TV_ALGERIE/playlist.m3u8",
-        "Samira TV" to "$HTA/SamiraTV/playlist.m3u8",
-        "El Heddaf TV" to listOf(
-            "$HTA/EL_HEDDAF_TV/playlist.m3u8",
-            "https://live.elheddaftv.com:8081/elheddaftv/index.m3u8",
-        ).joinToString(StreamUrl.ALT),
-        "Beur TV" to "$HTA/Beur_TV/playlist.m3u8",
+        ) + hta("ECHOROUK_NEWS"),
+        "El Bilad" to hta("EL_BILAD"),
+        "El Djazair N1" to hta("El_Djazair_N1"),
+        "El Hayat TV" to hta("EL_HAYAT_TV_ALGERIE"),
+        "Samira TV" to hta("SamiraTV"),
+        "El Heddaf TV" to hta("EL_HEDDAF_TV") + "https://live.elheddaftv.com:8081/elheddaftv/index.m3u8",
+        "Beur TV" to hta("Beur_TV"),
+        "Bahia TV" to hta("Bahia_TV"),
+        "El Fadjr TV" to hta("EL_FADJR_TV_DZ"),
     )
-    /** Chaînes privées surtout en direct sur YouTube (recherche du direct). */
-    private val algeriaYoutube = listOf(
-        "Dzair TV", "Dzair News", "Numidia News", "Ennahar Laki", "Echorouk Plus",
-    )
-    private fun youtubeName(name: String) = name.substringBefore(" (").let { "$it Algérie" }
     val ALGERIA_M3U: String = buildString {
         appendLine("#EXTM3U")
-        algeria.forEach { (name, url) ->
+        algeria.forEach { (name, urls) ->
             appendLine("#EXTINF:-1 group-title=\"Algérie\",$name")
-            appendLine(url + StreamUrl.ALT + StreamUrl.youtubeLive(youtubeName(name)))
-        }
-        algeriaYoutube.forEach { name ->
-            appendLine("#EXTINF:-1 group-title=\"Algérie\",$name · YouTube")
-            appendLine(StreamUrl.youtubeLive(name))
+            appendLine(urls.joinToString(StreamUrl.ALT))
         }
     }
 
@@ -261,7 +250,7 @@ object Playlists {
     private val algeriaDup = listOf("tv2", "tv4", "al24news", "elheddaftv", "elwataniatv", "niledrama")
 
     private fun algeriaExtras(all: List<Channel>): List<Channel> =
-        allAs("Algérie")(all.filter { Tnt.key(it.name) !in algeriaDup })
+        allAs("Algérie")(all.filter { Tnt.key(it.name) !in algeriaDup && !Tnt.isRestream(it) })
 
     /** Vidéos de test publiques (pour essayer le lecteur, et pour la vérification Google Play). */
     const val DEMO_URL = "demo:tests"
