@@ -68,10 +68,11 @@ jobs:
           CNA https://live.creacast.com/cna/smil:cna.smil/playlist.m3u8
           AMOU http://mkstream.servehttp.com:1940/AmouYazid/ay1/playlist.m3u8
           L
+          set +e
           get() { curl -sL -m 15 -A "$UA" ${2:+-e "$2"} "$1"; }
           while read -r name full; do
             url=${full%%|*}; ref=""; [ "$full" != "$url" ] && ref=${full#*|}
-            pl=$(get "$url" "$ref" | head -c 20000); final=$(curl -sL -m 15 -A "$UA" -o /dev/null -w '%{url_effective}' ${ref:+-e "$ref"} "$url"); url=$final
+            pl=$(get "$url" "$ref" | head -c 20000); final=$(curl -sL -m 15 -A "$UA" -o /dev/null -w '%{url_effective}' ${ref:+-e "$ref"} "$url" || true); url=${final:-$url}
             if ! echo "$pl" | grep -q '#EXTM3U'; then echo "MORT  $name (playlist: $(echo "$pl" | head -c 60 | tr '\n' ' '))"; continue; fi
             base=${url%/*}
             v=$(echo "$pl" | grep -v '^#' | grep -m1 .)
