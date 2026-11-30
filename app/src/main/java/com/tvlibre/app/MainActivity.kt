@@ -44,6 +44,11 @@ class MainActivity : AppCompatActivity() {
 
     private val openFile = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri: Uri? ->
         uri ?: return@registerForActivityResult
+        // Fichier vidéo (.ts, .mp4…) : on le lit directement.
+        if (StreamUrl.isDirectVideo(uri.toString()) || contentResolver.getType(uri)?.startsWith("video") == true) {
+            playSingle(uri.lastPathSegment ?: "Vidéo", uri.toString())
+            return@registerForActivityResult
+        }
         val text = contentResolver.openInputStream(uri)?.bufferedReader()?.use { it.readText() }
         if (text != null) {
             prefs.cachedPlaylist = text
@@ -276,6 +281,15 @@ class MainActivity : AppCompatActivity() {
         )
     }
 
+    private fun playSingle(name: String, url: String) {
+        startActivity(
+            Intent(this, PlayerActivity::class.java)
+                .putExtra(PlayerActivity.EXTRA_URLS, arrayListOf(url))
+                .putExtra(PlayerActivity.EXTRA_NAMES, arrayListOf(name))
+                .putExtra(PlayerActivity.EXTRA_INDEX, 0)
+        )
+    }
+
     private fun toggleFavorite(c: Channel) {
         val added = prefs.toggleFavorite(c.url)
         Toast.makeText(this, if (added) R.string.fav_added else R.string.fav_removed, Toast.LENGTH_SHORT).show()
@@ -299,7 +313,7 @@ class MainActivity : AppCompatActivity() {
 
     private fun askCustomUrl() {
         val input = EditText(this).apply {
-            hint = "https://…/playlist.m3u"
+            hint = "https://…/playlist.m3u  ou  https://…/chaine.ts"
             setText(prefs.playlistUrl.takeIf { it.startsWith("http") })
         }
         AlertDialog.Builder(this)
@@ -307,7 +321,12 @@ class MainActivity : AppCompatActivity() {
             .setView(input)
             .setPositiveButton(R.string.ok) { _, _ ->
                 val url = input.text.toString().trim()
-                if (url.startsWith("http")) load(url)
+                when {
+                    !url.startsWith("http") -> Unit
+                    // Lien direct .ts / .mp4… : c'est une chaîne, pas une playlist.
+                    StreamUrl.isDirectVideo(url) -> playSingle(url.substringAfterLast('/').substringBefore('?'), url)
+                    else -> load(url)
+                }
             }
             .setNegativeButton(R.string.cancel, null)
             .show()

@@ -120,6 +120,11 @@ object StreamUrl {
     /** Comme un navigateur : certains serveurs refusent les applis inconnues. */
     const val USER_AGENT = "Mozilla/5.0 (Linux; Android 10; TV) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0 Mobile Safari/537.36"
 
+    /** Lien direct vers une vidéo (pas une playlist) : .ts, .mp4, .mkv, .flv… */
+    fun isDirectVideo(url: String): Boolean =
+        Regex("""\.(ts|mts|m2ts|mp4|mkv|flv|avi|mov|webm)$""", RegexOption.IGNORE_CASE)
+            .containsMatchIn(url.substringBefore('|').substringBefore('?').substringBefore('#'))
+
     /** Direct sur YouTube ou Dailymotion : ouvert dans l'appli YouTube / le navigateur. */
     fun isWeb(url: String): Boolean {
         val h = url.substringAfter("://").substringBefore('/').lowercase()

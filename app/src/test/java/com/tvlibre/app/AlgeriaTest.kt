@@ -50,3 +50,15 @@ class WebLiveTest {
         assertTrue(StreamCheck.works("https://www.youtube.com/c/FRANCE24/live"))
     }
 }
+
+class DirectVideoTest {
+    @Test
+    fun tsLinksAreDirectVideos() {
+        assertTrue(StreamUrl.isDirectVideo("http://host:8080/live/user/pass/1234.ts"))
+        assertTrue(StreamUrl.isDirectVideo("https://a/b/film.MP4?token=1"))
+        assertTrue(!StreamUrl.isDirectVideo("https://a/playlist.m3u"))
+        assertTrue(!StreamUrl.isDirectVideo("https://a/live/index.m3u8"))
+        val list = M3uParser.parse("#EXTM3U\n#EXTINF:-1,Chaîne TS\nhttp://h/x/1.ts\n")
+        assertEquals("http://h/x/1.ts", list.single().url)
+    }
+}

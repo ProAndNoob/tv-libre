@@ -115,7 +115,7 @@ class PlayerActivity : AppCompatActivity() {
             .setExtensionRendererMode(DefaultRenderersFactory.EXTENSION_RENDERER_MODE_PREFER)
             .setEnableDecoderFallback(true)
         player = ExoPlayer.Builder(this, renderers)
-            .setMediaSourceFactory(DefaultMediaSourceFactory(this).setDataSourceFactory(http))
+            .setMediaSourceFactory(DefaultMediaSourceFactory(http, extractors()))
             .build().also { p ->
                 playerView.player = p
                 p.addListener(object : Player.Listener {
@@ -154,6 +154,17 @@ class PlayerActivity : AppCompatActivity() {
         alt = 0
         playAlt()
     }
+
+    /**
+     * Flux directs .ts (MPEG-TS) en direct : images-clés tolérantes et découpage des images,
+     * comme pour les flux des box IPTV. Les .m3u8 (HLS), .mp4, .mkv… restent pris en charge.
+     */
+    private fun extractors() = androidx.media3.extractor.DefaultExtractorsFactory()
+        .setTsExtractorFlags(
+            androidx.media3.extractor.ts.DefaultTsPayloadReaderFactory.FLAG_ALLOW_NON_IDR_KEYFRAMES or
+                androidx.media3.extractor.ts.DefaultTsPayloadReaderFactory.FLAG_DETECT_ACCESS_UNITS
+        )
+        .setConstantBitrateSeekingEnabled(true)
 
     private fun playAlt() {
         val p = player ?: return
