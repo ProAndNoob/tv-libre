@@ -52,11 +52,26 @@ jobs:
           BEUR $H/Beur_TV/playlist.m3u8
           BAHIA $H/Bahia_TV/playlist.m3u8
           FADJR $H/EL_FADJR_TV_DZ/playlist.m3u8
+          R_TV1 https://algerian-tv-relay-2026.espiiem.chatgpt.site/api/free/tv1
+          R_TV2 https://algerian-tv-relay-2026.espiiem.chatgpt.site/api/free/tv2
+          R_TV3 https://algerian-tv-relay-2026.espiiem.chatgpt.site/api/free/tv3
+          R_TV4 https://algerian-tv-relay-2026.espiiem.chatgpt.site/api/free/tv4
+          R_TV5 https://algerian-tv-relay-2026.espiiem.chatgpt.site/api/free/tv5
+          R_TV7 https://algerian-tv-relay-2026.espiiem.chatgpt.site/api/free/tv7
+          R_AL24 https://algerian-tv-relay-2026.espiiem.chatgpt.site/api/free/al24
+          R_NAHAR https://algerian-tv-relay-2026.espiiem.chatgpt.site/api/free/ennahar
+          R_BILAD https://algerian-tv-relay-2026.espiiem.chatgpt.site/api/free/elbilad
+          R_ECHO https://algerian-tv-relay-2026.espiiem.chatgpt.site/api/echorouk/tv/live.m3u8
+          R_ECHON https://algerian-tv-relay-2026.espiiem.chatgpt.site/api/echorouk/news/live.m3u8
+          R_HEDDAF https://algerian-tv-relay-2026.espiiem.chatgpt.site/api/free/elheddaf
+          R_AMOU https://algerian-tv-relay-2026.espiiem.chatgpt.site/api/free/amouyazid
+          CNA https://live.creacast.com/cna/smil:cna.smil/playlist.m3u8
+          AMOU http://mkstream.servehttp.com:1940/AmouYazid/ay1/playlist.m3u8
           L
           get() { curl -sL -m 15 -A "$UA" ${2:+-e "$2"} "$1"; }
           while read -r name full; do
             url=${full%%|*}; ref=""; [ "$full" != "$url" ] && ref=${full#*|}
-            pl=$(get "$url" "$ref" | head -c 20000)
+            pl=$(get "$url" "$ref" | head -c 20000); final=$(curl -sL -m 15 -A "$UA" -o /dev/null -w '%{url_effective}' ${ref:+-e "$ref"} "$url"); url=$final
             if ! echo "$pl" | grep -q '#EXTM3U'; then echo "MORT  $name (playlist: $(echo "$pl" | head -c 60 | tr '\n' ' '))"; continue; fi
             base=${url%/*}
             v=$(echo "$pl" | grep -v '^#' | grep -m1 .)
