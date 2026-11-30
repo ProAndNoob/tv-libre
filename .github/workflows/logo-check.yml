@@ -1,0 +1,15 @@
+name: Vérif logos (temporaire)
+on:
+  push:
+    branches: ['claude/**']
+jobs:
+  logos:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: |
+          set +e
+          UA="Mozilla/5.0 (Linux; Android 10; TV) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0 Mobile Safari/537.36"
+          for u in $(grep -o 'https://i.imgur.com/[A-Za-z0-9]*\.png' app/src/main/java/com/tvlibre/app/Playlists.kt); do
+            echo "$(curl -s -o /tmp/l -A "$UA" -w '%{http_code} %{content_type}' "$u") $(stat -c %s /tmp/l) $u"
+          done

@@ -184,10 +184,46 @@ object Playlists {
         "El Heddaf TV" to listOf("$RELAY/free/elheddaf", "https://live.elheddaftv.com:8081/elheddaftv/index.m3u8"),
         "Amou Yazid TV" to listOf("$RELAY/free/amouyazid", "http://mkstream.servehttp.com:1940/AmouYazid/ay1/playlist.m3u8"),
     )
+    /** Identifiants iptv-org des chaînes algériennes (pour le logo). */
+    private val ALGERIA_IDS = mapOf(
+        "Programme National (TV1)" to "TV1.dz",
+        "Canal Algérie (TV2)" to "TV2.dz",
+        "A3 (TV3)" to "TV3.dz",
+        "Tamazight (TV4)" to "TV4.dz",
+        "Coran (TV5)" to "TV5.dz",
+        "El Maarifa (TV7)" to "TV7.dz",
+        "AL24 News" to "AL24News.dz",
+        "Ennahar TV" to "EnnaharTV.dz",
+        "Echorouk TV" to "EchoroukTV.dz",
+        "Echorouk News" to "EchoroukNews.dz",
+        "El Bilad" to "ElBiladTV.dz",
+        "El Heddaf TV" to "ElHeddafTV.dz",
+        "Amou Yazid TV" to "AmouYazidTV.dz",
+    )
+
+    /** Logos PNG de la base iptv-org (data/logos.csv). */
+    private val ALGERIA_LOGOS = mapOf(
+        "TV1.dz" to "https://i.imgur.com/F0DOrxX.png",
+        "TV2.dz" to "https://i.imgur.com/VEb631f.png",
+        "TV3.dz" to "https://i.imgur.com/EQTGCbm.png",
+        "TV4.dz" to "https://i.imgur.com/BZvdjBN.png",
+        "TV5.dz" to "https://i.imgur.com/zQr0SDM.png",
+        "TV7.dz" to "https://i.imgur.com/40rR4hD.png",
+        "AL24News.dz" to "https://i.imgur.com/vyVEXYL.png",
+        "EnnaharTV.dz" to "https://i.imgur.com/C0TCA1s.png",
+        "EchoroukTV.dz" to "https://i.imgur.com/33rf7KV.png",
+        "EchoroukNews.dz" to "https://i.imgur.com/TNtjYcw.png",
+        "ElBiladTV.dz" to "https://i.imgur.com/7c1JjCd.png",
+        "ElHeddafTV.dz" to "https://i.imgur.com/cDkIDIA.png",
+        "AmouYazidTV.dz" to "https://i.imgur.com/L8UPGPC.png",
+    )
+
     val ALGERIA_M3U: String = buildString {
         appendLine("#EXTM3U")
         algeria.forEach { (name, urls) ->
-            appendLine("#EXTINF:-1 group-title=\"Algérie\",$name")
+            val id = ALGERIA_IDS[name].orEmpty()
+            val logo = ALGERIA_LOGOS[id].orEmpty()
+            appendLine("#EXTINF:-1 tvg-id=\"$id\" tvg-logo=\"$logo\" group-title=\"Algérie\",$name")
             appendLine(urls.joinToString(StreamUrl.ALT))
         }
     }

@@ -126,9 +126,13 @@ object StreamUrl {
             .containsMatchIn(url.substringBefore('|').substringBefore('?').substringBefore('#'))
 
     /** Direct sur YouTube ou Dailymotion : ouvert dans l'appli YouTube / le navigateur. */
+    /** Lien YouTube / Dailymotion (http ou https seulement, vrai domaine, pas « fauxyoutube.com »). */
     fun isWeb(url: String): Boolean {
-        val h = url.substringAfter("://").substringBefore('/').lowercase()
-        return h.endsWith("youtube.com") || h == "youtu.be" || h.endsWith("dailymotion.com")
+        val uri = try { java.net.URI(url.substringBefore(ALT).substringBefore('|').trim()) } catch (e: Exception) { return false }
+        if (uri.scheme?.lowercase() !in setOf("http", "https")) return false
+        val h = uri.host?.lowercase() ?: return false
+        fun on(d: String) = h == d || h.endsWith(".$d")
+        return on("youtube.com") || h == "youtu.be" || on("dailymotion.com")
     }
 
     fun alternatives(url: String): List<String> = url.split(ALT).map { it.trim() }.filter { it.isNotEmpty() }

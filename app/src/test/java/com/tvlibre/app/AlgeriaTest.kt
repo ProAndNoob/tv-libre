@@ -62,3 +62,22 @@ class DirectVideoTest {
         assertEquals("http://h/x/1.ts", list.single().url)
     }
 }
+
+class WebLinkSafetyTest {
+    @org.junit.Test
+    fun onlyRealYoutubeDailymotionOverHttp() {
+        org.junit.Assert.assertTrue(StreamUrl.isWeb("https://www.youtube.com/watch?v=x"))
+        org.junit.Assert.assertTrue(StreamUrl.isWeb("https://youtu.be/x"))
+        org.junit.Assert.assertTrue(StreamUrl.isWeb("https://www.dailymotion.com/video/x"))
+        org.junit.Assert.assertFalse(StreamUrl.isWeb("https://fauxyoutube.com/x"))
+        org.junit.Assert.assertFalse(StreamUrl.isWeb("https://youtube.com.evil.net/x"))
+        org.junit.Assert.assertFalse(StreamUrl.isWeb("intent://youtube.com/#Intent;end"))
+        org.junit.Assert.assertFalse(StreamUrl.isWeb("https://youtube.com@evil.net/x"))
+    }
+
+    @org.junit.Test
+    fun algerianChannelsHaveLogos() {
+        val list = M3uParser.parse(Playlists.ALGERIA_M3U)
+        org.junit.Assert.assertTrue(list.all { it.logo.startsWith("https://") && it.tvgId.endsWith(".dz") })
+    }
+}

@@ -16,6 +16,11 @@
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
         android:layout_gravity="top|start"
+        android:layout_marginStart="@dimen/safe_h"
+        android:layout_marginTop="@dimen/safe_v"
+        android:layout_marginEnd="@dimen/safe_h"
+        android:maxLines="2"
+        android:ellipsize="end"
         android:background="#88000000"
         android:padding="10dp"
         android:textColor="#FFFFFFFF"
@@ -28,8 +33,8 @@
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
         android:layout_gravity="bottom|end"
-        android:layout_marginEnd="16dp"
-        android:layout_marginBottom="72dp"
+        android:layout_marginEnd="@dimen/safe_h"
+        android:layout_marginBottom="64dp"
         android:orientation="vertical">
 
         <TextView
@@ -103,8 +108,8 @@
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
         android:layout_gravity="bottom|end"
-        android:layout_marginEnd="16dp"
-        android:layout_marginBottom="16dp"
+        android:layout_marginEnd="@dimen/safe_h"
+        android:layout_marginBottom="@dimen/safe_v"
         android:alpha="0.5"
         android:text="@string/signature"
         android:textColor="#FFFFFFFF"
@@ -114,9 +119,13 @@
     <!-- Liste des chaînes transparente, par-dessus la vidéo. -->
     <ListView
         android:id="@+id/channelList"
-        android:layout_width="320dp"
+        android:layout_width="368dp"
         android:layout_height="match_parent"
         android:layout_gravity="start"
+        android:clipToPadding="false"
+        android:paddingStart="@dimen/safe_h"
+        android:paddingTop="@dimen/safe_v"
+        android:paddingBottom="@dimen/safe_v"
         android:background="#B3000000"
         android:choiceMode="singleChoice"
         android:divider="#33FFFFFF"

@@ -67,9 +67,13 @@ class MainActivity : AppCompatActivity() {
         super.onCreate(savedInstanceState)
         setContentView(R.layout.activity_main)
         // Android 15+ : l'appli s'affiche sous les barres système, on garde une marge.
+        // Sur télé on ajoute aussi la marge de sécurité (bords coupés par l'overscan).
+        val tv = isTv(this)
+        val safeH = if (tv) resources.getDimensionPixelSize(R.dimen.safe_h) else 0
+        val safeV = if (tv) resources.getDimensionPixelSize(R.dimen.safe_v) else 0
         ViewCompat.setOnApplyWindowInsetsListener(findViewById(R.id.root)) { v, insets ->
             val bars = insets.getInsets(WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout())
-            v.setPadding(bars.left, bars.top, bars.right, bars.bottom)
+            v.setPadding(maxOf(bars.left, safeH), maxOf(bars.top, safeV), maxOf(bars.right, safeH), maxOf(bars.bottom, safeV))
             insets
         }
         prefs = Prefs(this)
@@ -204,7 +208,7 @@ class MainActivity : AppCompatActivity() {
         val urls = allowed.map { StreamUrl.split(it.url).first }.toHashSet()
         val ids = allowed.map { it.tvgId.substringBefore('@') }.filter { it.isNotEmpty() }.toHashSet()
         return list.filter { c ->
-            c.tvgId.isEmpty() && c.group in Playlists.BUILTIN_GROUPS ||
+            c.group in Playlists.BUILTIN_GROUPS && (c.tvgId.isEmpty() || c.tvgId.endsWith(".dz")) ||
                 StreamUrl.split(c.url).first in urls || c.tvgId.substringBefore('@') in ids
         }
     }
@@ -331,4 +335,13 @@ class MainActivity : AppCompatActivity() {
             .setNegativeButton(R.string.cancel, null)
             .show()
     }
+}
+
+/** Télé ou box TV : mode télé, Android TV (leanback) ou pas d'écran tactile. */
+fun isTv(ctx: android.content.Context): Boolean {
+    val ui = ctx.resources.configuration.uiMode and android.content.res.Configuration.UI_MODE_TYPE_MASK
+    val pm = ctx.packageManager
+    return ui == android.content.res.Configuration.UI_MODE_TYPE_TELEVISION ||
+        pm.hasSystemFeature(android.content.pm.PackageManager.FEATURE_LEANBACK) ||
+        !pm.hasSystemFeature(android.content.pm.PackageManager.FEATURE_TOUCHSCREEN)
 }
