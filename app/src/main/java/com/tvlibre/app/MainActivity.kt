@@ -173,8 +173,8 @@ class MainActivity : AppCompatActivity() {
             status.text = getString(R.string.checking, all.size)
             val limit = Semaphore(16)
             val alive = withContext(Dispatchers.IO) {
-                // Les chaînes intégrées (Algérie…) restent toujours : elles ont un secours YouTube.
-                all.map { c -> async { limit.withPermit { if (c.group in Playlists.BUILTIN_GROUPS || StreamCheck.works(c.url)) c else null } } }
+                // Chaque chaîne est vraiment lue (playlist + segment vidéo) : les mortes sont retirées.
+                all.map { c -> async { limit.withPermit { if (StreamCheck.works(c.url)) c else null } } }
                     .awaitAll().filterNotNull()
             }
             // Pas de réseau du tout : on garde la liste telle quelle.

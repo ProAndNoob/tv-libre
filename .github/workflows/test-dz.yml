@@ -6,6 +6,13 @@ jobs:
   test:
     runs-on: ubuntu-latest
     steps:
+      - name: Diagnostic réseau
+        run: |
+          for h in cdn02.hta.dz hls-distrib-rlb1.dzsecurity.net ennahar-live.dzsecurity.net echorouk-live-tv.dzsecurity.net live.elheddaftv.com cdn.live.easybroadcast.io; do
+            echo "== $h: $(getent hosts $h | head -1)"
+            curl -s -o /dev/null -m 12 -w "http=%{http_code} err=%{errormsg}\n" "https://$h/" || true
+            curl -s -o /dev/null -m 12 -w "http(80)=%{http_code} err=%{errormsg}\n" "http://$h/" || true
+          done
       - name: Lire chaque flux (playlist, variante, premier segment)
         run: |
           UA='Mozilla/5.0 (Linux; Android 10; TV) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0 Mobile Safari/537.36'
