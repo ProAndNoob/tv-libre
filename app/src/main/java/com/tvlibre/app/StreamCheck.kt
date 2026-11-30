@@ -9,36 +9,95 @@ object StreamCheck {
     fun works(url: String): Boolean =
         StreamUrl.isWeb(url) || StreamUrl.alternatives(url).any { !StreamUrl.isWeb(it) && worksOne(it) }
 
+    /**
+     * Vraie vérification de lecture : la playlist, puis la variante vidéo, puis le premier
+     * segment doit arriver (plus de 10 Ko). Une playlist qui répond sans vidéo derrière
+     * ne compte pas.
+     */
     private fun worksOne(full: String): Boolean = try {
         val (url, headers) = StreamUrl.split(full)
-        var current = URL(url)
-        var ok = false
-        for (i in 0 until 5) { // suit les redirections
+        val first = fetch(URL(url), headers, 64_000)
+        if (first == null) false
+        else {
+            val (finalUrl, body) = first
+            if (!looksLikeStream(url, body)) false
+            else if (!body.trimStart().startsWith("#EXTM3U")) true // flux direct (mp4, ts…)
+            else {
+                var base = finalUrl
+                var playlist = body
+                if ("#EXT-X-STREAM-INF" in playlist) {
+                    val variant = firstUri(playlist)?.let { URL(base, it) }
+                    val v = variant?.let { fetch(it, headers, 64_000) }
+                    if (v == null || !v.second.trimStart().startsWith("#EXTM3U")) {
+                        playlist = ""
+                    } else {
+                        base = v.first; playlist = v.second
+                    }
+                }
+                val segment = firstUri(playlist)?.let { URL(base, it) }
+                val bytes = segment?.let { segmentSize(it, headers) } ?: 0
+                bytes > 10_000
+            }
+        }
+    } catch (e: Exception) {
+        false
+    }
+
+    private fun firstUri(playlist: String): String? =
+        playlist.lineSequence().map { it.trim() }.firstOrNull { it.isNotEmpty() && !it.startsWith("#") }
+
+    private fun open(u: URL, headers: Map<String, String>): HttpURLConnection? {
+        var current = u
+        repeat(5) { // suit les redirections
             val conn = (current.openConnection() as HttpURLConnection).apply {
                 connectTimeout = 6_000
-                readTimeout = 6_000
+                readTimeout = 8_000
                 instanceFollowRedirects = false
                 setRequestProperty("User-Agent", StreamUrl.USER_AGENT)
                 headers.forEach { (k, v) -> setRequestProperty(k, v) }
             }
-            try {
-                val code = conn.responseCode
-                if (code in 300..399) {
-                    current = URL(current, conn.getHeaderField("Location") ?: break)
-                    continue
-                }
-                if (code in 200..299) {
-                    val head = conn.inputStream.use { s -> ByteArray(512).let { b -> String(b, 0, maxOf(0, s.read(b))) } }
-                    ok = looksLikeStream(url, head)
-                }
-            } finally {
+            val code = conn.responseCode
+            if (code in 300..399) {
+                val loc = conn.getHeaderField("Location")
                 conn.disconnect()
+                current = URL(current, loc ?: return null)
+                return@repeat
             }
-            break
+            if (code in 200..299) return conn
+            conn.disconnect()
+            return null
         }
-        ok
-    } catch (e: Exception) {
-        false
+        return null
+    }
+
+    /** (adresse finale, début du contenu) ou null. */
+    private fun fetch(u: URL, headers: Map<String, String>, max: Int): Pair<URL, String>? {
+        val conn = open(u, headers) ?: return null
+        return try {
+            val bytes = conn.inputStream.use { s ->
+                val out = java.io.ByteArrayOutputStream()
+                val buf = ByteArray(8192)
+                while (out.size() < max) { val n = s.read(buf); if (n < 0) break; out.write(buf, 0, n) }
+                out.toByteArray()
+            }
+            conn.url to String(bytes)
+        } finally {
+            conn.disconnect()
+        }
+    }
+
+    private fun segmentSize(u: URL, headers: Map<String, String>): Int {
+        val conn = open(u, headers) ?: return 0
+        return try {
+            conn.inputStream.use { s ->
+                var total = 0
+                val buf = ByteArray(8192)
+                while (total <= 10_000) { val n = s.read(buf); if (n < 0) break; total += n }
+                total
+            }
+        } finally {
+            conn.disconnect()
+        }
     }
 
     /** Une playlist HLS doit commencer par #EXTM3U ; une page HTML d'erreur ne compte pas. */
