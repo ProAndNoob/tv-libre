@@ -160,47 +160,29 @@ object Playlists {
      * de l'utilisateur sont retirées au chargement.
      */
     const val ALGERIA_URL = "builtin:algerie"
-    private const val HTA = "https://cdn02.hta.dz/abr_htatv"
-    private const val DZSEC_REF = "|Referer=https://echorouk.dzsecurity.net/embed/echorouk.php"
-    /** Flux HTA : la playlist principale, puis directement la version 720p. */
-    private fun hta(id: String) = listOf("$HTA/$id/playlist.m3u8", "$HTA/$id/htatv/${id}_720p/chunks.m3u8")
+    /**
+     * Relais public des chaînes algériennes gratuites (projet iptv-curated), vérifié par une
+     * vraie lecture (playlist + segment vidéo) le 30/11/2026. Puis les sources officielles
+     * en secours. Les anciens serveurs hta.dz ont disparu (le nom ne répond plus).
+     */
+    private const val RELAY = "https://algerian-tv-relay-2026.espiiem.chatgpt.site/api"
     private const val DZSEC = "http://hls-distrib-rlb1.dzsecurity.net/live"
 
     /** Uniquement des flux directs (comme une télé), jamais de vidéo YouTube. */
     private val algeria: List<Pair<String, List<String>>> = listOf(
-        "Programme National (TV1)" to hta("PROGRAMME_NATIONAL"),
-        "Canal Algérie (TV2)" to hta("CANAL_ALGERIE"),
-        "A3 (TV3)" to hta("A3_HD"),
-        "Tamazight (TV4)" to hta("TV_4"),
-        "Coran (TV5)" to hta("TV_5"),
-        "TV6" to hta("TV_6_HD"),
-        "El Maarifa (TV7)" to hta("TV7_ELMAARIFA"),
-        "Edhakira (TV8)" to hta("TV8_EDHAKIRA"),
-        "AL24 News" to hta("AL24_News") + listOf(
-            "https://cdn.live.easybroadcast.io/abr_corp/66_al24_u4yga6h/playlist.m3u8",
-            "https://cdn.live.easybroadcast.io/abr_corp/66_al24_u4yga6h/corp/66_al24_u4yga6h_240p/chunks.m3u8",
-        ),
-        "Ennahar TV" to listOf(
-            "$DZSEC/EnnaharTV/playlist.m3u8",
-            "https://ennahar-live.dzsecurity.net/fullres/EnnaharTV_First/chunks.m3u8$DZSEC_REF",
-        ) + hta("ENNAHAR_TV"),
-        "Echorouk TV" to listOf(
-            "$DZSEC/EchoroukTV/playlist.m3u8",
-            "https://echorouk-live-tv.dzsecurity.net/echo/EchoroukTV/playlist.m3u8$DZSEC_REF",
-            "https://echorouk-live-tv.dzsecurity.net/echo/EchoroukTV/chunks.m3u8$DZSEC_REF",
-        ) + hta("Echorouk_TV_HD"),
-        "Echorouk News" to listOf(
-            "$DZSEC/EchoroukNews/playlist.m3u8",
-            "https://echorouk-live-tv.dzsecurity.net/echo/EchoroukNews/chunks.m3u8$DZSEC_REF",
-        ) + hta("ECHOROUK_NEWS"),
-        "El Bilad" to hta("EL_BILAD"),
-        "El Djazair N1" to hta("El_Djazair_N1"),
-        "El Hayat TV" to hta("EL_HAYAT_TV_ALGERIE"),
-        "Samira TV" to hta("SamiraTV"),
-        "El Heddaf TV" to hta("EL_HEDDAF_TV") + "https://live.elheddaftv.com:8081/elheddaftv/index.m3u8",
-        "Beur TV" to hta("Beur_TV"),
-        "Bahia TV" to hta("Bahia_TV"),
-        "El Fadjr TV" to hta("EL_FADJR_TV_DZ"),
+        "Programme National (TV1)" to listOf("$RELAY/free/tv1"),
+        "Canal Algérie (TV2)" to listOf("$RELAY/free/tv2"),
+        "A3 (TV3)" to listOf("$RELAY/free/tv3"),
+        "Tamazight (TV4)" to listOf("$RELAY/free/tv4"),
+        "Coran (TV5)" to listOf("$RELAY/free/tv5"),
+        "El Maarifa (TV7)" to listOf("$RELAY/free/tv7"),
+        "AL24 News" to listOf("$RELAY/free/al24", "https://cdn.live.easybroadcast.io/abr_corp/66_al24_u4yga6h/playlist.m3u8"),
+        "Ennahar TV" to listOf("$RELAY/free/ennahar", "$DZSEC/EnnaharTV/playlist.m3u8"),
+        "Echorouk TV" to listOf("$RELAY/echorouk/tv/live.m3u8", "$DZSEC/EchoroukTV/playlist.m3u8"),
+        "Echorouk News" to listOf("$RELAY/echorouk/news/live.m3u8", "$DZSEC/EchoroukNews/playlist.m3u8"),
+        "El Bilad" to listOf("$RELAY/free/elbilad"),
+        "El Heddaf TV" to listOf("$RELAY/free/elheddaf", "https://live.elheddaftv.com:8081/elheddaftv/index.m3u8"),
+        "Amou Yazid TV" to listOf("$RELAY/free/amouyazid", "http://mkstream.servehttp.com:1940/AmouYazid/ay1/playlist.m3u8"),
     )
     val ALGERIA_M3U: String = buildString {
         appendLine("#EXTM3U")
@@ -247,7 +229,7 @@ object Playlists {
     val BUILTIN_GROUPS = setOf("Algérie", WEB_GROUP)
 
     /** Chaînes de la liste iptv-org déjà présentes dans la liste intégrée (ou douteuses). */
-    private val algeriaDup = listOf("tv2", "tv4", "al24news", "elheddaftv", "elwataniatv", "niledrama")
+    private val algeriaDup = listOf("tv2", "tv4", "al24news", "elheddaftv", "elwataniatv", "niledrama", "amouyazidtv")
 
     private fun algeriaExtras(all: List<Channel>): List<Channel> =
         allAs("Algérie")(all.filter { Tnt.key(it.name) !in algeriaDup && !Tnt.isRestream(it) })
