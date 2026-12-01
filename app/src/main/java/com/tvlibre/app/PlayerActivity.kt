@@ -151,6 +151,12 @@ class PlayerActivity : AppCompatActivity() {
                         }
                         error.visibility = View.VISIBLE
                     }
+                    // Langues audio du flux affichées à côté du nom de la chaîne (français en premier).
+                    override fun onTracksChanged(tracks: androidx.media3.common.Tracks) {
+                        val codes = audioTracks(tracks).mapNotNull { it.third }
+                        val name = names.getOrElse(index) { "" }
+                        title.text = if (codes.isEmpty()) name else "$name   🔊 ${Lang.label(codes)}"
+                    }
                     override fun onIsPlayingChanged(isPlaying: Boolean) {
                         if (isPlaying) error.visibility = View.GONE
                     }
@@ -218,7 +224,9 @@ class PlayerActivity : AppCompatActivity() {
     private fun applyLanguages(params: androidx.media3.common.TrackSelectionParameters.Builder) {
         val prefs = Prefs(this)
         params.clearOverridesOfType(C.TRACK_TYPE_AUDIO).clearOverridesOfType(C.TRACK_TYPE_TEXT)
-        if (prefs.audioLang.isEmpty()) params.setPreferredAudioLanguages() else params.setPreferredAudioLanguage(prefs.audioLang)
+        // Langue choisie d'abord, puis le français, l'arabe et l'anglais.
+        if (prefs.audioLang.isEmpty()) params.setPreferredAudioLanguages()
+        else params.setPreferredAudioLanguages(*listOf(prefs.audioLang, "fr", "ar", "en").distinct().toTypedArray())
         if (prefs.subtitleLang.isEmpty()) {
             params.setTrackTypeDisabled(C.TRACK_TYPE_TEXT, true)
         } else {
@@ -245,17 +253,51 @@ class PlayerActivity : AppCompatActivity() {
     }
 
     /** Choix de la langue audio et des sous-titres (français, arabe, anglais), en option. */
+    /** Pistes audio du flux : (groupe, index, langue), français en premier. */
+    private fun audioTracks(tracks: androidx.media3.common.Tracks): List<Triple<androidx.media3.common.Tracks.Group, Int, String?>> =
+        tracks.groups.filter { it.type == C.TRACK_TYPE_AUDIO }
+            .flatMap { g -> (0 until g.length).filter { g.isTrackSupported(it) }.map { Triple(g, it, g.getTrackFormat(it).language?.takeIf { l -> l != "und" }) } }
+            .sortedBy { t -> Lang.ORDER.indexOf(t.third?.let { Lang.short(it).lowercase() }).let { if (it < 0) 99 else it } }
+
     private fun chooseLanguages() {
         val prefs = Prefs(this)
-        val langs = listOf("", "fr", "ar", "en")
-        val audioNames = arrayOf(getString(R.string.original), "Français", "العربية", "English")
-        val subNames = arrayOf(getString(R.string.no_subtitles), "Français", "العربية", "English")
+        val p = player
+        val tracks = p?.currentTracks?.let { audioTracks(it) }.orEmpty()
+        // Plusieurs pistes audio dans la chaîne : on passe de l'une à l'autre tout de suite.
+        if (p != null && tracks.size >= 2) {
+            val labels = tracks.mapIndexed { i, t ->
+                val n = t.third?.let { Lang.name(it) } ?: "Piste ${i + 1}"
+                if (t.first.isTrackSelected(t.second)) "$n  ✓" else n
+            }.toTypedArray()
+            val current = tracks.indexOfFirst { it.first.isTrackSelected(it.second) }
+            AlertDialog.Builder(this)
+                .setTitle(getString(R.string.audio))
+                .setSingleChoiceItems(labels, current) { d, i ->
+                    val t = tracks[i]
+                    t.third?.let { l -> Lang.short(l).lowercase().takeIf { it in listOf("fr", "ar", "en") }?.let { prefs.audioLang = it } }
+                    p.trackSelectionParameters = p.trackSelectionParameters.buildUpon()
+                        .setOverrideForType(androidx.media3.common.TrackSelectionOverride(t.first.mediaTrackGroup, t.second))
+                        .build()
+                    d.dismiss()
+                }
+                .setNeutralButton(getString(R.string.subtitles)) { _, _ -> chooseLanguagesPrefs() }
+                .show()
+            return
+        }
+        chooseLanguagesPrefs()
+    }
+
+    private fun chooseLanguagesPrefs() {
+        val prefs = Prefs(this)
+        val langs = listOf("fr", "ar", "en", "")
+        val audioNames = arrayOf("Français", "العربية", "English", getString(R.string.original))
+        val subNames = arrayOf("Français", "العربية", "English", getString(R.string.no_subtitles))
         val available = player?.currentTracks?.groups.orEmpty()
         fun has(type: Int, lang: String) = available.any { g ->
             g.type == type && (0 until g.length).any { g.getTrackFormat(it).language?.startsWith(lang) == true }
         }
         fun mark(names: Array<String>, type: Int) = names.mapIndexed { i, n ->
-            if (i > 0 && has(type, langs[i])) "$n  ✓" else n
+            if (langs[i].isNotEmpty() && has(type, langs[i])) "$n  ✓" else n
         }.toTypedArray()
         AlertDialog.Builder(this)
             .setTitle(getString(R.string.audio) + " — " + getString(R.string.lang_note))

@@ -205,10 +205,21 @@ class MainActivity : AppCompatActivity() {
      * Les chaînes intégrées à l'appli sont toujours gardées. Sans réseau : rien n'est retiré.
      */
     private fun onlyAllowedLanguages(list: List<Channel>, downloaded: MutableMap<String, List<Channel>>): List<Channel> {
-        val allowed = try {
-            Playlists.LANGUAGE_URLS.flatMap { downloaded.getOrPut(it) { M3uParser.parse(download(it)) } }
+        val byLang = try {
+            Playlists.LANGUAGE_URLS.associateWith { downloaded.getOrPut(it) { M3uParser.parse(download(it)) } }
         } catch (e: Exception) {
             return list
+        }
+        val allowed = byLang.values.flatten()
+        // Langues de chaque chaîne (par adresse ou par identifiant), pour les afficher dans la liste.
+        val langOfUrl = HashMap<String, MutableSet<String>>()
+        val langOfId = HashMap<String, MutableSet<String>>()
+        byLang.forEach { (u, chans) ->
+            val code = u.substringAfterLast('/').substringBefore('.')
+            chans.forEach { ch ->
+                langOfUrl.getOrPut(StreamUrl.split(ch.url).first) { mutableSetOf() } += code
+                ch.tvgId.substringBefore('@').takeIf { it.isNotEmpty() }?.let { langOfId.getOrPut(it) { mutableSetOf() } += code }
+            }
         }
         val urls = allowed.map { StreamUrl.split(it.url).first }.toHashSet()
         val ids = allowed.map { it.tvgId.substringBefore('@') }.filter { it.isNotEmpty() }.toHashSet()
@@ -217,6 +228,10 @@ class MainActivity : AppCompatActivity() {
                 Playlists.isSport(c) || // le sport est gardé dans toutes les langues
                 c.tvgId.startsWith("XUMO_") || // Xumo : chaînes américaines en anglais
                 StreamUrl.split(c.url).first in urls || c.tvgId.substringBefore('@') in ids
+        }.map { c ->
+            val codes = langOfUrl[StreamUrl.split(c.url).first].orEmpty() + langOfId[c.tvgId.substringBefore('@')].orEmpty() +
+                (if (c.tvgId.startsWith("XUMO_")) setOf("en") else emptySet())
+            if (codes.isEmpty()) c else c.copy(lang = Lang.label(codes))
         }
     }
 
