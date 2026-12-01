@@ -1,0 +1,18 @@
+name: Vérif Xumo (temporaire)
+on:
+  push:
+    branches: ['claude/**']
+jobs:
+  xumo:
+    runs-on: ubuntu-latest
+    steps:
+      - run: |
+          set +e
+          UA="Mozilla/5.0 (Linux; Android 10; TV) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0 Mobile Safari/537.36"
+          curl -sL -m 30 -A "$UA" -o x.m3u -w "%{http_code} %{size_download}\n" https://www.apsattv.com/xumo.m3u
+          head -12 x.m3u; echo; grep -c '^#EXTINF' x.m3u
+          grep -v '^#' x.m3u | grep -oE 'https?://[^/]+' | sort | uniq -c | sort -rn | head
+          grep -o 'group-title="[^"]*"' x.m3u | sort | uniq -c | sort -rn | head -40
+          grep '^#EXTINF' x.m3u | sed 's/.*,//' | head -400 | tr '\n' ';'; echo
+          echo "== test 15"
+          grep -v '^#' x.m3u | grep http | shuf -n 15 --random-source=x.m3u | while read u; do u=$(echo "$u"|tr -d '\r'); b=$(curl -sL -m 15 -A "$UA" "$u"); echo "$(echo "$b" | head -c 7) $(echo "$b" | grep -c EXT-X) $u"; done
