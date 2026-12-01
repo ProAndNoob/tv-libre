@@ -91,3 +91,21 @@ class HlsGuessTest {
         org.junit.Assert.assertFalse(StreamUrl.isHls("http://x/film.mp4"))
     }
 }
+
+class XumoTest {
+    private fun ch(name: String, group: String, url: String = "https://d.cloudfront.net/1/hls/playlist.m3u8?a=[IFA]") =
+        Channel(name = name, url = url, group = group, tvgId = "XUMO_1")
+
+    @org.junit.Test
+    fun keepsEnglishDropsSpanishAndBein() {
+        val out = Playlists.xumo(listOf(
+            ch("CBS News 24/7", "XUMO🇺🇸: News"),
+            ch("Telemundo Al Día", "XUMO🇺🇸: Latino"),
+            ch("beIN SPORTS XTRA", "XUMO🇺🇸: Sports"),
+            ch("Noticias Telemundo Ahora", "XUMO🇺🇸: News"),
+        ))
+        org.junit.Assert.assertEquals(listOf("CBS News 24/7"), out.map { it.name })
+        org.junit.Assert.assertEquals("Xumo – News", out[0].group)
+        org.junit.Assert.assertFalse(out[0].url.contains("["))
+    }
+}

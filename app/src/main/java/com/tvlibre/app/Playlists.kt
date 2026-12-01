@@ -275,6 +275,24 @@ object Playlists {
     /** Groupes intégrés à l'appli (gardés par le filtre de langue). */
     val BUILTIN_GROUPS = setOf("Algérie", WEB_GROUP)
 
+    /**
+     * Xumo Play : chaînes gratuites officielles (financées par la pub, flux CloudFront de Xumo),
+     * liste tenue par apsattv.com. Testée le 01/12/2026 : 22 chaînes sur 25 lues.
+     */
+    const val XUMO_URL = "https://www.apsattv.com/xumo.m3u"
+    const val XUMO_PREFIX = "Xumo"
+    private val notFrArEn = Regex("""telemundo|estrella|noticias|español|espanol|latino|canela|filmex|americatev|caso cerrado|cine rom|lucha|kocowa|korean""", RegexOption.IGNORE_CASE)
+    private val paidBrands = Regex("""bein""", RegexOption.IGNORE_CASE)
+
+    /** Garde Xumo en anglais seulement (pas d'espagnol), sans beIN ; catégories « Xumo – News »… */
+    fun xumo(all: List<Channel>): List<Channel> = all
+        .filter { c -> !c.group.contains("Latino", true) && !notFrArEn.containsMatchIn(c.name) && !paidBrands.containsMatchIn(c.name) }
+        .map { c ->
+            val cat = c.group.substringAfter(':', "").trim().ifEmpty { "Divers" }
+            // Les [PLACEHOLDER] de la pub sont encodés : sinon certaines connexions refusent l'adresse.
+            c.copy(group = "$XUMO_PREFIX – $cat", url = c.url.replace("[", "%5B").replace("]", "%5D"))
+        }
+
     /** Chaînes de la liste iptv-org déjà présentes dans la liste intégrée (ou douteuses). */
     private val algeriaDup = listOf("tv2", "tv4", "al24news", "elheddaftv", "elwataniatv", "niledrama", "amouyazidtv")
 
@@ -319,6 +337,7 @@ https://devstreaming-cdn.apple.com/videos/streaming/examples/img_bipbop_adv_exam
                 Source("$IPTV_ORG/countries/us.m3u", ::freeSport),
                 Source("$IPTV_ORG/countries/at.m3u", ::freeSport),
                 Source(WEB_URL),
+                Source(XUMO_URL, ::xumo),
             ),
             sortGroups = false,
         ),
@@ -330,6 +349,7 @@ https://devstreaming-cdn.apple.com/videos/streaming/examples/img_bipbop_adv_exam
         Preset("ara", "Langue arabe", "$IPTV_ORG/languages/ara.m3u"),
         Preset("fra", "Langue française", "$IPTV_ORG/languages/fra.m3u"),
         Preset("web", WEB_GROUP, WEB_URL),
+        Preset("xumo", "Xumo (chaînes gratuites US)", listOf(Source(XUMO_URL, ::xumo))),
         Preset("news", "Infos (monde)", "$IPTV_ORG/categories/news.m3u"),
         Preset("sports", "Sport (gratuit)", "$IPTV_ORG/categories/sports.m3u"),
         Preset("kids", "Enfants", "$IPTV_ORG/categories/kids.m3u"),

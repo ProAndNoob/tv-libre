@@ -209,6 +209,7 @@ class MainActivity : AppCompatActivity() {
         val ids = allowed.map { it.tvgId.substringBefore('@') }.filter { it.isNotEmpty() }.toHashSet()
         return list.filter { c ->
             c.group in Playlists.BUILTIN_GROUPS && (c.tvgId.isEmpty() || c.tvgId.endsWith(".dz")) ||
+                c.group.startsWith(Playlists.XUMO_PREFIX + " – ") && c.tvgId.startsWith("XUMO_") || // Xumo : en anglais
                 StreamUrl.split(c.url).first in urls || c.tvgId.substringBefore('@') in ids
         }
     }
