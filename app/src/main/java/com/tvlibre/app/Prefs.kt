@@ -35,6 +35,11 @@ class Prefs(context: Context) {
         get() = sp.getString("dedication", "") ?: ""
         set(v) = sp.edit().putString("dedication", v.trim().take(40)).apply()
 
+    /** Dédicace en arabe, affichée en haut au milieu ; "" = aucune. */
+    var dedicationAr: String
+        get() = sp.getString("dedicationAr", "") ?: ""
+        set(v) = sp.edit().putString("dedicationAr", v.trim().take(40)).apply()
+
     var subtitleLang: String
         get() = sp.getString("subtitleLang", "") ?: ""
         set(v) = sp.edit().putString("subtitleLang", v).apply()

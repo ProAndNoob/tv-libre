@@ -118,6 +118,21 @@
         android:textSize="12sp"
         android:textStyle="bold" />
 
+    <!-- Dédicace en arabe, en haut au milieu. -->
+    <TextView
+        android:id="@+id/dedicationAr"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:alpha="0.8"
+        android:singleLine="true"
+        android:textDirection="rtl"
+        android:textSize="15sp"
+        android:textStyle="bold"
+        android:visibility="gone"
+        android:layout_gravity="top|center_horizontal"
+        android:layout_marginTop="@dimen/safe_v"
+        android:textColor="#FFFFFFFF" />
+
     <!-- Dédicace (prénom) en bas à droite, loin du bord ; SABEG passe alors à gauche. -->
     <TextView
         android:id="@+id/dedication"

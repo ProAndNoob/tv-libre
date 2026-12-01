@@ -420,12 +420,26 @@ class MainActivity : AppCompatActivity() {
             setText(prefs.dedication)
             setSingleLine()
         }
+        val inputAr = EditText(this).apply {
+            hint = getString(R.string.dedication_ar_hint)
+            setText(prefs.dedicationAr)
+            setSingleLine()
+            textDirection = android.view.View.TEXT_DIRECTION_RTL
+        }
+        val box = android.widget.LinearLayout(this).apply {
+            orientation = android.widget.LinearLayout.VERTICAL
+            val pad = (16 * resources.displayMetrics.density).toInt()
+            setPadding(pad, pad / 2, pad, 0)
+            addView(input)
+            addView(inputAr)
+        }
         AlertDialog.Builder(this)
             .setTitle(R.string.dedication)
-            .setView(input)
+            .setView(box)
             .setPositiveButton(R.string.ok) { _, _ ->
                 prefs.dedication = input.text.toString()
-                showSignatures(this, prefs.dedication)
+                prefs.dedicationAr = inputAr.text.toString()
+                showSignatures(this, prefs.dedication, prefs.dedicationAr)
             }
             .setNegativeButton(R.string.cancel, null)
             .show()
@@ -433,7 +447,7 @@ class MainActivity : AppCompatActivity() {
 
     override fun onResume() {
         super.onResume()
-        showSignatures(this, prefs.dedication)
+        showSignatures(this, prefs.dedication, prefs.dedicationAr)
     }
 
     private fun askCustomUrl() {
@@ -459,7 +473,11 @@ class MainActivity : AppCompatActivity() {
 }
 
 /** SABEG à droite ; avec une dédicace, SABEG passe à gauche et le prénom s'affiche à droite. */
-fun showSignatures(a: android.app.Activity, dedication: String) {
+fun showSignatures(a: android.app.Activity, dedication: String, dedicationAr: String = "") {
+    a.findViewById<android.widget.TextView>(R.id.dedicationAr)?.let {
+        it.text = dedicationAr
+        it.visibility = if (dedicationAr.isEmpty()) android.view.View.GONE else android.view.View.VISIBLE
+    }
     val sig = a.findViewById<android.widget.TextView>(R.id.signature) ?: return
     val ded = a.findViewById<android.widget.TextView>(R.id.dedication) ?: return
     val lp = sig.layoutParams
