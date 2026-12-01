@@ -109,3 +109,18 @@ class XumoTest {
         org.junit.Assert.assertFalse(out[0].url.contains("["))
     }
 }
+
+class LanguageRulesTest {
+    @org.junit.Test
+    fun sportKeptAndMirror() {
+        org.junit.Assert.assertTrue(Playlists.isSport(Channel(name = "TRT Spor", url = "u", group = "Sports")))
+        org.junit.Assert.assertTrue(Playlists.isSport(Channel(name = "Polsat Sport News", url = "u", group = "Autres")))
+        org.junit.Assert.assertFalse(Playlists.isSport(Channel(name = "Rossiya 1", url = "u", group = "General")))
+        org.junit.Assert.assertTrue(Playlists.LANGUAGE_URLS.any { it.endsWith("/kab.m3u") })
+        org.junit.Assert.assertEquals(
+            "https://raw.githubusercontent.com/iptv-org/iptv/gh-pages/languages/fra.m3u",
+            Playlists.mirror("https://iptv-org.github.io/iptv/languages/fra.m3u"),
+        )
+        org.junit.Assert.assertTrue(Playlists.presets.none { p -> p.sources.any { it.url == Playlists.XUMO_URL } })
+    }
+}

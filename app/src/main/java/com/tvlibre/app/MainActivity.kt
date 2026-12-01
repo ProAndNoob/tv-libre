@@ -114,6 +114,11 @@ class MainActivity : AppCompatActivity() {
         }
 
         // Affiche tout de suite la playlist en cache, puis la met à jour depuis Internet.
+        // Ancienne playlist retirée (ex. Xumo) : retour à « Mes chaînes ».
+        if (!prefs.playlistUrl.startsWith("http") && !prefs.playlistUrl.startsWith("content") && Playlists.find(prefs.playlistUrl) == null && prefs.playlistUrl.isNotEmpty()) {
+            prefs.playlistUrl = Playlists.default
+            prefs.cachedPlaylist = null
+        }
         prefs.cachedPlaylist?.let { useText(it) }
         val key = prefs.playlistUrl
         if (key.startsWith("http") || Playlists.find(key) != null) load(key)
@@ -209,12 +214,20 @@ class MainActivity : AppCompatActivity() {
         val ids = allowed.map { it.tvgId.substringBefore('@') }.filter { it.isNotEmpty() }.toHashSet()
         return list.filter { c ->
             c.group in Playlists.BUILTIN_GROUPS && (c.tvgId.isEmpty() || c.tvgId.endsWith(".dz")) ||
-                c.group.startsWith(Playlists.XUMO_PREFIX + " – ") && c.tvgId.startsWith("XUMO_") || // Xumo : en anglais
+                Playlists.isSport(c) || // le sport est gardé dans toutes les langues
                 StreamUrl.split(c.url).first in urls || c.tvgId.substringBefore('@') in ids
         }
     }
 
-    private fun download(url: String): String {
+    /** Si iptv-org.github.io ne répond pas (réseau, blocage), on prend la copie GitHub brute. */
+    private fun download(url: String): String = try {
+        downloadOnce(url)
+    } catch (e: Exception) {
+        val mirror = Playlists.mirror(url) ?: throw e
+        downloadOnce(mirror)
+    }
+
+    private fun downloadOnce(url: String): String {
         if (url == Playlists.DEMO_URL) return Playlists.DEMO_M3U
         if (url == Playlists.ALGERIA_URL) return Playlists.ALGERIA_M3U
         if (url == Playlists.WEB_URL) return Playlists.WEB_M3U
