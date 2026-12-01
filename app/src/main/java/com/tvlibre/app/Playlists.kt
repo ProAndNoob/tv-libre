@@ -161,28 +161,39 @@ object Playlists {
      */
     const val ALGERIA_URL = "builtin:algerie"
     /**
-     * Relais public des chaînes algériennes gratuites (projet iptv-curated), vérifié par une
-     * vraie lecture (playlist + segment vidéo) le 30/11/2026. Puis les sources officielles
-     * en secours. Les anciens serveurs hta.dz ont disparu (le nom ne répond plus).
+     * Sources testées le 01/12/2026 par une vraie lecture (playlist + segment vidéo) :
+     *  - Canal Algérie : CDN Redge (vérifié, son AAC).
+     *  - Amou Yazid : serveur de la chaîne (vérifié, son AAC).
+     *  - Echorouk / Ennahar : CDN officiel dzsecurity, joignable seulement depuis l'Algérie
+     *    (impossible à tester d'ici : l'appli vérifie depuis la connexion de l'utilisateur).
+     *  - Relais iptv-curated en dernier recours : il est passé derrière une protection
+     *    Cloudflare, il ne répond plus aux lecteurs depuis l'étranger.
+     * Les chaînes qui ne répondent pas chez l'utilisateur sont retirées au chargement.
      */
     private const val RELAY = "https://algerian-tv-relay-2026.espiiem.chatgpt.site/api"
     private const val DZSEC = "http://hls-distrib-rlb1.dzsecurity.net/live"
+    private const val ECHO = "https://echorouk-live-tv.dzsecurity.net/echo"
+    private const val ECHO_REF = "|Referer=https://echorouk.dzsecurity.net/embed/echorouk.php"
+    private const val NAHAR = "https://ennahar-live.dzsecurity.net/fullres/EnnaharTV_First"
 
     /** Uniquement des flux directs (comme une télé), jamais de vidéo YouTube. */
     private val algeria: List<Pair<String, List<String>>> = listOf(
         "Programme National (TV1)" to listOf("$RELAY/free/tv1"),
-        "Canal Algérie (TV2)" to listOf("$RELAY/free/tv2"),
+        "Canal Algérie (TV2)" to listOf(
+            "https://r.eu.cdn-redge.media/livehls/oeu/mt/live/canal_algerie/live.livx/playlist.m3u8",
+            "$RELAY/free/tv2",
+        ),
         "A3 (TV3)" to listOf("$RELAY/free/tv3"),
         "Tamazight (TV4)" to listOf("$RELAY/free/tv4"),
         "Coran (TV5)" to listOf("$RELAY/free/tv5"),
         "El Maarifa (TV7)" to listOf("$RELAY/free/tv7"),
-        "AL24 News" to listOf("$RELAY/free/al24", "https://cdn.live.easybroadcast.io/abr_corp/66_al24_u4yga6h/playlist.m3u8"),
-        "Ennahar TV" to listOf("$RELAY/free/ennahar", "$DZSEC/EnnaharTV/playlist.m3u8"),
-        "Echorouk TV" to listOf("$RELAY/echorouk/tv/live.m3u8", "$DZSEC/EchoroukTV/playlist.m3u8"),
-        "Echorouk News" to listOf("$RELAY/echorouk/news/live.m3u8", "$DZSEC/EchoroukNews/playlist.m3u8"),
+        "AL24 News" to listOf("https://cdn.live.easybroadcast.io/abr_corp/66_al24_u4yga6h/playlist.m3u8", "$RELAY/free/al24"),
+        "Ennahar TV" to listOf("$NAHAR/chunks.m3u8$ECHO_REF", "$NAHAR/playlist.m3u8$ECHO_REF", "$DZSEC/EnnaharTV/playlist.m3u8", "$RELAY/free/ennahar"),
+        "Echorouk TV" to listOf("$ECHO/EchoroukTV/playlist.m3u8$ECHO_REF", "$ECHO/EchoroukTV/chunks.m3u8$ECHO_REF", "$DZSEC/EchoroukTV/playlist.m3u8", "$RELAY/echorouk/tv/live.m3u8"),
+        "Echorouk News" to listOf("$ECHO/EchoroukNews/playlist.m3u8$ECHO_REF", "$ECHO/EchoroukNews/chunks.m3u8$ECHO_REF", "$DZSEC/EchoroukNews/playlist.m3u8", "$RELAY/echorouk/news/live.m3u8"),
         "El Bilad" to listOf("$RELAY/free/elbilad"),
-        "El Heddaf TV" to listOf("$RELAY/free/elheddaf", "https://live.elheddaftv.com:8081/elheddaftv/index.m3u8"),
-        "Amou Yazid TV" to listOf("$RELAY/free/amouyazid", "http://mkstream.servehttp.com:1940/AmouYazid/ay1/playlist.m3u8"),
+        "El Heddaf TV" to listOf("https://live.elheddaftv.com:8081/elheddaftv/index.m3u8", "$RELAY/free/elheddaf"),
+        "Amou Yazid TV" to listOf("http://mkstream.servehttp.com:1940/AmouYazid/ay1/playlist.m3u8", "$RELAY/free/amouyazid"),
     )
     /** Identifiants iptv-org des chaînes algériennes (pour le logo). */
     private val ALGERIA_IDS = mapOf(

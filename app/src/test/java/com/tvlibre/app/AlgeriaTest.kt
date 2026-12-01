@@ -81,3 +81,13 @@ class WebLinkSafetyTest {
         org.junit.Assert.assertTrue(list.all { it.logo.startsWith("https://") && it.tvgId.endsWith(".dz") })
     }
 }
+
+class HlsGuessTest {
+    @org.junit.Test
+    fun extensionlessAndM3u8AreHls() {
+        org.junit.Assert.assertTrue(StreamUrl.isHls("https://x.site/api/free/tv1"))
+        org.junit.Assert.assertTrue(StreamUrl.isHls("https://x/a/playlist.m3u8?token=1|Referer=https://y/"))
+        org.junit.Assert.assertFalse(StreamUrl.isHls("http://x/live/1.ts"))
+        org.junit.Assert.assertFalse(StreamUrl.isHls("http://x/film.mp4"))
+    }
+}
