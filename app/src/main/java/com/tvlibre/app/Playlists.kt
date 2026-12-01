@@ -21,9 +21,9 @@ object Playlists {
 
     const val MINE_ID = "mes-chaines"
 
-    /** Version cadeau, à la demande de sab (temporaire, à vider à la mise à jour suivante). */
-    const val GIFT_NAME = "Abdennour (Bibi)"
-    const val GIFT_NAME_AR = "عبد النور"
+    /** Version cadeau : vide = aucune dédicace ajoutée (les appareils déjà réglés gardent la leur). */
+    const val GIFT_NAME = ""
+    const val GIFT_NAME_AR = ""
 
     /**
      * Langues gardées dans les playlists proposées : français, arabe, anglais et berbère
