@@ -4,4 +4,6 @@
          Android recommande au moins 48dp / 27dp ; on prend plus large pour les télés qui coupent beaucoup. -->
     <dimen name="safe_h">64dp</dimen>
     <dimen name="safe_v">36dp</dimen>
+    <!-- Dédicace à droite : bien à l'écart du bord pour que la première lettre ne soit jamais coupée. -->
+    <dimen name="dedication_end">96dp</dimen>
 </resources>

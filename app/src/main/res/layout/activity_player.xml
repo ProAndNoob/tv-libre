@@ -105,9 +105,11 @@
 
     <!-- Signature, discrète en bas à droite (sous les petits boutons). -->
     <TextView
+        android:id="@+id/signature"
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
         android:layout_gravity="bottom|end"
+        android:layout_marginStart="@dimen/safe_h"
         android:layout_marginEnd="@dimen/safe_h"
         android:layout_marginBottom="@dimen/safe_v"
         android:alpha="0.5"
@@ -115,6 +117,36 @@
         android:textColor="#FFFFFFFF"
         android:textSize="12sp"
         android:textStyle="bold" />
+
+    <!-- Dédicace en arabe, en haut au milieu. -->
+    <TextView
+        android:id="@+id/dedicationAr"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:alpha="0.8"
+        android:singleLine="true"
+        android:textDirection="rtl"
+        android:textSize="15sp"
+        android:textStyle="bold"
+        android:visibility="gone"
+        android:layout_gravity="top|center_horizontal"
+        android:layout_marginTop="@dimen/safe_v"
+        android:textColor="#FFFFFFFF" />
+
+    <!-- Dédicace (prénom) en bas à droite, loin du bord ; SABEG passe alors à gauche. -->
+    <TextView
+        android:id="@+id/dedication"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_gravity="bottom|end"
+        android:layout_marginEnd="@dimen/dedication_end"
+        android:layout_marginBottom="@dimen/safe_v"
+        android:alpha="0.7"
+        android:singleLine="true"
+        android:textColor="#FFFFFFFF"
+        android:textSize="13sp"
+        android:textStyle="bold"
+        android:visibility="gone" />
 
     <!-- Liste des chaînes transparente, par-dessus la vidéo. -->
     <ListView
