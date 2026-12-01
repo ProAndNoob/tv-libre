@@ -368,6 +368,21 @@ https://devstreaming-cdn.apple.com/videos/streaming/examples/img_bipbop_adv_exam
         Preset("kids", "Enfants", "$IPTV_ORG/categories/kids.m3u"),
     )
 
+    /**
+     * Ordre des catégories de « Mes chaînes » : les chaînes arabes regroupées par pays, sans les
+     * disperser — Algérie d'abord, puis Tunisie, Émirats, les autres pays arabes, et le Maroc en dernier.
+     */
+    val MINE_ORDER = listOf(
+        "TNT France", "Algérie", "Tunisie", "Émirats", "MBC", "Qatar", "Al Jazeera",
+        "La Mecque - Coran & Sunnah", "TNT Maroc",
+    )
+
+    /** Range les chaînes par catégorie selon [MINE_ORDER] (les autres suivent, dans leur ordre d'origine). */
+    fun arrange(list: List<Channel>, order: List<String> = MINE_ORDER): List<Channel> {
+        val firstSeen = list.map { it.group }.distinct().withIndex().associate { it.value to it.index }
+        return list.sortedBy { c -> order.indexOf(c.group).let { if (it >= 0) it else order.size + (firstSeen[c.group] ?: 0) } }
+    }
+
     /** Playlist au premier lancement ("" = aucune : la personne ajoute la sienne). */
     val default: String = if (BuildConfig.WITH_PRESETS) MINE_ID else ""
 

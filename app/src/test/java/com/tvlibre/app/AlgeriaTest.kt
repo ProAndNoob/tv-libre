@@ -138,3 +138,15 @@ class LangTest {
         org.junit.Assert.assertEquals("FR · AR", M3uParser.parse(M3uParser.write(listOf(c))).single().lang)
     }
 }
+
+class ArrangeTest {
+    @org.junit.Test
+    fun arabCountriesGroupedAlgeriaFirstMoroccoLast() {
+        fun ch(n: String, g: String) = Channel(name = n, url = n, group = g)
+        val out = Playlists.arrange(listOf(
+            ch("2M", "TNT Maroc"), ch("France 2", "TNT France"), ch("Watania", "Tunisie"),
+            ch("Docs", "Documentaires"), ch("TV1", "Algérie"), ch("Sharjah", "Émirats"), ch("A3", "Algérie"),
+        ))
+        org.junit.Assert.assertEquals(listOf("France 2", "TV1", "A3", "Watania", "Sharjah", "2M", "Docs"), out.map { it.name })
+    }
+}
