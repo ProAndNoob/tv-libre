@@ -121,8 +121,10 @@ class LanguageRulesTest {
             "https://raw.githubusercontent.com/iptv-org/iptv/gh-pages/languages/fra.m3u",
             Playlists.mirror("https://iptv-org.github.io/iptv/languages/fra.m3u"),
         )
-        org.junit.Assert.assertTrue(Playlists.find(Playlists.MINE_ID)!!.sources.none { it.url == Playlists.XUMO_URL })
-        org.junit.Assert.assertEquals("Xumo (VPN USA)", Playlists.find("xumo")!!.label)
-        org.junit.Assert.assertNotNull(Playlists.find("ca"))
+        if (BuildConfig.WITH_PRESETS) { // version Google Play : aucune playlist proposée
+            org.junit.Assert.assertTrue(Playlists.find(Playlists.MINE_ID)!!.sources.none { it.url == Playlists.XUMO_URL })
+            org.junit.Assert.assertEquals("Xumo (VPN USA)", Playlists.find("xumo")!!.label)
+            org.junit.Assert.assertNotNull(Playlists.find("ca"))
+        }
     }
 }
