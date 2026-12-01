@@ -1,0 +1,38 @@
+name: Vérif flux (temporaire)
+on:
+  push:
+    branches: ['claude/**']
+jobs:
+  streams:
+    runs-on: ubuntu-latest
+    steps:
+      - run: |
+          set +e
+          UA="Mozilla/5.0 (Linux; Android 10; TV) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0 Mobile Safari/537.36"
+          R=https://algerian-tv-relay-2026.espiiem.chatgpt.site/api
+          G=https://r.eu.cdn-redge.media/livehls/oeu/mt/live
+          abs() { case "$2" in http*) echo "$2";; /*) echo "$(echo "$1" | grep -o '^https\?://[^/]*')$2";; *) echo "${1%/*}/$2";; esac; }
+          check() {
+            u="$1"; p=$(curl -sL -m 15 -A "$UA" -w '\n%{http_code} %{url_effective}' "$u"); code=$(echo "$p" | tail -1)
+            body=$(echo "$p" | sed '$d'); eff=$(echo "$code" | cut -d' ' -f2); code=${code%% *}
+            if ! echo "$body" | grep -q '#EXTM3U'; then echo "DEAD $code $u"; return; fi
+            if echo "$body" | grep -q '#EXT-X-STREAM-INF'; then v=$(echo "$body" | grep -v '^#' | grep -v '^$' | head -1 | tr -d '\r'); vu=$(abs "$eff" "$v"); body=$(curl -sL -m 15 -A "$UA" "$vu"); eff=$vu; fi
+            s=$(echo "$body" | grep -v '^#' | grep -v '^$' | tail -1 | tr -d '\r'); su=$(abs "$eff" "$s")
+            n=$(curl -sL -m 20 -A "$UA" -o /tmp/seg -w '%{size_download}' "$su")
+            echo "$([ "$n" -gt 10000 ] && echo OK || echo BAD) seg=$n $u  [seg host: $(echo "$su" | cut -d/ -f3)]"
+          }
+          echo "== relay index"; curl -s -m 15 -A "$UA" "$R" | head -c 1500; echo; curl -s -m 15 -A "$UA" "$R/free" | head -c 1500; echo
+          for c in tv1 tv2 tv3 tv4 tv5 tv6 tv7 tv8 al24 ennahar elbilad elheddaf amouyazid samira echorouk n1 elhayat beurtv; do check "$R/free/$c"; done
+          check "$R/echorouk/tv/live.m3u8"; check "$R/echorouk/news/live.m3u8"
+          echo "== redge"
+          for c in canal_algerie programme_national tv1 entv a3 algerie3 tv3 tamazight tv4 coran tv5 tv6 el_maarifa tv7 tv8 al24 ennahar echorouk; do check "$G/$c/live.livx/playlist.m3u8"; done
+          echo "== autres"
+          check https://cdn.live.easybroadcast.io/abr_corp/66_al24_u4yga6h/playlist.m3u8
+          check https://cdn.live.easybroadcast.io/abr_corp/66_al24_u4yga6h/corp/66_al24_u4yga6h_240p/chunks.m3u8
+          check http://hls-distrib-rlb1.dzsecurity.net/live/EnnaharTV/playlist.m3u8
+          check http://hls-distrib-rlb1.dzsecurity.net/live/EchoroukTV/playlist.m3u8
+          check http://hls-distrib-rlb1.dzsecurity.net/live/EchoroukNews/playlist.m3u8
+          check https://live.elheddaftv.com:8081/elheddaftv/index.m3u8
+          check http://mkstream.servehttp.com:1940/AmouYazid/ay1/playlist.m3u8
+          check https://live.creacast.com/cna/stream/playlist.m3u8
+          echo "== relay playlist sample"; curl -sL -m 15 -A "$UA" "$R/free/tv1" | head -20
