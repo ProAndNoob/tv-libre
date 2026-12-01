@@ -21,8 +21,19 @@ object Playlists {
 
     const val MINE_ID = "mes-chaines"
 
-    /** Langues gardées dans les playlists proposées : français, arabe, anglais. */
-    val LANGUAGE_URLS = listOf("fra", "ara", "eng").map { "$IPTV_ORG/languages/$it.m3u" }
+    /**
+     * Langues gardées dans les playlists proposées : français, arabe, anglais et berbère
+     * (kabyle, tamazight, chleuh, rifain, touareg). Le sport est gardé dans toutes les langues.
+     */
+    val LANGUAGE_URLS = listOf("fra", "ara", "eng", "kab", "tzm", "shi", "rif", "tmh", "taq").map { "$IPTV_ORG/languages/$it.m3u" }
+
+    /** Chaîne de sport (catégorie ou nom) : gardée quelle que soit sa langue. */
+    fun isSport(c: Channel): Boolean =
+        c.group.contains("sport", ignoreCase = true) || Regex("""\bsports?\b""", RegexOption.IGNORE_CASE).containsMatchIn(c.name)
+
+    /** Copie GitHub brute d'une playlist iptv-org (si le site iptv-org.github.io est injoignable). */
+    fun mirror(url: String): String? =
+        if (url.startsWith("$IPTV_ORG/")) "https://raw.githubusercontent.com/iptv-org/iptv/gh-pages/" + url.removePrefix("$IPTV_ORG/") else null
     const val TNT_ID = "tnt-france"
 
     private fun named(group: String, vararg words: String): (List<Channel>) -> List<Channel> = { all ->
@@ -337,7 +348,6 @@ https://devstreaming-cdn.apple.com/videos/streaming/examples/img_bipbop_adv_exam
                 Source("$IPTV_ORG/countries/us.m3u", ::freeSport),
                 Source("$IPTV_ORG/countries/at.m3u", ::freeSport),
                 Source(WEB_URL),
-                Source(XUMO_URL, ::xumo),
             ),
             sortGroups = false,
         ),
@@ -349,7 +359,6 @@ https://devstreaming-cdn.apple.com/videos/streaming/examples/img_bipbop_adv_exam
         Preset("ara", "Langue arabe", "$IPTV_ORG/languages/ara.m3u"),
         Preset("fra", "Langue française", "$IPTV_ORG/languages/fra.m3u"),
         Preset("web", WEB_GROUP, WEB_URL),
-        Preset("xumo", "Xumo (chaînes gratuites US)", listOf(Source(XUMO_URL, ::xumo))),
         Preset("news", "Infos (monde)", "$IPTV_ORG/categories/news.m3u"),
         Preset("sports", "Sport (gratuit)", "$IPTV_ORG/categories/sports.m3u"),
         Preset("kids", "Enfants", "$IPTV_ORG/categories/kids.m3u"),
