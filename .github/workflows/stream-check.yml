@@ -12,7 +12,7 @@ jobs:
           UA="Mozilla/5.0 (Linux; Android 10; TV) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0 Mobile Safari/537.36"
           for u in https://r.eu.cdn-redge.media/livehls/oeu/mt/live/canal_algerie/live.livx/playlist.m3u8 http://mkstream.servehttp.com:1940/AmouYazid/ay1/playlist.m3u8; do
             echo "=== $u"; curl -sL -m 15 -A "$UA" "$u" | head -30
-            timeout 40 ffprobe -v error -user_agent "$UA" -show_entries stream=index,codec_type,codec_name,profile,sample_rate,channels:stream_tags=language -of compact "$u"
+            ffprobe -rw_timeout 20000000 -v error -user_agent "$UA" -show_entries stream=index,codec_type,codec_name,profile,sample_rate,channels:stream_tags=language -of compact "$u"
           done
           echo "=== relay with browser UA"
           curl -s -m 15 -A "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Safari/537.36" -o /dev/null -w '%{http_code}\n' https://algerian-tv-relay-2026.espiiem.chatgpt.site/api/free/tv1
