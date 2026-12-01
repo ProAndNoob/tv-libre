@@ -9,10 +9,14 @@ jobs:
       - run: |
           set +e
           UA="Mozilla/5.0 (Linux; Android 10; TV) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0 Mobile Safari/537.36"
-          curl -sL -m 30 -A "$UA" -o x.m3u -w "%{http_code} %{size_download}\n" https://www.apsattv.com/xumo.m3u
-          head -12 x.m3u; echo; grep -c '^#EXTINF' x.m3u
-          grep -v '^#' x.m3u | grep -oE 'https?://[^/]+' | sort | uniq -c | sort -rn | head
-          grep -o 'group-title="[^"]*"' x.m3u | sort | uniq -c | sort -rn | head -40
-          grep '^#EXTINF' x.m3u | sed 's/.*,//' | head -400 | tr '\n' ';'; echo
-          echo "== test 15"
-          grep -v '^#' x.m3u | grep http | shuf -n 15 --random-source=x.m3u | while read u; do u=$(echo "$u"|tr -d '\r'); b=$(curl -sL -m 15 -A "$UA" "$u"); echo "$(echo "$b" | head -c 7) $(echo "$b" | grep -c EXT-X) $u"; done
+          curl -sL -m 30 -A "$UA" -o x.m3u https://www.apsattv.com/xumo.m3u
+          abs() { case "$2" in http*) echo "$2";; /*) echo "$(echo "$1" | grep -o '^https\?://[^/]*')$2";; *) b="${1%%\?*}"; echo "${b%/*}/$2";; esac; }
+          check() {
+            u="$1"; p=$(curl -gsL -m 15 -A "$UA" -w '\n%{http_code} %{url_effective}' "$u"); last=$(echo "$p" | tail -1); body=$(echo "$p" | sed '$d'); eff=${last#* }; code=${last%% *}
+            if ! echo "$body" | grep -q '#EXTM3U'; then echo "DEAD $code"; return; fi
+            if echo "$body" | grep -q '#EXT-X-STREAM-INF'; then v=$(echo "$body" | grep -v '^#' | grep -v '^$' | head -1 | tr -d '\r'); eff=$(abs "$eff" "$v"); body=$(curl -gsL -m 15 -A "$UA" "$eff"); fi
+            s=$(echo "$body" | grep -v '^#' | grep -v '^$' | tail -1 | tr -d '\r'); su=$(abs "$eff" "$s")
+            n=$(curl -gsL -m 20 -A "$UA" -o /tmp/seg -w '%{size_download}' "$su"); echo "$([ "$n" -gt 10000 ] && echo OK || echo BAD) $n"
+          }
+          grep -v '^#' x.m3u | grep http | tr -d '\r' > urls; ok=0; okq=0; t=0
+          for u in $(shuf -n 25 --random-source=x.m3u urls); do t=$((t+1)); a=$(check "$u"); b=$(check "${u%%\?*}"); echo "full:$a  noquery:$b  $(echo "$u" | cut -c1-80)"; done
