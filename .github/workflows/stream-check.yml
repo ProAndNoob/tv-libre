@@ -6,18 +6,10 @@ jobs:
   streams:
     runs-on: ubuntu-latest
     steps:
+      - run: sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg >/dev/null
       - run: |
           set +e
-          sudo apt-get -qq install -y ffmpeg >/dev/null 2>&1
           UA="Mozilla/5.0 (Linux; Android 10; TV) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0 Mobile Safari/537.36"
-          for u in https://r.eu.cdn-redge.media/livehls/oeu/mt/live/canal_algerie/live.livx/playlist.m3u8 http://mkstream.servehttp.com:1940/AmouYazid/ay1/playlist.m3u8; do
-            echo "=== $u"; curl -sL -m 15 -A "$UA" "$u" | head -30
-            ffprobe -rw_timeout 20000000 -v error -user_agent "$UA" -show_entries stream=index,codec_type,codec_name,profile,sample_rate,channels:stream_tags=language -of compact "$u"
-          done
-          echo "=== relay with browser UA"
-          curl -s -m 15 -A "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Safari/537.36" -o /dev/null -w '%{http_code}\n' https://algerian-tv-relay-2026.espiiem.chatgpt.site/api/free/tv1
-          echo "=== ffmpeg decoders in jellyfin aar"
-          curl -sL -o d.aar https://repo1.maven.org/maven2/org/jellyfin/media3/media3-ffmpeg-decoder/1.5.0+1/media3-ffmpeg-decoder-1.5.0+1.aar
-          unzip -o -q d.aar -d aar; ls aar/jni/*/
-          strings aar/jni/arm64-v8a/*.so | grep -iE '^(mp2|mp2float|mp3|ac3|eac3|aac|dca|truehd|opus|vorbis|flac|alac|mp1)$|ENABLED|--enable-decoder' | sort -u | head -40
-          strings aar/jni/arm64-v8a/*.so | grep -iE 'MP2 \(MPEG|MPEG audio layer 2|ATSC A/52A \(AC-3\)|E-AC-3' | head
+          probe() { echo "=== $1"; s=$(curl -sL -m 15 -A "$UA" "$1" | grep -v '^#' | grep -v '^$' | tail -1 | tr -d '\r'); case "$s" in http*) ;; *) s="${1%/*}/$s";; esac; curl -sL -m 20 -A "$UA" -o seg.ts "$s"; ls -la seg.ts; ffprobe -v error -show_entries stream=index,codec_type,codec_name,profile,sample_rate,channels -of compact seg.ts; }
+          probe "https://n-2-1.eu.cdn-redge.media/livehls/oeu/mt/live/canal_algerie/live.livx/playlist.m3u8?bitrate=692000&audioId=1&videoId=16"
+          probe "http://mkstream.servehttp.com:1940/AmouYazid/ay1/chunklist.m3u8"
