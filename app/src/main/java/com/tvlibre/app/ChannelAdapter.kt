@@ -37,7 +37,7 @@ class ChannelAdapter(
     override fun onBindViewHolder(h: VH, position: Int) {
         val c = items[position]
         h.name.text = c.name
-        h.group.text = c.group
+        h.group.text = if (c.lang.isNotEmpty()) "${c.group}  ·  🔊 ${c.lang}" else c.group
         h.star.text = if (c.url in favorites) "★" else "☆"
         h.logo.load(c.logo.ifBlank { null }) {
             crossfade(true)

@@ -25,8 +25,9 @@ class Prefs(context: Context) {
 
     /** Langue audio préférée ("" = celle de la chaîne). */
     var audioLang: String
-        get() = sp.getString("audioLang", "") ?: ""
-        set(v) = sp.edit().putString("audioLang", v).apply()
+        // Le français est la langue audio par défaut (nouvelle clé : s'applique aussi aux anciennes installations).
+        get() = sp.getString("audioLang2", "fr") ?: "fr"
+        set(v) = sp.edit().putString("audioLang2", v).apply()
 
     /** Langue des sous-titres ("" = pas de sous-titres). */
     var subtitleLang: String

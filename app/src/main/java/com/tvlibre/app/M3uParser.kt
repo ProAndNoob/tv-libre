@@ -7,7 +7,32 @@ data class Channel(
     val logo: String = "",
     val group: String = "Autres",
     val tvgId: String = "",
+    /** Langues de la chaîne, ex. "FR · EN" (d'après les listes de langues iptv-org). */
+    val lang: String = "",
 )
+
+/** Codes de langue affichés, le français toujours en premier. */
+object Lang {
+    val ORDER = listOf("fr", "en", "ar", "ber")
+    private val berber = setOf("ber", "kab", "tzm", "shi", "rif", "tmh", "taq", "zgh")
+    fun short(code: String): String {
+        val c = code.lowercase().substringBefore('-').substringBefore('_')
+        return when {
+            c in berber -> "BER"
+            c == "fr" || c == "fra" || c == "fre" -> "FR"
+            c == "en" || c == "eng" -> "EN"
+            c == "ar" || c == "ara" -> "AR"
+            else -> c.uppercase().take(3)
+        }
+    }
+    private fun rank(code: String) = ORDER.indexOf(short(code).lowercase()).let { if (it < 0) 99 else it }
+    fun label(codes: Collection<String>): String =
+        codes.map { short(it) }.distinct().sortedBy { rank(it) }.joinToString(" · ")
+    fun name(code: String): String = when (short(code)) {
+        "FR" -> "Français"; "EN" -> "English"; "AR" -> "العربية"; "BER" -> "Tamazight"
+        else -> java.util.Locale(code).displayLanguage.ifBlank { code }
+    }
+}
 
 /**
  * Analyse une playlist M3U étendue :
@@ -39,6 +64,7 @@ object M3uParser {
                         logo = attrs["tvg-logo"].orEmpty(),
                         group = group.ifBlank { "Autres" },
                         tvgId = attrs["tvg-id"].orEmpty(),
+                        lang = attrs["tvg-language"].orEmpty(),
                     )
                 }
                 line.startsWith("#EXTGRP:", ignoreCase = true) -> {
@@ -64,7 +90,7 @@ object M3uParser {
         appendLine("#EXTM3U")
         for (c in channels) {
             fun q(v: String) = v.replace("\"", "'")
-            appendLine("#EXTINF:-1 tvg-id=\"${q(c.tvgId)}\" tvg-logo=\"${q(c.logo)}\" group-title=\"${q(c.group)}\",${c.name}")
+            appendLine("#EXTINF:-1 tvg-id=\"${q(c.tvgId)}\" tvg-logo=\"${q(c.logo)}\" group-title=\"${q(c.group)}\"" + (if (c.lang.isNotEmpty()) " tvg-language=\"${q(c.lang)}\"" else "") + ",${c.name}")
             appendLine(c.url)
         }
     }

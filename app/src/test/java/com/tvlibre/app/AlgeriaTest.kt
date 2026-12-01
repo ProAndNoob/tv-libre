@@ -128,3 +128,25 @@ class LanguageRulesTest {
         }
     }
 }
+
+class LangTest {
+    @org.junit.Test
+    fun frenchFirst() {
+        org.junit.Assert.assertEquals("FR · EN · AR", Lang.label(listOf("ara", "eng", "fra")))
+        org.junit.Assert.assertEquals("FR · BER", Lang.label(listOf("kab", "fr")))
+        val c = Channel(name = "X", url = "http://a/b.m3u8", lang = "FR · AR")
+        org.junit.Assert.assertEquals("FR · AR", M3uParser.parse(M3uParser.write(listOf(c))).single().lang)
+    }
+}
+
+class ArrangeTest {
+    @org.junit.Test
+    fun arabCountriesGroupedAlgeriaFirstMoroccoLast() {
+        fun ch(n: String, g: String) = Channel(name = n, url = n, group = g)
+        val out = Playlists.arrange(listOf(
+            ch("2M", "TNT Maroc"), ch("France 2", "TNT France"), ch("Watania", "Tunisie"),
+            ch("Docs", "Documentaires"), ch("TV1", "Algérie"), ch("Sharjah", "Émirats"), ch("A3", "Algérie"),
+        ))
+        org.junit.Assert.assertEquals(listOf("France 2", "TV1", "A3", "Watania", "Sharjah", "2M", "Docs"), out.map { it.name })
+    }
+}
