@@ -100,6 +100,14 @@ class MainActivity : AppCompatActivity() {
             override fun onNothingSelected(p: AdapterView<*>?) {}
         }
         findViewById<View>(R.id.playlistButton).setOnClickListener { choosePlaylist() }
+        findViewById<View>(R.id.categoryButton).setOnClickListener { pickCategory() }
+        // Astuce télécommande, montrée aux 3 premiers lancements sur télé.
+        val tips = getSharedPreferences("tips", MODE_PRIVATE)
+        val shown = tips.getInt("category", 0)
+        if (isTv(this) && shown < 3) {
+            Toast.makeText(this, R.string.category_hint, Toast.LENGTH_LONG).show()
+            tips.edit().putInt("category", shown + 1).apply()
+        }
         val qualityButton = findViewById<TextView>(R.id.qualityButton)
         qualityButton.text = getString(R.string.quality, Quality.mode.label)
         qualityButton.setOnClickListener {
@@ -266,6 +274,64 @@ class MainActivity : AppCompatActivity() {
             }
         }
         throw Exception("Trop de redirections")
+    }
+
+    /** Liste des catégories (avec le nombre de chaînes) : on saute directement à celle choisie. */
+    private fun pickCategory() {
+        if (categories.isEmpty()) return
+        val favs = prefs.favorites
+        val counts = channels.groupingBy { it.group }.eachCount()
+        val labels = categories.mapIndexed { i, g ->
+            when (i) {
+                0 -> "$g (${channels.size})"
+                1 -> "★ $g (${channels.count { it.url in favs }})"
+                else -> "$g (${counts[g] ?: 0})"
+            }
+        }.toTypedArray()
+        AlertDialog.Builder(this)
+            .setTitle(R.string.categories)
+            .setSingleChoiceItems(labels, category.selectedItemPosition.coerceAtLeast(0)) { d, i ->
+                d.dismiss()
+                showCategory(i)
+            }
+            .show()
+    }
+
+    /** Catégorie précédente / suivante (télécommande ⏪ ⏩, Page haut/bas, Chaîne +/-). */
+    private fun jumpCategory(delta: Int) {
+        if (categories.size <= 2) return
+        val pos = category.selectedItemPosition.coerceAtLeast(0)
+        // Les vraies catégories commencent à 2 (0 = toutes, 1 = favoris).
+        val next = if (pos < 2) (if (delta > 0) 2 else categories.size - 1)
+        else 2 + ((pos - 2 + delta + (categories.size - 2)) % (categories.size - 2))
+        showCategory(next)
+        Toast.makeText(this, categories[next], Toast.LENGTH_SHORT).show()
+    }
+
+    private fun showCategory(i: Int) {
+        category.setSelection(i, false)
+        applyFilter()
+        val rv = findViewById<RecyclerView>(R.id.list)
+        rv.scrollToPosition(0)
+        rv.post { rv.findViewHolderForAdapterPosition(0)?.itemView?.requestFocus() }
+    }
+
+    override fun dispatchKeyEvent(event: android.view.KeyEvent): Boolean {
+        if (event.action == android.view.KeyEvent.ACTION_DOWN && currentFocus !is EditText) {
+            when (event.keyCode) {
+                android.view.KeyEvent.KEYCODE_MENU, android.view.KeyEvent.KEYCODE_DPAD_LEFT -> {
+                    // ◀ depuis la liste des chaînes (rien à gauche) : choix de la catégorie.
+                    if (event.keyCode == android.view.KeyEvent.KEYCODE_MENU || currentFocus?.parent is RecyclerView) {
+                        pickCategory(); return true
+                    }
+                }
+                android.view.KeyEvent.KEYCODE_MEDIA_FAST_FORWARD, android.view.KeyEvent.KEYCODE_PAGE_DOWN,
+                android.view.KeyEvent.KEYCODE_CHANNEL_DOWN, android.view.KeyEvent.KEYCODE_MEDIA_NEXT -> { jumpCategory(1); return true }
+                android.view.KeyEvent.KEYCODE_MEDIA_REWIND, android.view.KeyEvent.KEYCODE_PAGE_UP,
+                android.view.KeyEvent.KEYCODE_CHANNEL_UP, android.view.KeyEvent.KEYCODE_MEDIA_PREVIOUS -> { jumpCategory(-1); return true }
+            }
+        }
+        return super.dispatchKeyEvent(event)
     }
 
     private fun useText(text: String) = useChannels(Playlists.noAdult(M3uParser.parse(text)))
