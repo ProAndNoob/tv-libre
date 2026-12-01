@@ -359,6 +359,10 @@ https://devstreaming-cdn.apple.com/videos/streaming/examples/img_bipbop_adv_exam
         Preset("ara", "Langue arabe", "$IPTV_ORG/languages/ara.m3u"),
         Preset("fra", "Langue française", "$IPTV_ORG/languages/fra.m3u"),
         Preset("web", WEB_GROUP, WEB_URL),
+        // Xumo : chaînes américaines gratuites, lisibles seulement avec un VPN réglé sur les USA.
+        Preset("xumo", "Xumo (VPN USA)", listOf(Source(XUMO_URL, ::xumo))),
+        // Canada : chaînes en français et en anglais ; celles marquées [Geo-blocked] demandent un VPN Canada.
+        Preset("ca", "Canada", listOf(Source("$IPTV_ORG/countries/ca.m3u", allAs("Canada", Ranking.CANADA)))),
         Preset("news", "Infos (monde)", "$IPTV_ORG/categories/news.m3u"),
         Preset("sports", "Sport (gratuit)", "$IPTV_ORG/categories/sports.m3u"),
         Preset("kids", "Enfants", "$IPTV_ORG/categories/kids.m3u"),
