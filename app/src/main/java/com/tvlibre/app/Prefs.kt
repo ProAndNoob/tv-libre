@@ -30,6 +30,11 @@ class Prefs(context: Context) {
         set(v) = sp.edit().putString("audioLang2", v).apply()
 
     /** Langue des sous-titres ("" = pas de sous-titres). */
+    /** Dédicace affichée en bas à droite (ex. un prénom), choisie sur l'appareil ; "" = aucune. */
+    var dedication: String
+        get() = sp.getString("dedication", "") ?: ""
+        set(v) = sp.edit().putString("dedication", v.trim().take(40)).apply()
+
     var subtitleLang: String
         get() = sp.getString("subtitleLang", "") ?: ""
         set(v) = sp.edit().putString("subtitleLang", v).apply()

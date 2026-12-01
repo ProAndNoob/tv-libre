@@ -399,17 +399,41 @@ class MainActivity : AppCompatActivity() {
 
     private fun choosePlaylist() {
         val labels = Playlists.presets.map { it.label } +
-            getString(R.string.custom_url) + getString(R.string.open_file)
+            getString(R.string.custom_url) + getString(R.string.open_file) + getString(R.string.dedication)
         AlertDialog.Builder(this)
             .setTitle(R.string.playlist)
             .setItems(labels.toTypedArray()) { _, which ->
                 when {
                     which < Playlists.presets.size -> load(Playlists.presets[which].id)
                     which == Playlists.presets.size -> askCustomUrl()
-                    else -> openFile.launch(arrayOf("*/*"))
+                    which == Playlists.presets.size + 1 -> openFile.launch(arrayOf("*/*"))
+                    else -> askDedication()
                 }
             }
             .show()
+    }
+
+    /** Dédicace : un prénom affiché en bas à droite, SABEG passe en bas à gauche. Gardée après les mises à jour. */
+    private fun askDedication() {
+        val input = EditText(this).apply {
+            hint = getString(R.string.dedication_hint)
+            setText(prefs.dedication)
+            setSingleLine()
+        }
+        AlertDialog.Builder(this)
+            .setTitle(R.string.dedication)
+            .setView(input)
+            .setPositiveButton(R.string.ok) { _, _ ->
+                prefs.dedication = input.text.toString()
+                showSignatures(this, prefs.dedication)
+            }
+            .setNegativeButton(R.string.cancel, null)
+            .show()
+    }
+
+    override fun onResume() {
+        super.onResume()
+        showSignatures(this, prefs.dedication)
     }
 
     private fun askCustomUrl() {
@@ -432,6 +456,21 @@ class MainActivity : AppCompatActivity() {
             .setNegativeButton(R.string.cancel, null)
             .show()
     }
+}
+
+/** SABEG à droite ; avec une dédicace, SABEG passe à gauche et le prénom s'affiche à droite. */
+fun showSignatures(a: android.app.Activity, dedication: String) {
+    val sig = a.findViewById<android.widget.TextView>(R.id.signature) ?: return
+    val ded = a.findViewById<android.widget.TextView>(R.id.dedication) ?: return
+    val lp = sig.layoutParams
+    val gravityEnd = if (dedication.isEmpty()) android.view.Gravity.END else android.view.Gravity.START
+    when (lp) {
+        is android.widget.FrameLayout.LayoutParams ->
+            lp.gravity = (lp.gravity and android.view.Gravity.VERTICAL_GRAVITY_MASK) or gravityEnd
+    }
+    sig.layoutParams = lp
+    ded.text = dedication
+    ded.visibility = if (dedication.isEmpty()) android.view.View.GONE else android.view.View.VISIBLE
 }
 
 /** Télé ou box TV : mode télé, Android TV (leanback) ou pas d'écran tactile. */
