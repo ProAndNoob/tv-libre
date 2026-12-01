@@ -50,3 +50,62 @@ class WebLiveTest {
         assertTrue(StreamCheck.works("https://www.youtube.com/c/FRANCE24/live"))
     }
 }
+
+class DirectVideoTest {
+    @Test
+    fun tsLinksAreDirectVideos() {
+        assertTrue(StreamUrl.isDirectVideo("http://host:8080/live/user/pass/1234.ts"))
+        assertTrue(StreamUrl.isDirectVideo("https://a/b/film.MP4?token=1"))
+        assertTrue(!StreamUrl.isDirectVideo("https://a/playlist.m3u"))
+        assertTrue(!StreamUrl.isDirectVideo("https://a/live/index.m3u8"))
+        val list = M3uParser.parse("#EXTM3U\n#EXTINF:-1,Chaîne TS\nhttp://h/x/1.ts\n")
+        assertEquals("http://h/x/1.ts", list.single().url)
+    }
+}
+
+class WebLinkSafetyTest {
+    @org.junit.Test
+    fun onlyRealYoutubeDailymotionOverHttp() {
+        org.junit.Assert.assertTrue(StreamUrl.isWeb("https://www.youtube.com/watch?v=x"))
+        org.junit.Assert.assertTrue(StreamUrl.isWeb("https://youtu.be/x"))
+        org.junit.Assert.assertTrue(StreamUrl.isWeb("https://www.dailymotion.com/video/x"))
+        org.junit.Assert.assertFalse(StreamUrl.isWeb("https://fauxyoutube.com/x"))
+        org.junit.Assert.assertFalse(StreamUrl.isWeb("https://youtube.com.evil.net/x"))
+        org.junit.Assert.assertFalse(StreamUrl.isWeb("intent://youtube.com/#Intent;end"))
+        org.junit.Assert.assertFalse(StreamUrl.isWeb("https://youtube.com@evil.net/x"))
+    }
+
+    @org.junit.Test
+    fun algerianChannelsHaveLogos() {
+        val list = M3uParser.parse(Playlists.ALGERIA_M3U)
+        org.junit.Assert.assertTrue(list.all { it.logo.startsWith("https://") && it.tvgId.endsWith(".dz") })
+    }
+}
+
+class HlsGuessTest {
+    @org.junit.Test
+    fun extensionlessAndM3u8AreHls() {
+        org.junit.Assert.assertTrue(StreamUrl.isHls("https://x.site/api/free/tv1"))
+        org.junit.Assert.assertTrue(StreamUrl.isHls("https://x/a/playlist.m3u8?token=1|Referer=https://y/"))
+        org.junit.Assert.assertFalse(StreamUrl.isHls("http://x/live/1.ts"))
+        org.junit.Assert.assertFalse(StreamUrl.isHls("http://x/film.mp4"))
+    }
+}
+
+class XumoTest {
+    private fun ch(name: String, group: String, url: String = "https://d.cloudfront.net/1/hls/playlist.m3u8?a=[IFA]") =
+        Channel(name = name, url = url, group = group, tvgId = "XUMO_1")
+
+    @org.junit.Test
+    fun keepsEnglishDropsSpanishAndBein() {
+        val out = Playlists.xumo(listOf(
+            ch("CBS News 24/7", "XUMO🇺🇸: News"),
+            ch("Telemundo Al Día", "XUMO🇺🇸: Latino"),
+            ch("beIN SPORTS XTRA", "XUMO🇺🇸: Sports"),
+            ch("Noticias Telemundo Ahora", "XUMO🇺🇸: News"),
+        ))
+        org.junit.Assert.assertEquals(listOf("CBS News 24/7"), out.map { it.name })
+        org.junit.Assert.assertEquals("Xumo – News", out[0].group)
+        org.junit.Assert.assertFalse(out[0].url.contains("["))
+    }
+}

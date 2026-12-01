@@ -44,6 +44,11 @@ class MainActivity : AppCompatActivity() {
 
     private val openFile = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri: Uri? ->
         uri ?: return@registerForActivityResult
+        // Fichier vidéo (.ts, .mp4…) : on le lit directement.
+        if (StreamUrl.isDirectVideo(uri.toString()) || contentResolver.getType(uri)?.startsWith("video") == true) {
+            playSingle(uri.lastPathSegment ?: "Vidéo", uri.toString())
+            return@registerForActivityResult
+        }
         val text = contentResolver.openInputStream(uri)?.bufferedReader()?.use { it.readText() }
         if (text != null) {
             prefs.cachedPlaylist = text
@@ -62,9 +67,13 @@ class MainActivity : AppCompatActivity() {
         super.onCreate(savedInstanceState)
         setContentView(R.layout.activity_main)
         // Android 15+ : l'appli s'affiche sous les barres système, on garde une marge.
+        // Sur télé on ajoute aussi la marge de sécurité (bords coupés par l'overscan).
+        val tv = isTv(this)
+        val safeH = if (tv) resources.getDimensionPixelSize(R.dimen.safe_h) else 0
+        val safeV = if (tv) resources.getDimensionPixelSize(R.dimen.safe_v) else 0
         ViewCompat.setOnApplyWindowInsetsListener(findViewById(R.id.root)) { v, insets ->
             val bars = insets.getInsets(WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout())
-            v.setPadding(bars.left, bars.top, bars.right, bars.bottom)
+            v.setPadding(maxOf(bars.left, safeH), maxOf(bars.top, safeV), maxOf(bars.right, safeH), maxOf(bars.bottom, safeV))
             insets
         }
         prefs = Prefs(this)
@@ -199,7 +208,8 @@ class MainActivity : AppCompatActivity() {
         val urls = allowed.map { StreamUrl.split(it.url).first }.toHashSet()
         val ids = allowed.map { it.tvgId.substringBefore('@') }.filter { it.isNotEmpty() }.toHashSet()
         return list.filter { c ->
-            c.tvgId.isEmpty() && c.group in Playlists.BUILTIN_GROUPS ||
+            c.group in Playlists.BUILTIN_GROUPS && (c.tvgId.isEmpty() || c.tvgId.endsWith(".dz")) ||
+                c.group.startsWith(Playlists.XUMO_PREFIX + " – ") && c.tvgId.startsWith("XUMO_") || // Xumo : en anglais
                 StreamUrl.split(c.url).first in urls || c.tvgId.substringBefore('@') in ids
         }
     }
@@ -276,6 +286,15 @@ class MainActivity : AppCompatActivity() {
         )
     }
 
+    private fun playSingle(name: String, url: String) {
+        startActivity(
+            Intent(this, PlayerActivity::class.java)
+                .putExtra(PlayerActivity.EXTRA_URLS, arrayListOf(url))
+                .putExtra(PlayerActivity.EXTRA_NAMES, arrayListOf(name))
+                .putExtra(PlayerActivity.EXTRA_INDEX, 0)
+        )
+    }
+
     private fun toggleFavorite(c: Channel) {
         val added = prefs.toggleFavorite(c.url)
         Toast.makeText(this, if (added) R.string.fav_added else R.string.fav_removed, Toast.LENGTH_SHORT).show()
@@ -299,7 +318,7 @@ class MainActivity : AppCompatActivity() {
 
     private fun askCustomUrl() {
         val input = EditText(this).apply {
-            hint = "https://…/playlist.m3u"
+            hint = "https://…/playlist.m3u  ou  https://…/chaine.ts"
             setText(prefs.playlistUrl.takeIf { it.startsWith("http") })
         }
         AlertDialog.Builder(this)
@@ -307,9 +326,23 @@ class MainActivity : AppCompatActivity() {
             .setView(input)
             .setPositiveButton(R.string.ok) { _, _ ->
                 val url = input.text.toString().trim()
-                if (url.startsWith("http")) load(url)
+                when {
+                    !url.startsWith("http") -> Unit
+                    // Lien direct .ts / .mp4… : c'est une chaîne, pas une playlist.
+                    StreamUrl.isDirectVideo(url) -> playSingle(url.substringAfterLast('/').substringBefore('?'), url)
+                    else -> load(url)
+                }
             }
             .setNegativeButton(R.string.cancel, null)
             .show()
     }
+}
+
+/** Télé ou box TV : mode télé, Android TV (leanback) ou pas d'écran tactile. */
+fun isTv(ctx: android.content.Context): Boolean {
+    val ui = ctx.resources.configuration.uiMode and android.content.res.Configuration.UI_MODE_TYPE_MASK
+    val pm = ctx.packageManager
+    return ui == android.content.res.Configuration.UI_MODE_TYPE_TELEVISION ||
+        pm.hasSystemFeature(android.content.pm.PackageManager.FEATURE_LEANBACK) ||
+        !pm.hasSystemFeature(android.content.pm.PackageManager.FEATURE_TOUCHSCREEN)
 }

@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Marges de sécurité : beaucoup de télés coupent les bords de l'image (overscan).
+         Android recommande au moins 48dp / 27dp ; on prend plus large pour les télés qui coupent beaucoup. -->
+    <dimen name="safe_h">64dp</dimen>
+    <dimen name="safe_v">36dp</dimen>
+</resources>

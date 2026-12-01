@@ -103,6 +103,9 @@ class PlayerActivity : AppCompatActivity() {
     private var http: DefaultHttpDataSource.Factory? = null
     private var alt = 0 // adresse de secours en cours pour la chaîne affichée
     private var webOpened = -1 // chaîne déjà ouverte dans YouTube (pas en boucle)
+    private var asFile = false // adresse sans extension : HLS d'abord, puis essai en fichier vidéo
+    private var defaultSources: DefaultMediaSourceFactory? = null
+    private var hlsSources: androidx.media3.exoplayer.hls.HlsMediaSource.Factory? = null
 
     override fun onStart() {
         super.onStart()
@@ -114,12 +117,23 @@ class PlayerActivity : AppCompatActivity() {
         val renderers = DefaultRenderersFactory(this)
             .setExtensionRendererMode(DefaultRenderersFactory.EXTENSION_RENDERER_MODE_PREFER)
             .setEnableDecoderFallback(true)
+        defaultSources = DefaultMediaSourceFactory(http, extractors())
+        // HLS : on lit les vrais formats du flux au lieu de croire la playlist. Certaines chaînes
+        // annoncent de l'AAC mais envoient du MP2 : sinon l'image passe sans le son.
+        hlsSources = androidx.media3.exoplayer.hls.HlsMediaSource.Factory(http)
+            .setAllowChunklessPreparation(false)
+            .setExtractorFactory(androidx.media3.exoplayer.hls.DefaultHlsExtractorFactory(tsFlags, true))
         player = ExoPlayer.Builder(this, renderers)
-            .setMediaSourceFactory(DefaultMediaSourceFactory(this).setDataSourceFactory(http))
+            .setMediaSourceFactory(defaultSources!!)
             .build().also { p ->
                 playerView.player = p
                 p.addListener(object : Player.Listener {
                     override fun onPlayerError(e: PlaybackException) {
+                        // Adresse sans extension qui n'était pas du HLS : on la relit comme fichier vidéo.
+                        val cur = StreamUrl.split(StreamUrl.alternatives(urls[index]).getOrElse(alt) { urls[index] }).first
+                        if (!asFile && StreamUrl.isHls(cur) && !cur.substringBefore('?').lowercase().contains(".m3u")) {
+                            asFile = true; playAlt(); return
+                        }
                         // Essaie l'adresse de secours de la chaîne avant d'afficher l'erreur.
                         val alts = StreamUrl.alternatives(urls[index])
                         if (alt + 1 < alts.size) {
@@ -133,7 +147,7 @@ class PlayerActivity : AppCompatActivity() {
                                 error.visibility = View.VISIBLE
                                 return
                             }
-                            playAlt(); return
+                            asFile = false; playAlt(); return
                         }
                         error.visibility = View.VISIBLE
                     }
@@ -152,14 +166,30 @@ class PlayerActivity : AppCompatActivity() {
         title.text = names.getOrElse(index) { "" }
         applyQuality(p, title.text.toString())
         alt = 0
+        asFile = false
         playAlt()
     }
+
+    /**
+     * Flux directs .ts (MPEG-TS) en direct : images-clés tolérantes et découpage des images,
+     * comme pour les flux des box IPTV. Les .m3u8 (HLS), .mp4, .mkv… restent pris en charge.
+     */
+    private val tsFlags =
+        androidx.media3.extractor.ts.DefaultTsPayloadReaderFactory.FLAG_ALLOW_NON_IDR_KEYFRAMES or
+            androidx.media3.extractor.ts.DefaultTsPayloadReaderFactory.FLAG_DETECT_ACCESS_UNITS
+
+    private fun extractors() = androidx.media3.extractor.DefaultExtractorsFactory()
+        .setTsExtractorFlags(tsFlags)
+        .setConstantBitrateSeekingEnabled(true)
 
     private fun playAlt() {
         val p = player ?: return
         val (url, headers) = StreamUrl.split(StreamUrl.alternatives(urls[index]).getOrElse(alt) { urls[index] })
         http?.setDefaultRequestProperties(headers)
-        p.setMediaItem(MediaItem.fromUri(url))
+        val item = MediaItem.fromUri(url)
+        val hls = hlsSources
+        if (!asFile && hls != null && StreamUrl.isHls(url)) p.setMediaSource(hls.createMediaSource(item))
+        else p.setMediaItem(item)
         p.prepare()
         p.playWhenReady = true
     }

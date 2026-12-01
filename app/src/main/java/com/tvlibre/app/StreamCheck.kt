@@ -120,10 +120,29 @@ object StreamUrl {
     /** Comme un navigateur : certains serveurs refusent les applis inconnues. */
     const val USER_AGENT = "Mozilla/5.0 (Linux; Android 10; TV) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0 Mobile Safari/537.36"
 
-    /** Direct sur YouTube ou Dailymotion : ouvert dans l'appli YouTube / le navigateur. */
+    /** Lien direct vers une vidéo (pas une playlist) : .ts, .mp4, .mkv, .flv… */
+    fun isDirectVideo(url: String): Boolean =
+        Regex("""\.(ts|mts|m2ts|mp4|mkv|flv|avi|mov|webm)$""", RegexOption.IGNORE_CASE)
+            .containsMatchIn(url.substringBefore('|').substringBefore('?').substringBefore('#'))
+
+    /**
+     * Adresse à lire comme une playlist HLS : .m3u8 / .m3u, ou sans extension du tout
+     * (ex. « …/api/free/tv1 »). Sans cela le lecteur la prend pour un fichier vidéo et échoue.
+     */
+    fun isHls(url: String): Boolean {
+        val path = url.substringBefore('|').substringBefore('?').substringBefore('#')
+            .substringAfter("://").substringAfter('/', "")
+        val last = path.substringAfterLast('/')
+        return Regex("""\.m3u8?$""", RegexOption.IGNORE_CASE).containsMatchIn(last) || '.' !in last
+    }
+
+    /** Lien YouTube / Dailymotion (http ou https seulement, vrai domaine, pas « fauxyoutube.com »). */
     fun isWeb(url: String): Boolean {
-        val h = url.substringAfter("://").substringBefore('/').lowercase()
-        return h.endsWith("youtube.com") || h == "youtu.be" || h.endsWith("dailymotion.com")
+        val uri = try { java.net.URI(url.substringBefore(ALT).substringBefore('|').trim()) } catch (e: Exception) { return false }
+        if (uri.scheme?.lowercase() !in setOf("http", "https")) return false
+        val h = uri.host?.lowercase() ?: return false
+        fun on(d: String) = h == d || h.endsWith(".$d")
+        return on("youtube.com") || h == "youtu.be" || on("dailymotion.com")
     }
 
     fun alternatives(url: String): List<String> = url.split(ALT).map { it.trim() }.filter { it.isNotEmpty() }

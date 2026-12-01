@@ -161,33 +161,80 @@ object Playlists {
      */
     const val ALGERIA_URL = "builtin:algerie"
     /**
-     * Relais public des chaînes algériennes gratuites (projet iptv-curated), vérifié par une
-     * vraie lecture (playlist + segment vidéo) le 30/11/2026. Puis les sources officielles
-     * en secours. Les anciens serveurs hta.dz ont disparu (le nom ne répond plus).
+     * Sources testées le 01/12/2026 par une vraie lecture (playlist + segment vidéo) :
+     *  - Canal Algérie : CDN Redge (vérifié, son AAC).
+     *  - Amou Yazid : serveur de la chaîne (vérifié, son AAC).
+     *  - Echorouk / Ennahar : CDN officiel dzsecurity, joignable seulement depuis l'Algérie
+     *    (impossible à tester d'ici : l'appli vérifie depuis la connexion de l'utilisateur).
+     *  - Relais iptv-curated en dernier recours : il est passé derrière une protection
+     *    Cloudflare, il ne répond plus aux lecteurs depuis l'étranger.
+     * Les chaînes qui ne répondent pas chez l'utilisateur sont retirées au chargement.
      */
     private const val RELAY = "https://algerian-tv-relay-2026.espiiem.chatgpt.site/api"
     private const val DZSEC = "http://hls-distrib-rlb1.dzsecurity.net/live"
+    private const val ECHO = "https://echorouk-live-tv.dzsecurity.net/echo"
+    private const val ECHO_REF = "|Referer=https://echorouk.dzsecurity.net/embed/echorouk.php"
+    private const val NAHAR = "https://ennahar-live.dzsecurity.net/fullres/EnnaharTV_First"
 
     /** Uniquement des flux directs (comme une télé), jamais de vidéo YouTube. */
     private val algeria: List<Pair<String, List<String>>> = listOf(
         "Programme National (TV1)" to listOf("$RELAY/free/tv1"),
-        "Canal Algérie (TV2)" to listOf("$RELAY/free/tv2"),
+        "Canal Algérie (TV2)" to listOf(
+            "https://r.eu.cdn-redge.media/livehls/oeu/mt/live/canal_algerie/live.livx/playlist.m3u8",
+            "$RELAY/free/tv2",
+        ),
         "A3 (TV3)" to listOf("$RELAY/free/tv3"),
         "Tamazight (TV4)" to listOf("$RELAY/free/tv4"),
         "Coran (TV5)" to listOf("$RELAY/free/tv5"),
         "El Maarifa (TV7)" to listOf("$RELAY/free/tv7"),
-        "AL24 News" to listOf("$RELAY/free/al24", "https://cdn.live.easybroadcast.io/abr_corp/66_al24_u4yga6h/playlist.m3u8"),
-        "Ennahar TV" to listOf("$RELAY/free/ennahar", "$DZSEC/EnnaharTV/playlist.m3u8"),
-        "Echorouk TV" to listOf("$RELAY/echorouk/tv/live.m3u8", "$DZSEC/EchoroukTV/playlist.m3u8"),
-        "Echorouk News" to listOf("$RELAY/echorouk/news/live.m3u8", "$DZSEC/EchoroukNews/playlist.m3u8"),
+        "AL24 News" to listOf("https://cdn.live.easybroadcast.io/abr_corp/66_al24_u4yga6h/playlist.m3u8", "$RELAY/free/al24"),
+        "Ennahar TV" to listOf("$NAHAR/chunks.m3u8$ECHO_REF", "$NAHAR/playlist.m3u8$ECHO_REF", "$DZSEC/EnnaharTV/playlist.m3u8", "$RELAY/free/ennahar"),
+        "Echorouk TV" to listOf("$ECHO/EchoroukTV/playlist.m3u8$ECHO_REF", "$ECHO/EchoroukTV/chunks.m3u8$ECHO_REF", "$DZSEC/EchoroukTV/playlist.m3u8", "$RELAY/echorouk/tv/live.m3u8"),
+        "Echorouk News" to listOf("$ECHO/EchoroukNews/playlist.m3u8$ECHO_REF", "$ECHO/EchoroukNews/chunks.m3u8$ECHO_REF", "$DZSEC/EchoroukNews/playlist.m3u8", "$RELAY/echorouk/news/live.m3u8"),
         "El Bilad" to listOf("$RELAY/free/elbilad"),
-        "El Heddaf TV" to listOf("$RELAY/free/elheddaf", "https://live.elheddaftv.com:8081/elheddaftv/index.m3u8"),
-        "Amou Yazid TV" to listOf("$RELAY/free/amouyazid", "http://mkstream.servehttp.com:1940/AmouYazid/ay1/playlist.m3u8"),
+        "El Heddaf TV" to listOf("https://live.elheddaftv.com:8081/elheddaftv/index.m3u8", "$RELAY/free/elheddaf"),
+        "Amou Yazid TV" to listOf("http://mkstream.servehttp.com:1940/AmouYazid/ay1/playlist.m3u8", "$RELAY/free/amouyazid"),
     )
+    /** Identifiants iptv-org des chaînes algériennes (pour le logo). */
+    private val ALGERIA_IDS = mapOf(
+        "Programme National (TV1)" to "TV1.dz",
+        "Canal Algérie (TV2)" to "TV2.dz",
+        "A3 (TV3)" to "TV3.dz",
+        "Tamazight (TV4)" to "TV4.dz",
+        "Coran (TV5)" to "TV5.dz",
+        "El Maarifa (TV7)" to "TV7.dz",
+        "AL24 News" to "AL24News.dz",
+        "Ennahar TV" to "EnnaharTV.dz",
+        "Echorouk TV" to "EchoroukTV.dz",
+        "Echorouk News" to "EchoroukNews.dz",
+        "El Bilad" to "ElBiladTV.dz",
+        "El Heddaf TV" to "ElHeddafTV.dz",
+        "Amou Yazid TV" to "AmouYazidTV.dz",
+    )
+
+    /** Logos PNG de la base iptv-org (data/logos.csv). */
+    private val ALGERIA_LOGOS = mapOf(
+        "TV1.dz" to "https://i.imgur.com/F0DOrxX.png",
+        "TV2.dz" to "https://i.imgur.com/VEb631f.png",
+        "TV3.dz" to "https://i.imgur.com/EQTGCbm.png",
+        "TV4.dz" to "https://i.imgur.com/BZvdjBN.png",
+        "TV5.dz" to "https://i.imgur.com/zQr0SDM.png",
+        "TV7.dz" to "https://i.imgur.com/40rR4hD.png",
+        "AL24News.dz" to "https://i.imgur.com/vyVEXYL.png",
+        "EnnaharTV.dz" to "https://i.imgur.com/C0TCA1s.png",
+        "EchoroukTV.dz" to "https://i.imgur.com/33rf7KV.png",
+        "EchoroukNews.dz" to "https://i.imgur.com/TNtjYcw.png",
+        "ElBiladTV.dz" to "https://i.imgur.com/7c1JjCd.png",
+        "ElHeddafTV.dz" to "https://i.imgur.com/cDkIDIA.png",
+        "AmouYazidTV.dz" to "https://i.imgur.com/L8UPGPC.png",
+    )
+
     val ALGERIA_M3U: String = buildString {
         appendLine("#EXTM3U")
         algeria.forEach { (name, urls) ->
-            appendLine("#EXTINF:-1 group-title=\"Algérie\",$name")
+            val id = ALGERIA_IDS[name].orEmpty()
+            val logo = ALGERIA_LOGOS[id].orEmpty()
+            appendLine("#EXTINF:-1 tvg-id=\"$id\" tvg-logo=\"$logo\" group-title=\"Algérie\",$name")
             appendLine(urls.joinToString(StreamUrl.ALT))
         }
     }
@@ -227,6 +274,24 @@ object Playlists {
 
     /** Groupes intégrés à l'appli (gardés par le filtre de langue). */
     val BUILTIN_GROUPS = setOf("Algérie", WEB_GROUP)
+
+    /**
+     * Xumo Play : chaînes gratuites officielles (financées par la pub, flux CloudFront de Xumo),
+     * liste tenue par apsattv.com. Testée le 01/12/2026 : 22 chaînes sur 25 lues.
+     */
+    const val XUMO_URL = "https://www.apsattv.com/xumo.m3u"
+    const val XUMO_PREFIX = "Xumo"
+    private val notFrArEn = Regex("""telemundo|estrella|noticias|español|espanol|latino|canela|filmex|americatev|caso cerrado|cine rom|lucha|kocowa|korean""", RegexOption.IGNORE_CASE)
+    private val paidBrands = Regex("""bein""", RegexOption.IGNORE_CASE)
+
+    /** Garde Xumo en anglais seulement (pas d'espagnol), sans beIN ; catégories « Xumo – News »… */
+    fun xumo(all: List<Channel>): List<Channel> = all
+        .filter { c -> !c.group.contains("Latino", true) && !notFrArEn.containsMatchIn(c.name) && !paidBrands.containsMatchIn(c.name) }
+        .map { c ->
+            val cat = c.group.substringAfter(':', "").trim().ifEmpty { "Divers" }
+            // Les [PLACEHOLDER] de la pub sont encodés : sinon certaines connexions refusent l'adresse.
+            c.copy(group = "$XUMO_PREFIX – $cat", url = c.url.replace("[", "%5B").replace("]", "%5D"))
+        }
 
     /** Chaînes de la liste iptv-org déjà présentes dans la liste intégrée (ou douteuses). */
     private val algeriaDup = listOf("tv2", "tv4", "al24news", "elheddaftv", "elwataniatv", "niledrama", "amouyazidtv")
@@ -272,6 +337,7 @@ https://devstreaming-cdn.apple.com/videos/streaming/examples/img_bipbop_adv_exam
                 Source("$IPTV_ORG/countries/us.m3u", ::freeSport),
                 Source("$IPTV_ORG/countries/at.m3u", ::freeSport),
                 Source(WEB_URL),
+                Source(XUMO_URL, ::xumo),
             ),
             sortGroups = false,
         ),
@@ -283,6 +349,7 @@ https://devstreaming-cdn.apple.com/videos/streaming/examples/img_bipbop_adv_exam
         Preset("ara", "Langue arabe", "$IPTV_ORG/languages/ara.m3u"),
         Preset("fra", "Langue française", "$IPTV_ORG/languages/fra.m3u"),
         Preset("web", WEB_GROUP, WEB_URL),
+        Preset("xumo", "Xumo (chaînes gratuites US)", listOf(Source(XUMO_URL, ::xumo))),
         Preset("news", "Infos (monde)", "$IPTV_ORG/categories/news.m3u"),
         Preset("sports", "Sport (gratuit)", "$IPTV_ORG/categories/sports.m3u"),
         Preset("kids", "Enfants", "$IPTV_ORG/categories/kids.m3u"),
