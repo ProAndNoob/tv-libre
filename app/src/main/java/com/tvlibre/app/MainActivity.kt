@@ -215,6 +215,7 @@ class MainActivity : AppCompatActivity() {
         return list.filter { c ->
             c.group in Playlists.BUILTIN_GROUPS && (c.tvgId.isEmpty() || c.tvgId.endsWith(".dz")) ||
                 Playlists.isSport(c) || // le sport est gardé dans toutes les langues
+                c.tvgId.startsWith("XUMO_") || // Xumo : chaînes américaines en anglais
                 StreamUrl.split(c.url).first in urls || c.tvgId.substringBefore('@') in ids
         }
     }
