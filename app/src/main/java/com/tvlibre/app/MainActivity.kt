@@ -445,8 +445,23 @@ class MainActivity : AppCompatActivity() {
             .show()
     }
 
+    /**
+     * Version cadeau (temporaire) : sur une NOUVELLE installation seulement, la dédicace est
+     * enregistrée sur l'appareil. Elle y reste après les mises à jour suivantes (sans prénom).
+     * Une mise à jour d'une installation existante n'ajoute rien.
+     */
+    private fun seedGiftDedication() {
+        if (Playlists.GIFT_NAME.isEmpty() || prefs.giftSeeded) return
+        prefs.giftSeeded = true
+        val info = packageManager.getPackageInfo(packageName, 0)
+        if (info.firstInstallTime != info.lastUpdateTime) return // mise à jour : on ne touche à rien
+        if (prefs.dedication.isEmpty()) prefs.dedication = Playlists.GIFT_NAME
+        if (prefs.dedicationAr.isEmpty()) prefs.dedicationAr = Playlists.GIFT_NAME_AR
+    }
+
     override fun onResume() {
         super.onResume()
+        seedGiftDedication()
         showSignatures(this, prefs.dedication, prefs.dedicationAr)
     }
 

@@ -35,6 +35,11 @@ class Prefs(context: Context) {
         get() = sp.getString("dedication", "") ?: ""
         set(v) = sp.edit().putString("dedication", v.trim().take(40)).apply()
 
+    /** La dédicace cadeau a déjà été proposée sur cet appareil (une seule fois). */
+    var giftSeeded: Boolean
+        get() = sp.getBoolean("giftSeeded", false)
+        set(v) = sp.edit().putBoolean("giftSeeded", v).apply()
+
     /** Dédicace en arabe, affichée en haut au milieu ; "" = aucune. */
     var dedicationAr: String
         get() = sp.getString("dedicationAr", "") ?: ""

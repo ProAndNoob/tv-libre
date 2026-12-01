@@ -21,6 +21,10 @@ object Playlists {
 
     const val MINE_ID = "mes-chaines"
 
+    /** Version cadeau, à la demande de sab (temporaire, à vider à la mise à jour suivante). */
+    const val GIFT_NAME = "Abdennour (Bibi)"
+    const val GIFT_NAME_AR = "عبد النور"
+
     /**
      * Langues gardées dans les playlists proposées : français, arabe, anglais et berbère
      * (kabyle, tamazight, chleuh, rifain, touareg). Le sport est gardé dans toutes les langues.
