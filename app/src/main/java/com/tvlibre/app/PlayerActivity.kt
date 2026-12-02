@@ -203,11 +203,12 @@ class PlayerActivity : AppCompatActivity() {
 
     /**
      * Qualité : SD = bas débit (480p max), HD = toujours la meilleure, Auto = selon la connexion.
-     * Une chaîne choisie dans sa version HD (720p et plus) n'est jamais bridée en SD.
+     * Une chaîne choisie dans sa version HD (720p et plus) est toujours lue en meilleure qualité.
      */
     private fun applyQuality(p: ExoPlayer, name: String) {
         var mode = Prefs(this).quality
-        if (mode == Quality.Mode.SD && Quality.height(name) >= 720) mode = Quality.Mode.AUTO
+        // Version HD / Full HD / 4K choisie : toujours la meilleure qualité du flux.
+        if (Quality.height(name) >= 720) mode = Quality.Mode.HD
         val params = p.trackSelectionParameters.buildUpon()
             .clearVideoSizeConstraints()
             .setMaxVideoBitrate(Int.MAX_VALUE)

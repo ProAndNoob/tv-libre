@@ -31,3 +31,20 @@ class LanguageDupTest {
         assertFalse(Playlists.isPaid(ch("TRT Spor")))
     }
 }
+
+class HdVersionsTest {
+    @Test fun addsHdForTntAlgeriaAndSport() {
+        val list = listOf(
+            Channel(name = "Canal Algérie", url = "a", group = "Algérie"),
+            Channel(name = "France 2 (480p)", url = "b", group = "TNT France"),
+            Channel(name = "France 2 (1080p)", url = "c", group = "TNT France"),
+            Channel(name = "Oman Sports", url = "d", group = "Sport (gratuit)"),
+            Channel(name = "Arte", url = "e", group = "Divers"),
+        )
+        val names = Playlists.withHdVersions(list).map { it.name }
+        org.junit.Assert.assertEquals(
+            listOf("Canal Algérie", "Canal Algérie HD", "France 2 (480p)", "France 2 (1080p)", "Oman Sports", "Oman Sports HD", "Arte"),
+            names,
+        )
+    }
+}

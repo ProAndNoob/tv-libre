@@ -157,6 +157,7 @@ object Playlists {
     /** Nettoie une playlist proposée : une seule BFM, pas de doublon dans un même groupe. */
     fun cleanUp(list: List<Channel>): List<Channel> =
         oneLanguageEach(onlyOneBfm(noAdult(list)).filterNot(::isPaid))
+            .let { if (Quality.both) withHdVersions(it) else it }
             .distinctBy { it.group + "|" + Tnt.key(it.name) + (if (Quality.both) "|" + Quality.isHd(it) else "") }
             .let { if (Quality.both) Quality.sdThenHd(it) else it }
 
@@ -219,6 +220,25 @@ object Playlists {
             val k = baseName(c.name)
             val b = best[k] ?: return@filter true
             r == b && (r < 4 || k !in hasUnknown && firstLang[k] == c.lang + "|" + words(c.name).drop(1).filter { it in LANG_WORDS })
+        }
+    }
+
+    /** Groupes où chaque chaîne a toujours sa version HD (en plus du sport). */
+    val HD_GROUPS = setOf("TNT France", "Algérie")
+
+    /**
+     * TNT France, chaînes algériennes et sport : si une chaîne n'a pas de version HD dans la liste,
+     * on ajoute « Nom HD » (même flux) : le lecteur y prend toujours la meilleure qualité du flux
+     * (HD, Full HD ou 4K selon ce que la chaîne diffuse).
+     */
+    fun withHdVersions(list: List<Channel>): List<Channel> {
+        val hasHd = list.filter { Quality.isHd(it) }.map { it.group + "|" + Tnt.key(it.name) }.toHashSet()
+        return list.flatMap { c ->
+            val k = c.group + "|" + Tnt.key(c.name)
+            if ((c.group in HD_GROUPS || isSport(c)) && !Quality.isHd(c) && k !in hasHd) {
+                hasHd += k
+                listOf(c, c.copy(name = c.name.replace(Regex("""\s+SD\b""", RegexOption.IGNORE_CASE), "") + " HD"))
+            } else listOf(c)
         }
     }
 
