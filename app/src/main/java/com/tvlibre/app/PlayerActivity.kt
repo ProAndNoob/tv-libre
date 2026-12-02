@@ -114,6 +114,7 @@ class PlayerActivity : AppCompatActivity() {
             .setUserAgent(StreamUrl.USER_AGENT)
             .setAllowCrossProtocolRedirects(true)
             .setConnectTimeoutMs(15_000)
+            .setReadTimeoutMs(20_000)
         // FFmpeg d'abord pour le son : lit aussi le MP2 / AC3 de certaines chaînes (sinon pas de son).
         val renderers = DefaultRenderersFactory(this)
             .setExtensionRendererMode(DefaultRenderersFactory.EXTENSION_RENDERER_MODE_PREFER)
@@ -124,12 +125,18 @@ class PlayerActivity : AppCompatActivity() {
         hlsSources = androidx.media3.exoplayer.hls.HlsMediaSource.Factory(http)
             .setAllowChunklessPreparation(false)
             .setExtractorFactory(androidx.media3.exoplayer.hls.DefaultHlsExtractorFactory(tsFlags, true))
+        // Mémoire tampon plus grande : les flux .ts en direct coupent moins (2,5 s pour démarrer).
+        val buffer = androidx.media3.exoplayer.DefaultLoadControl.Builder()
+            .setBufferDurationsMs(20_000, 60_000, 2_500, 5_000)
+            .build()
         player = ExoPlayer.Builder(this, renderers)
+            .setLoadControl(buffer)
             .setMediaSourceFactory(defaultSources!!)
             .build().also { p ->
                 playerView.player = p
                 p.addListener(object : Player.Listener {
                     override fun onPlayerError(e: PlaybackException) {
+                        if (retryTs()) return
                         // Adresse sans extension qui n'était pas du HLS : on la relit comme fichier vidéo.
                         val cur = StreamUrl.split(StreamUrl.alternatives(urls[index]).getOrElse(alt) { urls[index] }).first
                         if (!asFile && StreamUrl.isHls(cur) && !cur.substringBefore('?').lowercase().contains(".m3u")) {
@@ -159,7 +166,11 @@ class PlayerActivity : AppCompatActivity() {
                         title.text = if (codes.isEmpty()) name else "$name   🔊 ${Lang.label(codes)}"
                     }
                     override fun onIsPlayingChanged(isPlaying: Boolean) {
-                        if (isPlaying) error.visibility = View.GONE
+                        if (isPlaying) { error.visibility = View.GONE; tsRetries = 0 }
+                    }
+                    // Un direct .ts qui « se termine » = connexion coupée par le serveur : on reconnecte.
+                    override fun onPlaybackStateChanged(state: Int) {
+                        if (state == Player.STATE_ENDED) retryTs()
                     }
                 })
             }
@@ -174,7 +185,31 @@ class PlayerActivity : AppCompatActivity() {
         applyQuality(p, title.text.toString())
         alt = 0
         asFile = false
+        tsRetries = 0
+        tsAsHls = false
         playAlt()
+    }
+
+    private var tsRetries = 0 // reconnexions du flux .ts en cours
+    private var tsAsHls = false // flux .ts relu en .m3u8 (même serveur)
+    private val retryHandler = Handler(Looper.getMainLooper())
+
+    /**
+     * Flux .ts coupé ou en erreur : reconnexion (3 fois, 1 s d'attente), puis essai de la version
+     * .m3u8 du même serveur, plus stable. Renvoie false quand il faut passer à l'adresse de secours.
+     */
+    private fun retryTs(): Boolean {
+        val cur = StreamUrl.split(StreamUrl.alternatives(urls.getOrElse(index) { "" }).getOrElse(alt) { "" }).first
+        if (!StreamUrl.isTs(cur)) return false
+        if (tsRetries < 3) {
+            tsRetries++
+            retryHandler.removeCallbacksAndMessages(null)
+            retryHandler.postDelayed({ playAlt() }, 1_000)
+            return true
+        }
+        if (!tsAsHls) { tsAsHls = true; tsRetries = 0; playAlt(); return true }
+        tsAsHls = false; tsRetries = 0
+        return false
     }
 
     /**
@@ -191,11 +226,12 @@ class PlayerActivity : AppCompatActivity() {
 
     private fun playAlt() {
         val p = player ?: return
-        val (url, headers) = StreamUrl.split(StreamUrl.alternatives(urls[index]).getOrElse(alt) { urls[index] })
+        val (raw, headers) = StreamUrl.split(StreamUrl.alternatives(urls[index]).getOrElse(alt) { urls[index] })
+        val url = if (tsAsHls && StreamUrl.isTs(raw)) StreamUrl.tsToHls(raw) else raw
         http?.setDefaultRequestProperties(headers)
         val item = MediaItem.fromUri(url)
         val hls = hlsSources
-        if (!asFile && hls != null && StreamUrl.isHls(url)) p.setMediaSource(hls.createMediaSource(item))
+        if (!asFile && hls != null && (StreamUrl.isHls(url) || url != raw)) p.setMediaSource(hls.createMediaSource(item))
         else p.setMediaItem(item)
         p.prepare()
         p.playWhenReady = true
@@ -372,6 +408,7 @@ class PlayerActivity : AppCompatActivity() {
 
     override fun onStop() {
         super.onStop()
+        retryHandler.removeCallbacksAndMessages(null)
         handler.removeCallbacks(hideControls)
         player?.release()
         player = null

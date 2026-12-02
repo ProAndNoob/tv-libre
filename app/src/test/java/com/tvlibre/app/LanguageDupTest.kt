@@ -48,3 +48,12 @@ class HdVersionsTest {
         )
     }
 }
+
+class TsStreamTest {
+    @Test fun tsToHls() {
+        org.junit.Assert.assertEquals("http://a.b/live/u/p/12.m3u8", StreamUrl.tsToHls("http://a.b/live/u/p/12.ts"))
+        org.junit.Assert.assertEquals("http://a.b/x.m3u8?t=1|Referer=r", StreamUrl.tsToHls("http://a.b/x.ts?t=1|Referer=r"))
+        org.junit.Assert.assertTrue(StreamUrl.isTs("http://a.b/x.TS?t=1"))
+        org.junit.Assert.assertFalse(StreamUrl.isTs("http://a.b/x.m3u8"))
+    }
+}
