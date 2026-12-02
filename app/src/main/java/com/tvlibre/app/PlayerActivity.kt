@@ -119,18 +119,26 @@ class PlayerActivity : AppCompatActivity() {
         val renderers = DefaultRenderersFactory(this)
             .setExtensionRendererMode(DefaultRenderersFactory.EXTENSION_RENDERER_MODE_PREFER)
             .setEnableDecoderFallback(true)
-        defaultSources = DefaultMediaSourceFactory(http, extractors())
+        // Serveurs lents (chaînes algériennes…) : on réessaie chaque morceau plusieurs fois avant l'erreur.
+        val retries = androidx.media3.exoplayer.upstream.DefaultLoadErrorHandlingPolicy(8)
+        defaultSources = DefaultMediaSourceFactory(http, extractors()).setLoadErrorHandlingPolicy(retries)
         // HLS : on lit les vrais formats du flux au lieu de croire la playlist. Certaines chaînes
         // annoncent de l'AAC mais envoient du MP2 : sinon l'image passe sans le son.
         hlsSources = androidx.media3.exoplayer.hls.HlsMediaSource.Factory(http)
             .setAllowChunklessPreparation(false)
+            .setLoadErrorHandlingPolicy(retries)
             .setExtractorFactory(androidx.media3.exoplayer.hls.DefaultHlsExtractorFactory(tsFlags, true))
         // Mémoire tampon plus grande : les flux .ts en direct coupent moins (2,5 s pour démarrer).
         val buffer = androidx.media3.exoplayer.DefaultLoadControl.Builder()
             .setBufferDurationsMs(20_000, 60_000, 2_500, 5_000)
             .build()
+        // Démarrage en qualité légère (connexion estimée à 1 Mb/s), puis montée si le débit suit.
+        val meter = androidx.media3.exoplayer.upstream.DefaultBandwidthMeter.Builder(this)
+            .setInitialBitrateEstimate(1_000_000)
+            .build()
         player = ExoPlayer.Builder(this, renderers)
             .setLoadControl(buffer)
+            .setBandwidthMeter(meter)
             .setMediaSourceFactory(defaultSources!!)
             .build().also { p ->
                 playerView.player = p

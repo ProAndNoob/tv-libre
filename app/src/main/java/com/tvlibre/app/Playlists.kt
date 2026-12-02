@@ -273,7 +273,10 @@ object Playlists {
     private const val ECHO_REF = "|Referer=https://echorouk.dzsecurity.net/embed/echorouk.php"
     private const val NAHAR = "https://ennahar-live.dzsecurity.net/fullres/EnnaharTV_First"
 
-    /** Uniquement des flux directs (comme une télé), jamais de vidéo YouTube. */
+    /**
+     * Uniquement des flux directs (comme une télé), jamais de vidéo YouTube.
+     * playlist.m3u8 (plusieurs qualités, s'adapte à la connexion) avant chunks.m3u8 (pleine qualité seule).
+     */
     private val algeria: List<Pair<String, List<String>>> = listOf(
         "Programme National (TV1)" to listOf("$RELAY/free/tv1"),
         "Canal Algérie (TV2)" to listOf(
@@ -285,7 +288,7 @@ object Playlists {
         "Coran (TV5)" to listOf("$RELAY/free/tv5"),
         "El Maarifa (TV7)" to listOf("$RELAY/free/tv7"),
         "AL24 News" to listOf("https://cdn.live.easybroadcast.io/abr_corp/66_al24_u4yga6h/playlist.m3u8", "$RELAY/free/al24"),
-        "Ennahar TV" to listOf("$NAHAR/chunks.m3u8$ECHO_REF", "$NAHAR/playlist.m3u8$ECHO_REF", "$DZSEC/EnnaharTV/playlist.m3u8", "$RELAY/free/ennahar"),
+        "Ennahar TV" to listOf("$NAHAR/playlist.m3u8$ECHO_REF", "$NAHAR/chunks.m3u8$ECHO_REF", "$DZSEC/EnnaharTV/playlist.m3u8", "$RELAY/free/ennahar"),
         "Echorouk TV" to listOf("$ECHO/EchoroukTV/playlist.m3u8$ECHO_REF", "$ECHO/EchoroukTV/chunks.m3u8$ECHO_REF", "$DZSEC/EchoroukTV/playlist.m3u8", "$RELAY/echorouk/tv/live.m3u8"),
         "Echorouk News" to listOf("$ECHO/EchoroukNews/playlist.m3u8$ECHO_REF", "$ECHO/EchoroukNews/chunks.m3u8$ECHO_REF", "$DZSEC/EchoroukNews/playlist.m3u8", "$RELAY/echorouk/news/live.m3u8"),
         "El Bilad" to listOf("$RELAY/free/elbilad"),
