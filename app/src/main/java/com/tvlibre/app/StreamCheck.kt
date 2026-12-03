@@ -145,6 +145,57 @@ object StreamCheck {
 object StreamUrl {
     const val ALT = " || "
 
+    /**
+     * "Https://…" (majuscule du clavier) -> "https://…" ; "iptv-org.github.io/…" sans
+     * http(s):// -> "https://iptv-org.github.io/…".
+     */
+    fun withScheme(url: String): String {
+        val u = url.trim()
+        val i = u.indexOf("://")
+        if (i > 0) return u.substring(0, i).lowercase() + u.substring(i)
+        return if (Regex("""^[\w-]+(\.[\w-]+)+(:\d+)?(/.*)?$""").matches(u)) "https://$u" else u
+    }
+
+    /** Codes courts à taper à la place d'un long lien (listes gratuites iptv-org). */
+    val SHORT_CODES = linkedMapOf(
+        "dz" to "Algérie", "fr" to "France", "be" to "Belgique", "ch" to "Suisse", "ca" to "Canada",
+        "ma" to "Maroc", "tn" to "Tunisie", "uk" to "Royaume-Uni", "ae" to "Émirats", "sa" to "Arabie saoudite",
+        "qa" to "Qatar", "eg" to "Égypte", "fra" to "Toutes les chaînes en français",
+        "ara" to "Toutes les chaînes en arabe", "eng" to "Toutes les chaînes en anglais",
+    )
+
+    /** "ch" -> liste suisse ; "fra" -> chaînes en français ; tout code pays à 2 lettres marche. */
+    fun shortCode(text: String): String? {
+        val c = text.trim().lowercase().let { if (it == "gb") "uk" else it }
+        return when {
+            c in setOf("fra", "ara", "eng") -> "https://iptv-org.github.io/iptv/languages/$c.m3u"
+            Regex("^[a-z]{2}$").matches(c) -> "https://iptv-org.github.io/iptv/countries/$c.m3u"
+            else -> null
+        }
+    }
+
+    /** Comme VLC : certains serveurs IPTV n'acceptent que lui. */
+    const val VLC_AGENT = "VLC/3.0.20 LibVLC/3.0.20"
+
+    /**
+     * Lien GitHub copié depuis la page web (github.com/…/blob/…, gist.github.com/…) :
+     * il renvoie une page HTML, pas le fichier. On le remplace par le lien du fichier brut.
+     */
+    fun rawGithub(url: String): String {
+        val u = url.trim()
+        Regex("""^https?://(www\.)?github\.com/([^/]+)/([^/]+)/(blob|raw)/(.+?)(\?.*)?$""").find(u)?.let { m ->
+            val (_, user, repo, _, path) = m.destructured
+            return "https://raw.githubusercontent.com/$user/$repo/$path"
+        }
+        Regex("""^https?://gist\.github\.com/([^/]+)/([0-9a-fA-F]+)/?(\?.*)?$""").find(u)?.let { m ->
+            return "https://gist.githubusercontent.com/${m.groupValues[1]}/${m.groupValues[2]}/raw"
+        }
+        Regex("""^https?://gist\.github\.com/([0-9a-fA-F]+)/?(\?.*)?$""").find(u)?.let { m ->
+            return "https://gist.githubusercontent.com/anonymous/${m.groupValues[1]}/raw"
+        }
+        return u
+    }
+
     /** Comme un navigateur : certains serveurs refusent les applis inconnues. */
     const val USER_AGENT = "Mozilla/5.0 (Linux; Android 10; TV) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0 Mobile Safari/537.36"
 

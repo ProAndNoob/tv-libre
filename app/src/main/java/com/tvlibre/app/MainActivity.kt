@@ -164,17 +164,36 @@ class MainActivity : AppCompatActivity() {
         status.text = getString(R.string.loading)
         lifecycleScope.launch {
             val errors = mutableListOf<String>()
+            var singleStream = false
             val result = withContext(Dispatchers.IO) {
                 val downloaded = mutableMapOf<String, List<Channel>>() // une seule fois par URL
                 sources.flatMap { src ->
                     try {
-                        src.select(downloaded.getOrPut(src.url) { M3uParser.parse(download(src.url)) })
+                        src.select(downloaded.getOrPut(src.url) {
+                            val text = download(src.url)
+                            if (preset == null) {
+                                val head = text.trimStart().take(300).lowercase()
+                                // Lien d'une seule chaîne (.m3u8 HLS) : on la lit directement.
+                                if ("#ext-x-" in text.take(20_000).lowercase() && "#extinf:-1" !in text.take(20_000).lowercase()) throw IsStream()
+                                if (head.startsWith("<!doctype") || head.startsWith("<html")) throw Exception(getString(R.string.not_playlist))
+                            }
+                            M3uParser.parse(text)
+                        })
+                    } catch (e: IsStream) {
+                        singleStream = true
+                        emptyList()
                     } catch (e: Exception) {
                         errors += e.message ?: e.javaClass.simpleName
                         emptyList()
                     }
-                }.let { if (preset != null) Playlists.cleanUp(if (preset.id == "demo") it else onlyAllowedLanguages(it, downloaded)) else Playlists.noAdult(it) }
+                }.let { if (preset != null) Playlists.cleanUp(if (preset.id == "demo") it else onlyAllowedLanguages(it, downloaded)) else Playlists.mergeDuplicates(Playlists.noAdult(it)) }
                     .let { if (preset?.id == Playlists.MINE_ID) Playlists.arrange(it) else it }
+            }
+            // Le lien est une chaîne (flux vidéo ou .m3u8), pas une liste : on la lit.
+            if (preset == null && result.isEmpty() && singleStream) {
+                status.text = ""
+                playSingle(key.substringBefore('?').trimEnd('/').substringAfterLast('/').ifBlank { key }, key)
+                return@launch
             }
             if (result.isEmpty() && errors.isNotEmpty()) {
                 status.text = getString(R.string.load_error, errors.first())
@@ -256,19 +275,49 @@ class MainActivity : AppCompatActivity() {
         if (url == Playlists.DEMO_URL) return Playlists.DEMO_M3U
         if (url == Playlists.ALGERIA_URL) return Playlists.ALGERIA_M3U
         if (url == Playlists.WEB_URL) return Playlists.WEB_M3U
-        var current = URL(url)
+        // Serveur qui refuse le navigateur : on réessaie en se présentant comme VLC.
+        return try {
+            downloadAs(url, StreamUrl.USER_AGENT)
+        } catch (e: HttpError) {
+            if (e.code in 400..499) downloadAs(url, StreamUrl.VLC_AGENT) else throw e
+        }
+    }
+
+    private class HttpError(val code: Int) : Exception("HTTP $code")
+    /** L'adresse donne une vidéo (flux en direct), pas une liste de chaînes. */
+    private class IsStream : Exception("flux vidéo")
+
+    private fun downloadAs(url: String, agent: String): String {
+        var current = URL(StreamUrl.rawGithub(url))
         repeat(5) { // suit les redirections, y compris http <-> https
             val conn = (current.openConnection() as HttpURLConnection).apply {
                 connectTimeout = 15_000
                 readTimeout = 30_000
                 instanceFollowRedirects = false
-                setRequestProperty("User-Agent", StreamUrl.USER_AGENT)
+                setRequestProperty("User-Agent", agent)
             }
             try {
                 when (conn.responseCode) {
-                    in 200..299 -> return conn.inputStream.bufferedReader().use { it.readText() }
+                    in 200..299 -> {
+                        val type = conn.contentType.orEmpty().lowercase()
+                        if (type.startsWith("video/") || type.startsWith("audio/") || "mp2t" in type) throw IsStream()
+                        // Lecture limitée (80 Mo) : un flux en direct ne finit jamais.
+                        val bytes = conn.inputStream.use { s ->
+                            val out = java.io.ByteArrayOutputStream()
+                            val buf = ByteArray(65536)
+                            while (true) {
+                                val n = s.read(buf); if (n < 0) break
+                                out.write(buf, 0, n)
+                                // Pas du texte au début (octet 0x47 = paquet MPEG-TS) : c'est une vidéo.
+                                if (out.size() >= 188 && out.size() - n < 188 && out.toByteArray()[0] == 0x47.toByte()) throw IsStream()
+                                if (out.size() > 80_000_000) throw IsStream()
+                            }
+                            out.toByteArray()
+                        }
+                        return String(bytes, Charsets.UTF_8)
+                    }
                     in 300..399 -> current = URL(current, conn.getHeaderField("Location"))
-                    else -> throw Exception("HTTP ${conn.responseCode}")
+                    else -> throw HttpError(conn.responseCode)
                 }
             } finally {
                 conn.disconnect()
@@ -402,17 +451,73 @@ class MainActivity : AppCompatActivity() {
     /** Appui long sur une chaîne : favori ou suppression. */
     private fun channelMenu(c: Channel) {
         val fav = c.url in prefs.favorites
-        val items = arrayOf(getString(if (fav) R.string.menu_unfav else R.string.menu_fav), getString(R.string.menu_delete))
+        val items = arrayOf(
+            getString(if (fav) R.string.menu_unfav else R.string.menu_fav),
+            getString(R.string.menu_delete),
+            getString(R.string.menu_delete_many),
+            getString(R.string.menu_delete_group, c.group),
+        )
         AlertDialog.Builder(this)
             .setTitle(c.name)
             .setItems(items) { _, which ->
-                if (which == 0) toggleFavorite(c)
-                else {
-                    prefs.hide(Playlists.channelKey(c))
-                    Toast.makeText(this, R.string.deleted, Toast.LENGTH_SHORT).show()
-                    applyFilter()
+                when (which) {
+                    0 -> toggleFavorite(c)
+                    1 -> {
+                        prefs.hide(Playlists.channelKey(c))
+                        Toast.makeText(this, R.string.deleted, Toast.LENGTH_SHORT).show()
+                        applyFilter()
+                    }
+                    2 -> deleteMany(c)
+                    else -> confirmDeleteGroup(c.group)
                 }
             }
+            .show()
+    }
+
+    /**
+     * Supprimer plusieurs chaînes d'un coup : liste à cocher (au doigt ou à la télécommande)
+     * des chaînes affichées, puis « Supprimer ».
+     */
+    private fun deleteMany(first: Channel) {
+        val list = visible
+        if (list.isEmpty()) return
+        val checked = BooleanArray(list.size) { list[it] == first }
+        val dialog = AlertDialog.Builder(this)
+            .setTitle(R.string.delete_many_title)
+            .setMultiChoiceItems(list.map { it.name }.toTypedArray(), checked) { _, i, on -> checked[i] = on }
+            .setPositiveButton(R.string.delete_selected) { _, _ ->
+                val keys = list.filterIndexed { i, _ -> checked[i] }.map { Playlists.channelKey(it) }
+                if (keys.isEmpty()) return@setPositiveButton
+                prefs.hidden = prefs.hidden + keys
+                Toast.makeText(this, getString(R.string.deleted_many, keys.size), Toast.LENGTH_LONG).show()
+                applyFilter()
+            }
+            .setNeutralButton(R.string.select_all, null)
+            .setNegativeButton(R.string.cancel, null)
+            .create()
+        dialog.setOnShowListener {
+            // « Tout cocher » / « Tout décocher » sans fermer la liste.
+            dialog.getButton(AlertDialog.BUTTON_NEUTRAL).setOnClickListener {
+                val all = !checked.all { it }
+                checked.fill(all)
+                val lv = dialog.listView
+                for (i in checked.indices) lv.setItemChecked(i, all)
+            }
+        }
+        dialog.show()
+    }
+
+    /** Supprimer toute une catégorie (après confirmation). */
+    private fun confirmDeleteGroup(group: String) {
+        val keys = channels.filter { it.group == group }.map { Playlists.channelKey(it) }
+        AlertDialog.Builder(this)
+            .setMessage(getString(R.string.delete_group_confirm, group, keys.size))
+            .setPositiveButton(R.string.delete_selected) { _, _ ->
+                prefs.hidden = prefs.hidden + keys
+                Toast.makeText(this, getString(R.string.deleted_many, keys.size), Toast.LENGTH_LONG).show()
+                applyFilter()
+            }
+            .setNegativeButton(R.string.cancel, null)
             .show()
     }
 
@@ -424,7 +529,7 @@ class MainActivity : AppCompatActivity() {
 
     private fun choosePlaylist() {
         val labels = Playlists.presets.map { it.label } +
-            getString(R.string.custom_url) + getString(R.string.open_file) + getString(R.string.dedication) +
+            getString(R.string.custom_url) + getString(R.string.by_country) + getString(R.string.open_file) + getString(R.string.dedication) +
             getString(R.string.restore_deleted, prefs.hidden.size)
         AlertDialog.Builder(this)
             .setTitle(R.string.playlist)
@@ -432,8 +537,9 @@ class MainActivity : AppCompatActivity() {
                 when {
                     which < Playlists.presets.size -> load(Playlists.presets[which].id)
                     which == Playlists.presets.size -> askCustomUrl()
-                    which == Playlists.presets.size + 1 -> openFile.launch(arrayOf("*/*"))
-                    which == Playlists.presets.size + 2 -> askDedication()
+                    which == Playlists.presets.size + 1 -> chooseCountry()
+                    which == Playlists.presets.size + 2 -> openFile.launch(arrayOf("*/*"))
+                    which == Playlists.presets.size + 3 -> askDedication()
                     else -> restoreDeleted()
                 }
             }
@@ -492,20 +598,35 @@ class MainActivity : AppCompatActivity() {
         showSignatures(this, prefs.dedication, prefs.dedicationAr)
     }
 
+    /** Listes iptv-org par pays ou par langue : un clic, rien à taper à la télécommande. */
+    private fun chooseCountry() {
+        val list = StreamUrl.SHORT_CODES.entries.toList()
+        AlertDialog.Builder(this)
+            .setTitle(R.string.by_country)
+            .setItems(list.map { "${it.value}   (${it.key})" }.toTypedArray()) { _, i ->
+                load(StreamUrl.shortCode(list[i].key)!!)
+            }
+            .show()
+    }
+
     private fun askCustomUrl() {
         val input = EditText(this).apply {
-            hint = "https://…/playlist.m3u  ou  https://…/chaine.ts"
+            hint = "ch, be, dz…  ou  https://…/playlist.m3u"
+            // Clavier d'adresse : pas de majuscule automatique (« Https:// » n'était pas reconnu).
+            inputType = android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_VARIATION_URI
             setText(prefs.playlistUrl.takeIf { it.startsWith("http") })
         }
         AlertDialog.Builder(this)
             .setTitle(R.string.custom_url)
             .setView(input)
             .setPositiveButton(R.string.ok) { _, _ ->
-                val url = StreamUrl.clean(input.text.toString())
+                val typed = input.text.toString().trim()
+                // Code court (« ch », « dz », « fra »…) : liste du pays ou de la langue.
+                val url = StreamUrl.shortCode(typed) ?: StreamUrl.withScheme(StreamUrl.clean(typed))
                 when {
                     // rtmp://, rtsp://, udp://, .avi… : une chaîne lue par le moteur VLC.
                     StreamUrl.vlcOnly(url) && "://" in url -> playSingle(url.substringAfterLast('/').substringBefore('?').ifBlank { url }, url)
-                    !url.startsWith("http") -> Unit
+                    !url.startsWith("http") -> Toast.makeText(this, R.string.bad_link, Toast.LENGTH_LONG).show()
                     // Lien direct .ts / .mp4… : c'est une chaîne, pas une playlist.
                     StreamUrl.isDirectVideo(url) -> playSingle(url.substringAfterLast('/').substringBefore('?'), url)
                     else -> load(url)

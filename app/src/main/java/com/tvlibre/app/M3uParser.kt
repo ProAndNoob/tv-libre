@@ -67,6 +67,9 @@ object M3uParser {
                         tvgId = attrs["tvg-id"].orEmpty(),
                         lang = attrs["tvg-language"].orEmpty(),
                     )
+                    // Attributs de la ligne (format iptv-org) : navigateur / site imposés par le serveur.
+                    attrs["http-user-agent"]?.takeIf { it.isNotBlank() }?.let { agent = it }
+                    attrs["http-referrer"]?.takeIf { it.isNotBlank() }?.let { referer = it }
                 }
                 line.startsWith("#EXTGRP:", ignoreCase = true) -> {
                     val g = line.substringAfter(':').trim()
@@ -85,7 +88,12 @@ object M3uParser {
                         if (referer.isNotEmpty()) url += "|Referer=$referer"
                         if (agent.isNotEmpty()) url += "|User-Agent=$agent"
                     }
-                    pending?.let { result += it.copy(url = url) }
+                    // Liste de simples liens (sans #EXTINF) : chaque lien devient une chaîne.
+                    val ch = pending ?: if ("://" in line) Channel(
+                        name = url.substringBefore('|').substringBefore('?').trimEnd('/').substringAfterLast('/').ifBlank { "Chaîne ${result.size + 1}" },
+                        url = "",
+                    ) else null
+                    ch?.let { result += it.copy(url = url) }
                     pending = null
                     referer = ""
                     agent = ""

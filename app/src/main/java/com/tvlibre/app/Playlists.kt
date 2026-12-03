@@ -154,6 +154,56 @@ object Playlists {
 
     fun noAdult(list: List<Channel>): List<Channel> = list.filterNot(::isAdult)
 
+    private val variantTags = Regex(
+        """\b(4k|uhd|fhd|hd|sd|hevc|h\.?265|1080p?|720p?|576p?|480p?|360p?|backup|secours|mirror|vip)\b""",
+        RegexOption.IGNORE_CASE,
+    )
+
+    /** "TF1 FHD (backup)" et "TF1 HD" -> même clé "tf1" ; "France 2" et "France 3" restent différentes. */
+    fun variantKey(name: String): String {
+        val noTags = name.replace(Regex("""\(.*?\)|\[.*?]"""), " ")
+        val noAccents = Normalizer.normalize(noTags, Normalizer.Form.NFD).replace(Regex("\\p{M}+"), "")
+        val words = noAccents.split(Regex("""[^A-Za-z0-9.]+""")).filter { it.isNotEmpty() }
+        val kept = words.filterIndexed { i, w -> i == 0 || !variantTags.matches(w) }
+        return kept.joinToString("").lowercase().replace(".", "")
+    }
+
+    /** Rang de qualité : 4K/UHD 0, FHD/1080 1, HD/720 2, SD/576/480 3, 360 4, HEVC 5, inconnu 6. */
+    fun variantRank(name: String): Int {
+        val n = name.uppercase()
+        fun has(t: String) = Regex("""\b""" + Regex.escape(t) + """P?\b""").containsMatchIn(n)
+        return when {
+            has("4K") || has("UHD") -> 0
+            has("FHD") || has("1080") -> 1
+            has("HD") || has("720") -> 2
+            has("SD") || has("576") || has("480") -> 3
+            has("360") -> 4
+            has("HEVC") -> 5
+            else -> 6
+        }
+    }
+
+    /**
+     * Playlist ajoutée par l'utilisateur : la même chaîne en plusieurs exemplaires (HD, FHD,
+     * secours…) devient une seule ligne, avec tous ses liens rangés du meilleur au moins bon.
+     * Le lecteur passe tout seul au lien suivant si l'un ne marche pas.
+     */
+    fun mergeDuplicates(list: List<Channel>): List<Channel> {
+        val groups = LinkedHashMap<String, MutableList<Channel>>()
+        list.forEach { c ->
+            val k = variantKey(c.name).ifEmpty { c.url }
+            groups.getOrPut(k) { mutableListOf() } += c
+        }
+        return groups.values.map { versions ->
+            if (versions.size == 1) versions[0]
+            else {
+                val sorted = versions.sortedBy { variantRank(it.name) }
+                val urls = sorted.flatMap { StreamUrl.alternatives(it.url) }.distinct()
+                versions[0].copy(url = urls.joinToString(StreamUrl.ALT), logo = versions.firstOrNull { it.logo.isNotEmpty() }?.logo.orEmpty())
+            }
+        }
+    }
+
     /** Nettoie une playlist proposée : une seule BFM, pas de doublon dans un même groupe. */
     fun cleanUp(list: List<Channel>): List<Channel> =
         oneLanguageEach(onlyOneBfm(noAdult(list)).filterNot(::isPaid))
