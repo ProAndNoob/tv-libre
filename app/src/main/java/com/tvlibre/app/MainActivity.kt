@@ -677,7 +677,13 @@ class MainActivity : AppCompatActivity() {
             .setPositiveButton(R.string.ok) { _, _ ->
                 val typed = input.text.toString().trim()
                 // Code court (« ch », « dz », « fra »…) : liste du pays ou de la langue.
-                val url = StreamUrl.shortCode(typed) ?: StreamUrl.withScheme(StreamUrl.clean(typed))
+                val url = StreamUrl.shortCode(typed) ?: StreamUrl.withScheme(StreamUrl.clean(typed)).let { u ->
+                    // Lien « player_api.php?username=…&password=… » d'un serveur Xtream : sa liste M3U.
+                    if ("player_api.php" in u) {
+                        val q = android.net.Uri.parse(u)
+                        StreamUrl.xtream(u, q.getQueryParameter("username").orEmpty(), q.getQueryParameter("password").orEmpty()) ?: u
+                    } else u
+                }
                 when {
                     // rtmp://, rtsp://, udp://, .avi… : une chaîne lue par le moteur VLC.
                     StreamUrl.vlcOnly(url) && "://" in url -> playSingle(url.substringAfterLast('/').substringBefore('?').ifBlank { url }, url)
