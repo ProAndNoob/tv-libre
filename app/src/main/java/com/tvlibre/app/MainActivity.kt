@@ -501,7 +501,7 @@ class MainActivity : AppCompatActivity() {
             .setTitle(R.string.custom_url)
             .setView(input)
             .setPositiveButton(R.string.ok) { _, _ ->
-                val url = input.text.toString().trim()
+                val url = StreamUrl.clean(input.text.toString())
                 when {
                     // rtmp://, rtsp://, udp://, .avi… : une chaîne lue par le moteur VLC.
                     StreamUrl.vlcOnly(url) && "://" in url -> playSingle(url.substringAfterLast('/').substringBefore('?').ifBlank { url }, url)

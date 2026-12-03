@@ -21,4 +21,10 @@ class StreamCheckTest {
         assertFalse(StreamUrl.vlcOnly("https://a/b.m3u8|Referer=https://x/"))
         assertFalse(StreamUrl.vlcOnly("http://a/live.ts"))
     }
+
+    @Test
+    fun cleanPastedLink() {
+        org.junit.Assert.assertEquals("http://a:80/u/p/140.ts", StreamUrl.clean("```\nhttp://a:80/u/p/140.ts\n```"))
+        org.junit.Assert.assertEquals("https://a/b.m3u8", StreamUrl.clean("  `https://a/b.m3u8`  "))
+    }
 }

@@ -197,6 +197,13 @@ object StreamUrl {
         return Regex("""\.(ts|mts|m2ts)$""", RegexOption.IGNORE_CASE).replace(path, ".m3u8") + url.substring(cut)
     }
 
+    /**
+     * Lien copié depuis un message : on enlève ce qui l'entoure (```, guillemets, espaces,
+     * retours à la ligne) et on garde seulement l'adresse.
+     */
+    fun clean(text: String): String =
+        Regex("""[a-zA-Z][a-zA-Z0-9+.-]*://[^\s`'"<>]+""").find(text)?.value ?: text.trim().trim('`', '"', '\'').trim()
+
     fun alternatives(url: String): List<String> = url.split(ALT).map { it.trim() }.filter { it.isNotEmpty() }
 
     fun split(one: String): Pair<String, Map<String, String>> {
