@@ -600,17 +600,19 @@ class MainActivity : AppCompatActivity() {
     private fun askCustomUrl() {
         val input = EditText(this).apply {
             hint = "https://…/playlist.m3u  ou  https://…/chaine.ts"
+            // Clavier d'adresse : pas de majuscule automatique (« Https:// » n'était pas reconnu).
+            inputType = android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_VARIATION_URI
             setText(prefs.playlistUrl.takeIf { it.startsWith("http") })
         }
         AlertDialog.Builder(this)
             .setTitle(R.string.custom_url)
             .setView(input)
             .setPositiveButton(R.string.ok) { _, _ ->
-                val url = StreamUrl.clean(input.text.toString())
+                val url = StreamUrl.withScheme(StreamUrl.clean(input.text.toString()))
                 when {
                     // rtmp://, rtsp://, udp://, .avi… : une chaîne lue par le moteur VLC.
                     StreamUrl.vlcOnly(url) && "://" in url -> playSingle(url.substringAfterLast('/').substringBefore('?').ifBlank { url }, url)
-                    !url.startsWith("http") -> Unit
+                    !url.startsWith("http") -> Toast.makeText(this, R.string.bad_link, Toast.LENGTH_LONG).show()
                     // Lien direct .ts / .mp4… : c'est une chaîne, pas une playlist.
                     StreamUrl.isDirectVideo(url) -> playSingle(url.substringAfterLast('/').substringBefore('?'), url)
                     else -> load(url)

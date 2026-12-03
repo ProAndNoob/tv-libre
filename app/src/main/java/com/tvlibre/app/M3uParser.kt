@@ -67,6 +67,9 @@ object M3uParser {
                         tvgId = attrs["tvg-id"].orEmpty(),
                         lang = attrs["tvg-language"].orEmpty(),
                     )
+                    // Attributs de la ligne (format iptv-org) : navigateur / site imposés par le serveur.
+                    attrs["http-user-agent"]?.takeIf { it.isNotBlank() }?.let { agent = it }
+                    attrs["http-referrer"]?.takeIf { it.isNotBlank() }?.let { referer = it }
                 }
                 line.startsWith("#EXTGRP:", ignoreCase = true) -> {
                     val g = line.substringAfter(':').trim()

@@ -145,6 +145,17 @@ object StreamCheck {
 object StreamUrl {
     const val ALT = " || "
 
+    /**
+     * "Https://…" (majuscule du clavier) -> "https://…" ; "iptv-org.github.io/…" sans
+     * http(s):// -> "https://iptv-org.github.io/…".
+     */
+    fun withScheme(url: String): String {
+        val u = url.trim()
+        val i = u.indexOf("://")
+        if (i > 0) return u.substring(0, i).lowercase() + u.substring(i)
+        return if (Regex("""^[\w-]+(\.[\w-]+)+(:\d+)?(/.*)?$""").matches(u)) "https://$u" else u
+    }
+
     /** Comme VLC : certains serveurs IPTV n'acceptent que lui. */
     const val VLC_AGENT = "VLC/3.0.20 LibVLC/3.0.20"
 

@@ -46,4 +46,16 @@ class StreamCheckTest {
         org.junit.Assert.assertEquals(2, ch.size)
         org.junit.Assert.assertEquals("140.ts", ch[1].name)
     }
+
+    @Test
+    fun schemeFixed() {
+        org.junit.Assert.assertEquals("https://iptv-org.github.io/iptv/countries/ch.m3u", StreamUrl.withScheme("Https://iptv-org.github.io/iptv/countries/ch.m3u"))
+        org.junit.Assert.assertEquals("https://iptv-org.github.io/iptv/countries/ch.m3u", StreamUrl.withScheme("iptv-org.github.io/iptv/countries/ch.m3u"))
+    }
+
+    @Test
+    fun extinfUserAgent() {
+        val ch = M3uParser.parse("#EXTM3U\n#EXTINF:-1 http-user-agent=\"Moz\" group-title=\"E\",13eme Rue\nhttps://a/b.m3u8\n")
+        org.junit.Assert.assertEquals("https://a/b.m3u8|User-Agent=Moz", ch[0].url)
+    }
 }
