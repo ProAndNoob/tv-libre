@@ -57,3 +57,16 @@ class TsStreamTest {
         org.junit.Assert.assertFalse(StreamUrl.isTs("http://a.b/x.m3u8"))
     }
 }
+
+class CountryTest {
+    private fun ch(name: String, id: String) = Channel(name = name, url = "u", tvgId = id)
+
+    @Test fun keepsInterestingCountries() {
+        assertTrue(Playlists.interestingCountry(ch("Ennahar", "EnnaharTV.dz")))
+        assertTrue(Playlists.interestingCountry(ch("Pluto TV Polar", "PlutoTVPolar.de@SD")))
+        assertTrue(Playlists.interestingCountry(ch("Canal Algérie", "")))
+        assertFalse(Playlists.interestingCountry(ch("NDTV 24x7", "NDTV24x7.in")))
+        assertFalse(Playlists.interestingCountry(ch("TyC Sports", "TyCSports.ar")))
+        assertTrue(Playlists.interestingCountry(ch("Futbol Peruano", "FutbolPeruano.pe")))
+    }
+}

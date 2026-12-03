@@ -156,7 +156,7 @@ object Playlists {
 
     /** Nettoie une playlist proposée : une seule BFM, pas de doublon dans un même groupe. */
     fun cleanUp(list: List<Channel>): List<Channel> =
-        oneLanguageEach(onlyOneBfm(noAdult(list)).filterNot(::isPaid))
+        oneLanguageEach(onlyOneBfm(noAdult(list)).filterNot(::isPaid).filter(::interestingCountry))
             .let { if (Quality.both) withHdVersions(it) else it }
             .distinctBy { it.group + "|" + Tnt.key(it.name) + (if (Quality.both) "|" + Quality.isHd(it) else "") }
             .let { if (Quality.both) Quality.sdThenHd(it) else it }
@@ -221,6 +221,32 @@ object Playlists {
             val b = best[k] ?: return@filter true
             r == b && (r < 4 || k !in hasUnknown && firstLang[k] == c.lang + "|" + words(c.name).drop(1).filter { it in LANG_WORDS })
         }
+    }
+
+    /** Pays gardés : monde arabe, Europe, Canada et États-Unis (code pays de l'identifiant iptv-org). */
+    private val COUNTRIES = (
+        "dz ma tn ly mr eh eg sd sa ae qa kw bh om jo lb sy iq ps ye km dj so ca us " +
+            "fr be ch lu mc de at nl it es pt gb uk ie dk se no fi is pl cz sk hu ro bg gr hr si rs ba me mk al " +
+            "cy mt ee lv lt ua by md ru tr ad sm va li xk"
+        ).split(' ').toSet()
+
+    private val football = Regex(
+        """foot|soccer|f[uú]tbol|futebol|calcio|fu(ss|ß)ball|voetbal|\bbola\b|koora|\bgoal|\bliga\b|premier league|serie a|bundesliga|ligue|fifa|uefa|real madrid|bar[cç]a|\bmutv\b|chelsea|liverpool|\blfc\b|juventus|\bmilan\b|\binter\b|\bpsg\b|benfica|porto|galatasaray|fenerbah|be[sş]ikta|\bajax\b|bayern""",
+        RegexOption.IGNORE_CASE,
+    )
+
+    fun isFootball(c: Channel): Boolean = football.containsMatchIn(c.name)
+
+    /** "CNN.us@SD" -> "us" ; "" si inconnu. */
+    fun country(c: Channel): String = c.tvgId.substringBefore('@').substringAfterLast('.', "").lowercase()
+
+    /**
+     * Moins de chaînes de pays lointains (Inde, Afrique de l'Ouest, Amérique latine, Asie…) :
+     * gardées seulement si c'est du football. Pays inconnu (chaînes intégrées) : gardée.
+     */
+    fun interestingCountry(c: Channel): Boolean {
+        val cc = country(c)
+        return cc.isEmpty() || cc in COUNTRIES || isFootball(c)
     }
 
     /** Groupes où chaque chaîne a toujours sa version HD (en plus du sport). */
