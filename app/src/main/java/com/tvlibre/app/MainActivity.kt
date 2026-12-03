@@ -200,6 +200,7 @@ class MainActivity : AppCompatActivity() {
                 return@launch
             }
             prefs.playlistUrl = preset?.id ?: key
+            if (preset == null) prefs.rememberPlaylist(key)
             prefs.cachedPlaylist = M3uParser.write(result)
             useChannels(result)
             if (preset != null) removeDeadChannels(result)
@@ -552,6 +553,37 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun choosePlaylist() {
+        val mine = prefs.userPlaylists
+        if (mine.isNotEmpty()) {
+            // Vos playlists et serveurs d'abord, puis les playlists proposées.
+            val labels = mine.map { "📁 " + StreamUrl.label(it) } + getString(R.string.other_playlists) + getString(R.string.forget_playlist)
+            AlertDialog.Builder(this)
+                .setTitle(R.string.my_playlists)
+                .setItems(labels.toTypedArray()) { _, which ->
+                    when {
+                        which < mine.size -> load(mine[which])
+                        which == mine.size -> choosePlaylistAll()
+                        else -> forgetPlaylist()
+                    }
+                }
+                .show()
+            return
+        }
+        choosePlaylistAll()
+    }
+
+    /** Retirer une playlist de « Mes playlists » (seulement si l'utilisateur le demande). */
+    private fun forgetPlaylist() {
+        val mine = prefs.userPlaylists
+        AlertDialog.Builder(this)
+            .setTitle(R.string.forget_playlist)
+            .setItems(mine.map { StreamUrl.label(it) }.toTypedArray()) { _, i ->
+                prefs.userPlaylists = mine.filterIndexed { j, _ -> j != i }
+            }
+            .show()
+    }
+
+    private fun choosePlaylistAll() {
         val labels = Playlists.presets.map { it.label } +
             getString(R.string.custom_url) + getString(R.string.by_country) + getString(R.string.xtream) + getString(R.string.open_file) + getString(R.string.dedication) +
             getString(R.string.restore_deleted, prefs.hidden.size)

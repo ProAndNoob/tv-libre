@@ -18,6 +18,9 @@
     <string name="cancel">Annuler</string>
     <string name="next_link">Lien suivant</string>
     <string name="link_n">Lien %1$d sur %2$d</string>
+    <string name="my_playlists">Mes playlists</string>
+    <string name="other_playlists">➕ Autres playlists, lien, serveur…</string>
+    <string name="forget_playlist">✖ Retirer une de mes playlists</string>
     <string name="xtream">🔑 Serveur Kodi / Xtream (identifiant + mot de passe)</string>
     <string name="xtream_server">Adresse du serveur (ex. http://serveur:8080)</string>
     <string name="xtream_user">Identifiant</string>

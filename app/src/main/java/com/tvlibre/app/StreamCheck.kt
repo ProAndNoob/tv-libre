@@ -174,6 +174,18 @@ object StreamUrl {
         }
     }
 
+    /** Nom court d'un lien pour le menu (le mot de passe d'un serveur n'est jamais affiché). */
+    fun label(url: String): String {
+        SHORT_CODES.keys.firstOrNull { shortCode(it) == url }?.let { return SHORT_CODES[it]!! }
+        val host = url.substringAfter("://").substringBefore('/').substringBefore('?')
+        if ("get.php" in url || "player_api.php" in url) {
+            val user = Regex("""username=([^&]+)""").find(url)?.groupValues?.get(1).orEmpty()
+            return "$host ($user)"
+        }
+        val file = url.substringBefore('?').trimEnd('/').substringAfterLast('/')
+        return if (file.isNotEmpty() && file != host) "$file — $host" else host
+    }
+
     /** Serveur Xtream Codes (adresse + identifiant + mot de passe) -> lien de sa liste M3U. */
     fun xtream(server: String, user: String, pass: String): String? {
         // Sans http(s):// : les serveurs Xtream sont presque toujours en http.
