@@ -18,6 +18,13 @@
     <string name="cancel">Annuler</string>
     <string name="next_link">Lien suivant</string>
     <string name="link_n">Lien %1$d sur %2$d</string>
+    <string name="xtream">🔑 Serveur Kodi / Xtream (identifiant + mot de passe)</string>
+    <string name="xtream_server">Adresse du serveur (ex. http://serveur:8080)</string>
+    <string name="xtream_user">Identifiant</string>
+    <string name="xtream_pass">Mot de passe</string>
+    <string name="by_country_filter">🌍 Pays : %1$s</string>
+    <string name="by_country_title">Trier par pays</string>
+    <string name="all_countries">Tous les pays</string>
     <string name="by_country">🌍 Listes par pays (sans rien taper)</string>
     <string name="bad_link">Lien non reconnu : il doit commencer par http:// ou https://</string>
     <string name="not_playlist">ce lien ouvre une page web, pas une playlist</string>

@@ -330,19 +330,40 @@ class MainActivity : AppCompatActivity() {
     private fun pickCategory() {
         if (categories.isEmpty()) return
         val favs = prefs.favorites
-        val counts = channels.groupingBy { it.group }.eachCount()
-        val labels = categories.mapIndexed { i, g ->
+        // Les nombres tiennent compte du pays choisi : on combine pays + catégorie.
+        val inCountry = channels.filter { countryFilter == null || Countries.of(it) == countryFilter }
+        val counts = inCountry.groupingBy { it.group }.eachCount()
+        val countryLabel = getString(R.string.by_country_filter, countryFilter?.let { Countries.name(it) } ?: getString(R.string.all_countries))
+        val labels = listOf(countryLabel) + categories.mapIndexed { i, g ->
             when (i) {
-                0 -> "$g (${channels.size})"
-                1 -> "★ $g (${channels.count { it.url in favs }})"
-                else -> "$g (${counts[g] ?: 0})"
+                0 -> "$g (${inCountry.size})"
+                1 -> "★ $g (${inCountry.count { it.url in favs }})"
+                else -> "${Countries.genre(g)} (${counts[g] ?: 0})"
             }
-        }.toTypedArray()
+        }
         AlertDialog.Builder(this)
             .setTitle(R.string.categories)
-            .setSingleChoiceItems(labels, category.selectedItemPosition.coerceAtLeast(0)) { d, i ->
+            .setSingleChoiceItems(labels.toTypedArray(), category.selectedItemPosition.coerceAtLeast(0) + 1) { d, i ->
                 d.dismiss()
-                showCategory(i)
+                if (i == 0) pickCountry() else showCategory(i - 1)
+            }
+            .show()
+    }
+
+    /** Pays choisi pour trier la liste (null = tous). Reste actif quand on change de catégorie. */
+    private var countryFilter: String? = null
+
+    private fun pickCountry() {
+        val counts = channels.groupingBy { Countries.of(it) }.eachCount().filterKeys { it.isNotEmpty() }
+        val codes = counts.keys.sortedWith(compareBy({ Countries.order(it) }, { -(counts[it] ?: 0) }))
+        val labels = listOf(getString(R.string.all_countries) + " (${channels.size})") +
+            codes.map { "${Countries.name(it)} (${counts[it]})" }
+        AlertDialog.Builder(this)
+            .setTitle(R.string.by_country_title)
+            .setSingleChoiceItems(labels.toTypedArray(), codes.indexOf(countryFilter) + 1) { d, i ->
+                d.dismiss()
+                countryFilter = if (i == 0) null else codes[i - 1]
+                showCategory(category.selectedItemPosition.coerceAtLeast(0))
             }
             .show()
     }
@@ -402,15 +423,18 @@ class MainActivity : AppCompatActivity() {
         val favs = prefs.favorites
         val hidden = prefs.hidden
         val kept = channels.filterNot { Playlists.channelKey(it) in hidden }
+        val country = countryFilter
         visible = kept.filter { c ->
             (q.isEmpty() || c.name.contains(q, ignoreCase = true)) &&
+                (country == null || Countries.of(c) == country) &&
                 when (pos) {
                     0 -> true
                     1 -> c.url in favs
                     else -> c.group == categories.getOrNull(pos)
                 }
         }
-        status.text = getString(R.string.count, visible.size, kept.size)
+        status.text = getString(R.string.count, visible.size, kept.size) +
+            (country?.let { "  ·  " + Countries.name(it) } ?: "")
         adapter.submit(visible, favs)
     }
 
@@ -529,7 +553,7 @@ class MainActivity : AppCompatActivity() {
 
     private fun choosePlaylist() {
         val labels = Playlists.presets.map { it.label } +
-            getString(R.string.custom_url) + getString(R.string.by_country) + getString(R.string.open_file) + getString(R.string.dedication) +
+            getString(R.string.custom_url) + getString(R.string.by_country) + getString(R.string.xtream) + getString(R.string.open_file) + getString(R.string.dedication) +
             getString(R.string.restore_deleted, prefs.hidden.size)
         AlertDialog.Builder(this)
             .setTitle(R.string.playlist)
@@ -538,8 +562,9 @@ class MainActivity : AppCompatActivity() {
                     which < Playlists.presets.size -> load(Playlists.presets[which].id)
                     which == Playlists.presets.size -> askCustomUrl()
                     which == Playlists.presets.size + 1 -> chooseCountry()
-                    which == Playlists.presets.size + 2 -> openFile.launch(arrayOf("*/*"))
-                    which == Playlists.presets.size + 3 -> askDedication()
+                    which == Playlists.presets.size + 2 -> askXtream()
+                    which == Playlists.presets.size + 3 -> openFile.launch(arrayOf("*/*"))
+                    which == Playlists.presets.size + 4 -> askDedication()
                     else -> restoreDeleted()
                 }
             }
@@ -606,6 +631,36 @@ class MainActivity : AppCompatActivity() {
             .setItems(list.map { "${it.value}   (${it.key})" }.toTypedArray()) { _, i ->
                 load(StreamUrl.shortCode(list[i].key)!!)
             }
+            .show()
+    }
+
+    /**
+     * Serveur au format « Xtream Codes » (comme dans Kodi / PVR IPTV Simple) : adresse,
+     * identifiant et mot de passe de l'utilisateur -> sa liste de chaînes en direct.
+     */
+    private fun askXtream() {
+        val pad = (16 * resources.displayMetrics.density).toInt()
+        fun field(hint: Int, password: Boolean = false) = EditText(this).apply {
+            setHint(hint)
+            inputType = android.text.InputType.TYPE_CLASS_TEXT or
+                if (password) android.text.InputType.TYPE_TEXT_VARIATION_VISIBLE_PASSWORD else android.text.InputType.TYPE_TEXT_VARIATION_URI
+        }
+        val server = field(R.string.xtream_server)
+        val user = field(R.string.xtream_user)
+        val pass = field(R.string.xtream_pass, true)
+        val box = android.widget.LinearLayout(this).apply {
+            orientation = android.widget.LinearLayout.VERTICAL
+            setPadding(pad, pad / 2, pad, 0)
+            addView(server); addView(user); addView(pass)
+        }
+        AlertDialog.Builder(this)
+            .setTitle(R.string.xtream)
+            .setView(box)
+            .setPositiveButton(R.string.ok) { _, _ ->
+                val url = StreamUrl.xtream(server.text.toString(), user.text.toString(), pass.text.toString())
+                if (url == null) Toast.makeText(this, R.string.bad_link, Toast.LENGTH_LONG).show() else load(url)
+            }
+            .setNegativeButton(R.string.cancel, null)
             .show()
     }
 

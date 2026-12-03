@@ -1,0 +1,56 @@
+package com.tvlibre.app
+
+/** Pays d'une chaîne (pour trier la liste) et noms de catégories en français. */
+object Countries {
+    /** Pays proposés en premier, dans cet ordre. */
+    private val NAMES = linkedMapOf(
+        "dz" to "🇩🇿 Algérie", "ma" to "🇲🇦 Maroc", "tn" to "🇹🇳 Tunisie", "sa" to "🇸🇦 Arabie saoudite",
+        "ae" to "🇦🇪 Émirats", "qa" to "🇶🇦 Qatar", "eg" to "🇪🇬 Égypte", "lb" to "🇱🇧 Liban",
+        "fr" to "🇫🇷 France", "ch" to "🇨🇭 Suisse", "be" to "🇧🇪 Belgique", "ca" to "🇨🇦 Canada",
+        "us" to "🇺🇸 USA", "uk" to "🇬🇧 Royaume-Uni", "kw" to "🇰🇼 Koweït", "om" to "🇴🇲 Oman",
+        "bh" to "🇧🇭 Bahreïn", "jo" to "🇯🇴 Jordanie", "iq" to "🇮🇶 Irak", "ly" to "🇱🇾 Libye",
+        "sy" to "🇸🇾 Syrie", "ps" to "🇵🇸 Palestine", "mr" to "🇲🇷 Mauritanie", "ye" to "🇾🇪 Yémen",
+        "sd" to "🇸🇩 Soudan", "de" to "🇩🇪 Allemagne", "it" to "🇮🇹 Italie", "es" to "🇪🇸 Espagne",
+        "pt" to "🇵🇹 Portugal", "nl" to "🇳🇱 Pays-Bas", "tr" to "🇹🇷 Turquie", "lu" to "🇱🇺 Luxembourg",
+        "mc" to "🇲🇨 Monaco",
+    )
+
+    /** Mots du nom de catégorie ou de chaîne qui donnent le pays (chaînes sans identifiant). */
+    private val WORDS = mapOf(
+        "dz" to listOf("algérie", "algerie", "algeria", "dzair", "الجزائر"), "ma" to listOf("maroc", "morocco", "المغرب"),
+        "tn" to listOf("tunisie", "tunisia", "تونس"), "sa" to listOf("saoudite", "saudi", "ksa", "السعودية"),
+        "ae" to listOf("émirats", "emirats", "emirates", "uae", "dubai", "abu dhabi", "الإمارات"),
+        "fr" to listOf("tnt france", "france"), "ch" to listOf("suisse", "switzerland", "schweiz"),
+        "be" to listOf("belgique", "belgium"), "ca" to listOf("canada", "québec", "quebec"),
+        "us" to listOf("usa", "united states"), "uk" to listOf("royaume-uni", "united kingdom"),
+        "qa" to listOf("qatar", "قطر"), "eg" to listOf("égypte", "egypte", "egypt", "مصر"),
+    )
+
+    fun of(c: Channel): String {
+        val code = Playlists.country(c).let { if (it == "gb") "uk" else it }
+        if (code.length == 2) return code
+        val text = (c.group + " " + c.name).lowercase()
+        // La catégorie d'abord (« Algérie », « TNT France »…), puis le nom.
+        WORDS.forEach { (k, ws) -> if (ws.any { it in c.group.lowercase() }) return k }
+        WORDS.forEach { (k, ws) -> if (ws.any { Regex("""(^|\W)""" + Regex.escape(it) + """(\W|$)""").containsMatchIn(text) }) return k }
+        return if (c.group.equals("TNT", true)) "fr" else ""
+    }
+
+    fun name(code: String): String = NAMES[code] ?: code.uppercase()
+
+    fun order(code: String): Int = NAMES.keys.indexOf(code).let { if (it < 0) 999 else it }
+
+    /** Catégories iptv-org en français (affichage seulement). */
+    private val GENRES = mapOf(
+        "general" to "Général", "sports" to "Sport", "sport" to "Sport", "religious" to "Religion",
+        "movies" to "Films", "movie" to "Films", "news" to "Info", "kids" to "Enfants", "music" to "Musique",
+        "culture" to "Culture", "documentary" to "Documentaires", "entertainment" to "Divertissement",
+        "series" to "Séries", "comedy" to "Comédie", "cooking" to "Cuisine", "education" to "Éducation",
+        "lifestyle" to "Art de vivre", "travel" to "Voyage", "family" to "Famille", "classic" to "Classiques",
+        "animation" to "Animation", "business" to "Économie", "weather" to "Météo", "outdoor" to "Nature",
+        "science" to "Science", "auto" to "Auto", "shop" to "Achats", "legislative" to "Parlement",
+        "undefined" to "Autres", "relax" to "Détente",
+    )
+
+    fun genre(group: String): String = GENRES[group.trim().lowercase()] ?: group
+}

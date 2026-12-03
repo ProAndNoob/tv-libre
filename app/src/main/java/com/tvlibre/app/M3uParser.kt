@@ -48,6 +48,7 @@ object M3uParser {
         var pending: Channel? = null
         var referer = ""
         var agent = ""
+        var extra = "" // autres en-têtes (Origin, Cookie…) au format "|Nom=valeur"
 
         for (raw in text.lineSequence()) {
             val line = raw.trim()
@@ -80,6 +81,19 @@ object M3uParser {
                 // Comme VLC : navigateur imposé par la playlist pour certains serveurs.
                 line.startsWith("#EXTVLCOPT:http-user-agent=", ignoreCase = true) ->
                     agent = line.substringAfter('=').trim()
+                line.startsWith("#EXTVLCOPT:http-origin=", ignoreCase = true) ->
+                    extra += "|Origin=" + line.substringAfter('=').trim()
+                // Format Kodi : en-têtes donnés par #KODIPROP (inputstream.adaptive.stream_headers=…).
+                line.startsWith("#KODIPROP:", ignoreCase = true) && "stream_headers=" in line.lowercase() -> {
+                    val v = line.substring(line.lowercase().indexOf("stream_headers=") + "stream_headers=".length)
+                    StreamUrl.split("x|$v").second.forEach { (k, value) ->
+                        when {
+                            k.equals("User-Agent", true) -> agent = value
+                            k.equals("Referer", true) -> referer = value
+                            else -> extra += "|$k=$value"
+                        }
+                    }
+                }
                 line.startsWith("#") -> Unit // autres directives ignorées
                 line.startsWith("```") -> Unit // reste d'un copier-coller depuis un message
                 else -> {
@@ -87,6 +101,7 @@ object M3uParser {
                     if ('|' !in line) {
                         if (referer.isNotEmpty()) url += "|Referer=$referer"
                         if (agent.isNotEmpty()) url += "|User-Agent=$agent"
+                        url += extra
                     }
                     // Liste de simples liens (sans #EXTINF) : chaque lien devient une chaîne.
                     val ch = pending ?: if ("://" in line) Channel(
@@ -97,6 +112,7 @@ object M3uParser {
                     pending = null
                     referer = ""
                     agent = ""
+                    extra = ""
                 }
             }
         }
