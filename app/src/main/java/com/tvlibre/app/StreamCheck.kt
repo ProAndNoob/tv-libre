@@ -274,7 +274,7 @@ object StreamUrl {
     fun split(one: String): Pair<String, Map<String, String>> {
         val url = one.substringBefore('|').trim()
         val rest = one.substringAfter('|', "")
-        val headers = rest.split(Regex("""[|&](?=[A-Za-z][A-Za-z0-9-]*=)""")).mapNotNull { h ->
+        val headers = rest.split(Regex("""\||&(?=(?i:user-agent|referer|referrer|origin|cookie|authorization|accept[\w-]*|x-[\w-]+)=)""")).mapNotNull { h ->
             val i = h.indexOf('=')
             if (i <= 0) null else h.substring(0, i).trim() to decode(h.substring(i + 1).trim())
         }.toMap()
