@@ -529,7 +529,7 @@ class MainActivity : AppCompatActivity() {
 
     private fun choosePlaylist() {
         val labels = Playlists.presets.map { it.label } +
-            getString(R.string.custom_url) + getString(R.string.open_file) + getString(R.string.dedication) +
+            getString(R.string.custom_url) + getString(R.string.by_country) + getString(R.string.open_file) + getString(R.string.dedication) +
             getString(R.string.restore_deleted, prefs.hidden.size)
         AlertDialog.Builder(this)
             .setTitle(R.string.playlist)
@@ -537,8 +537,9 @@ class MainActivity : AppCompatActivity() {
                 when {
                     which < Playlists.presets.size -> load(Playlists.presets[which].id)
                     which == Playlists.presets.size -> askCustomUrl()
-                    which == Playlists.presets.size + 1 -> openFile.launch(arrayOf("*/*"))
-                    which == Playlists.presets.size + 2 -> askDedication()
+                    which == Playlists.presets.size + 1 -> chooseCountry()
+                    which == Playlists.presets.size + 2 -> openFile.launch(arrayOf("*/*"))
+                    which == Playlists.presets.size + 3 -> askDedication()
                     else -> restoreDeleted()
                 }
             }
@@ -597,9 +598,20 @@ class MainActivity : AppCompatActivity() {
         showSignatures(this, prefs.dedication, prefs.dedicationAr)
     }
 
+    /** Listes iptv-org par pays ou par langue : un clic, rien à taper à la télécommande. */
+    private fun chooseCountry() {
+        val list = StreamUrl.SHORT_CODES.entries.toList()
+        AlertDialog.Builder(this)
+            .setTitle(R.string.by_country)
+            .setItems(list.map { "${it.value}   (${it.key})" }.toTypedArray()) { _, i ->
+                load(StreamUrl.shortCode(list[i].key)!!)
+            }
+            .show()
+    }
+
     private fun askCustomUrl() {
         val input = EditText(this).apply {
-            hint = "https://…/playlist.m3u  ou  https://…/chaine.ts"
+            hint = "ch, be, dz…  ou  https://…/playlist.m3u"
             // Clavier d'adresse : pas de majuscule automatique (« Https:// » n'était pas reconnu).
             inputType = android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_VARIATION_URI
             setText(prefs.playlistUrl.takeIf { it.startsWith("http") })
@@ -608,7 +620,9 @@ class MainActivity : AppCompatActivity() {
             .setTitle(R.string.custom_url)
             .setView(input)
             .setPositiveButton(R.string.ok) { _, _ ->
-                val url = StreamUrl.withScheme(StreamUrl.clean(input.text.toString()))
+                val typed = input.text.toString().trim()
+                // Code court (« ch », « dz », « fra »…) : liste du pays ou de la langue.
+                val url = StreamUrl.shortCode(typed) ?: StreamUrl.withScheme(StreamUrl.clean(typed))
                 when {
                     // rtmp://, rtsp://, udp://, .avi… : une chaîne lue par le moteur VLC.
                     StreamUrl.vlcOnly(url) && "://" in url -> playSingle(url.substringAfterLast('/').substringBefore('?').ifBlank { url }, url)

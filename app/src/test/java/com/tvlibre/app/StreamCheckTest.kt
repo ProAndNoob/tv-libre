@@ -58,4 +58,11 @@ class StreamCheckTest {
         val ch = M3uParser.parse("#EXTM3U\n#EXTINF:-1 http-user-agent=\"Moz\" group-title=\"E\",13eme Rue\nhttps://a/b.m3u8\n")
         org.junit.Assert.assertEquals("https://a/b.m3u8|User-Agent=Moz", ch[0].url)
     }
+
+    @Test
+    fun shortCodes() {
+        org.junit.Assert.assertEquals("https://iptv-org.github.io/iptv/countries/ch.m3u", StreamUrl.shortCode(" CH "))
+        org.junit.Assert.assertEquals("https://iptv-org.github.io/iptv/languages/fra.m3u", StreamUrl.shortCode("fra"))
+        org.junit.Assert.assertEquals(null, StreamUrl.shortCode("https://a/b.m3u"))
+    }
 }

@@ -156,6 +156,24 @@ object StreamUrl {
         return if (Regex("""^[\w-]+(\.[\w-]+)+(:\d+)?(/.*)?$""").matches(u)) "https://$u" else u
     }
 
+    /** Codes courts à taper à la place d'un long lien (listes gratuites iptv-org). */
+    val SHORT_CODES = linkedMapOf(
+        "dz" to "Algérie", "fr" to "France", "be" to "Belgique", "ch" to "Suisse", "ca" to "Canada",
+        "ma" to "Maroc", "tn" to "Tunisie", "uk" to "Royaume-Uni", "ae" to "Émirats", "sa" to "Arabie saoudite",
+        "qa" to "Qatar", "eg" to "Égypte", "fra" to "Toutes les chaînes en français",
+        "ara" to "Toutes les chaînes en arabe", "eng" to "Toutes les chaînes en anglais",
+    )
+
+    /** "ch" -> liste suisse ; "fra" -> chaînes en français ; tout code pays à 2 lettres marche. */
+    fun shortCode(text: String): String? {
+        val c = text.trim().lowercase().let { if (it == "gb") "uk" else it }
+        return when {
+            c in setOf("fra", "ara", "eng") -> "https://iptv-org.github.io/iptv/languages/$c.m3u"
+            Regex("^[a-z]{2}$").matches(c) -> "https://iptv-org.github.io/iptv/countries/$c.m3u"
+            else -> null
+        }
+    }
+
     /** Comme VLC : certains serveurs IPTV n'acceptent que lui. */
     const val VLC_AGENT = "VLC/3.0.20 LibVLC/3.0.20"
 
