@@ -249,6 +249,17 @@ object Playlists {
         return cc.isEmpty() || cc in COUNTRIES || isFootball(c)
     }
 
+    /**
+     * Chaîne dans une langue que l'utilisateur ne comprend pas : aucune langue FR/AR/EN connue,
+     * pas une chaîne intégrée (Algérie, YouTube), pas Xumo, et pas du football.
+     */
+    fun isOtherLanguage(c: Channel): Boolean =
+        c.lang.isEmpty() && c.group !in BUILTIN_GROUPS && !c.tvgId.startsWith("XUMO_") && !isFootball(c)
+
+    /** Masque les autres langues, sauf si aucune langue n'est connue (listes de langues non chargées). */
+    fun onlyMyLanguages(list: List<Channel>): List<Channel> =
+        if (list.none { it.lang.isNotEmpty() }) list else list.filterNot(::isOtherLanguage)
+
     /** Identifiant stable d'une chaîne (catégorie + nom), pour les chaînes supprimées par l'utilisateur. */
     fun channelKey(c: Channel): String = c.group + "|" + Tnt.key(c.name)
 

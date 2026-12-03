@@ -70,3 +70,17 @@ class CountryTest {
         assertTrue(Playlists.interestingCountry(ch("Futbol Peruano", "FutbolPeruano.pe")))
     }
 }
+
+class MyLanguagesTest {
+    @Test fun hidesOtherLanguagesButFootball() {
+        val list = listOf(
+            Channel(name = "France 2", url = "a", group = "TNT France", lang = "FR"),
+            Channel(name = "Polsat Sport", url = "b", group = "Sport"),
+            Channel(name = "Futbol Peruano", url = "c", group = "Sport"),
+            Channel(name = "Ennahar TV", url = "d", group = "Algérie"),
+        )
+        assertEquals(listOf("France 2", "Futbol Peruano", "Ennahar TV"), Playlists.onlyMyLanguages(list).map { it.name })
+        val noLang = list.map { it.copy(lang = "") }
+        assertEquals(4, Playlists.onlyMyLanguages(noLang).size)
+    }
+}

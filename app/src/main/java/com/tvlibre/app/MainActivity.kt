@@ -352,7 +352,9 @@ class MainActivity : AppCompatActivity() {
         val pos = category.selectedItemPosition.coerceAtLeast(0)
         val favs = prefs.favorites
         val hidden = prefs.hidden
+        val preset = Playlists.find(prefs.playlistUrl) != null
         val kept = channels.filterNot { Playlists.channelKey(it) in hidden }
+            .let { if (preset && prefs.myLanguagesOnly) Playlists.onlyMyLanguages(it) else it }
         visible = kept.filter { c ->
             (q.isEmpty() || c.name.contains(q, ignoreCase = true)) &&
                 when (pos) {
@@ -425,7 +427,8 @@ class MainActivity : AppCompatActivity() {
     private fun choosePlaylist() {
         val labels = Playlists.presets.map { it.label } +
             getString(R.string.custom_url) + getString(R.string.open_file) + getString(R.string.dedication) +
-            getString(R.string.restore_deleted, prefs.hidden.size)
+            getString(R.string.restore_deleted, prefs.hidden.size) +
+            getString(if (prefs.myLanguagesOnly) R.string.languages_all else R.string.languages_mine)
         AlertDialog.Builder(this)
             .setTitle(R.string.playlist)
             .setItems(labels.toTypedArray()) { _, which ->
@@ -434,7 +437,12 @@ class MainActivity : AppCompatActivity() {
                     which == Playlists.presets.size -> askCustomUrl()
                     which == Playlists.presets.size + 1 -> openFile.launch(arrayOf("*/*"))
                     which == Playlists.presets.size + 2 -> askDedication()
-                    else -> restoreDeleted()
+                    which == Playlists.presets.size + 3 -> restoreDeleted()
+                    else -> {
+                        prefs.myLanguagesOnly = !prefs.myLanguagesOnly
+                        Toast.makeText(this, if (prefs.myLanguagesOnly) R.string.languages_mine_on else R.string.languages_all_on, Toast.LENGTH_SHORT).show()
+                        applyFilter()
+                    }
                 }
             }
             .show()
