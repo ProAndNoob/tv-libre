@@ -173,7 +173,7 @@ class MainActivity : AppCompatActivity() {
                         errors += e.message ?: e.javaClass.simpleName
                         emptyList()
                     }
-                }.let { if (preset != null) Playlists.cleanUp(if (preset.id == "demo") it else onlyAllowedLanguages(it, downloaded)) else Playlists.noAdult(it) }
+                }.let { if (preset != null) Playlists.cleanUp(if (preset.id == "demo") it else onlyAllowedLanguages(it, downloaded)) else Playlists.mergeDuplicates(Playlists.noAdult(it)) }
                     .let { if (preset?.id == Playlists.MINE_ID) Playlists.arrange(it) else it }
             }
             if (result.isEmpty() && errors.isNotEmpty()) {
