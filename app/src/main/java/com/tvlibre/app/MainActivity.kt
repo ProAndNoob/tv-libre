@@ -49,7 +49,13 @@ class MainActivity : AppCompatActivity() {
             playSingle(uri.lastPathSegment ?: "Vidéo", uri.toString())
             return@registerForActivityResult
         }
-        val text = contentResolver.openInputStream(uri)?.bufferedReader()?.use { it.readText() }
+        // Fichier .m3u, ou .zip / .gz contenant des listes.
+        val text = try {
+            contentResolver.openInputStream(uri)?.use { it.readBytes() }?.let { Archive.text(it) }
+        } catch (e: Exception) {
+            Toast.makeText(this, getString(R.string.load_error, e.message ?: ""), Toast.LENGTH_LONG).show()
+            null
+        }
         if (text != null) {
             prefs.cachedPlaylist = text
             prefs.playlistUrl = uri.toString()
@@ -315,7 +321,7 @@ class MainActivity : AppCompatActivity() {
                             }
                             out.toByteArray()
                         }
-                        return String(bytes, Charsets.UTF_8)
+                        return Archive.text(bytes) // .zip / .gz extraits
                     }
                     in 300..399 -> current = URL(current, conn.getHeaderField("Location"))
                     else -> throw HttpError(conn.responseCode)

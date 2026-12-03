@@ -84,4 +84,18 @@ class StreamCheckTest {
             StreamUrl.xtream("srv:8080/", "ab", "c&d"))
         org.junit.Assert.assertEquals(null, StreamUrl.xtream("http://srv", "", "x"))
     }
+
+    @Test
+    fun zipAndGz() {
+        val bos = java.io.ByteArrayOutputStream()
+        java.util.zip.ZipOutputStream(bos).use { z ->
+            z.putNextEntry(java.util.zip.ZipEntry("a.m3u")); z.write("#EXTM3U\n#EXTINF:-1,A\nhttp://a/1.m3u8\n".toByteArray()); z.closeEntry()
+            z.putNextEntry(java.util.zip.ZipEntry("b/b.m3u8")); z.write("#EXTM3U\n#EXTINF:-1,B\nhttp://a/2.m3u8\n".toByteArray()); z.closeEntry()
+            z.putNextEntry(java.util.zip.ZipEntry("logo.png")); z.write(byteArrayOf(1, 2, 3)); z.closeEntry()
+        }
+        org.junit.Assert.assertEquals(2, M3uParser.parse(Archive.text(bos.toByteArray())).size)
+        val gz = java.io.ByteArrayOutputStream()
+        java.util.zip.GZIPOutputStream(gz).use { it.write("#EXTINF:-1,C\nhttp://a/3.m3u8\n".toByteArray()) }
+        org.junit.Assert.assertEquals("C", M3uParser.parse(Archive.text(gz.toByteArray()))[0].name)
+    }
 }
