@@ -11,6 +11,7 @@ import coil.load
 class ChannelAdapter(
     private val onClick: (Channel) -> Unit,
     private val onStar: (Channel) -> Unit,
+    private val onMenu: (Channel) -> Unit = onStar,
 ) : RecyclerView.Adapter<ChannelAdapter.VH>() {
 
     private var items: List<Channel> = emptyList()
@@ -45,7 +46,7 @@ class ChannelAdapter(
             error(R.drawable.ic_launcher)
         }
         h.itemView.setOnClickListener { onClick(c) }
-        h.itemView.setOnLongClickListener { onStar(c); true }
+        h.itemView.setOnLongClickListener { onMenu(c); true }
         h.star.setOnClickListener { onStar(c) }
     }
 }

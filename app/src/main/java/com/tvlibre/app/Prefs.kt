@@ -60,6 +60,13 @@ class Prefs(context: Context) {
         return added
     }
 
+    /** Chaînes supprimées par l'utilisateur (voir Playlists.channelKey), gardées après les mises à jour. */
+    var hidden: Set<String>
+        get() = sp.getStringSet("hidden", emptySet())!!.toSet()
+        set(v) = sp.edit().putStringSet("hidden", v).apply()
+
+    fun hide(key: String) { hidden = hidden + key }
+
     var cachedPlaylist: String?
         get() = if (cacheFile.exists()) cacheFile.readText() else null
         set(v) { if (v == null) cacheFile.delete() else cacheFile.writeText(v) }
