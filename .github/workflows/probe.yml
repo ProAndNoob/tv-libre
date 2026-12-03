@@ -1,8 +1,0 @@
-name: probe
-on: pull_request
-jobs:
-  probe:
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-      - run: python3 tools/probe2.py

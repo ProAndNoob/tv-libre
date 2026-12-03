@@ -1,3 +1,0 @@
-#EXTM3U x-tvg-url="https://epgshare01.online/epgshare01/epg_ripper_CH1.xml.gz"
-#EXTINF:-1 tvg-id="TVM3.ch" tvg-name="TVM 3" tvg-logo="https://i.imgur.com/3v6iZE6.png" group-title="Suisse",TVM 3
-https://livevideo.infomaniak.com/streaming/livecast/tvm3/playlist.m3u8
