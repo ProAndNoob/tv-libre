@@ -29,7 +29,8 @@ object Playlists {
      * Langues gardées dans les playlists proposées : français, arabe et anglais seulement.
      * Le sport est gardé dans toutes les langues (sans doublon de langue, voir [oneLanguageEach]).
      */
-    val LANGUAGE_URLS = listOf("fra", "ara", "eng").map { "$IPTV_ORG/languages/$it.m3u" }
+    /** Langues comprises : français, arabe, anglais et berbère (kabyle, tamazight, chleuh, rifain). */
+    val LANGUAGE_URLS = listOf("fra", "ara", "eng", "kab", "ber", "tzm", "zgh", "shi", "rif").map { "$IPTV_ORG/languages/$it.m3u" }
 
     /** Chaîne de sport (catégorie ou nom) : gardée quelle que soit sa langue. */
     fun isSport(c: Channel): Boolean =

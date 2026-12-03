@@ -116,7 +116,8 @@ class LanguageRulesTest {
         org.junit.Assert.assertTrue(Playlists.isSport(Channel(name = "TRT Spor", url = "u", group = "Sports")))
         org.junit.Assert.assertTrue(Playlists.isSport(Channel(name = "Polsat Sport News", url = "u", group = "Autres")))
         org.junit.Assert.assertFalse(Playlists.isSport(Channel(name = "Rossiya 1", url = "u", group = "General")))
-        org.junit.Assert.assertFalse(Playlists.LANGUAGE_URLS.any { it.endsWith("/kab.m3u") })
+        // 2026-12-03 : sab comprend aussi le berbère -> listes kabyle / tamazight incluses.
+        org.junit.Assert.assertTrue(Playlists.LANGUAGE_URLS.any { it.endsWith("/kab.m3u") })
         org.junit.Assert.assertEquals(
             "https://raw.githubusercontent.com/iptv-org/iptv/gh-pages/languages/fra.m3u",
             Playlists.mirror("https://iptv-org.github.io/iptv/languages/fra.m3u"),
