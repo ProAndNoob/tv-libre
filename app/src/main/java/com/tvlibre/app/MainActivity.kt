@@ -164,17 +164,36 @@ class MainActivity : AppCompatActivity() {
         status.text = getString(R.string.loading)
         lifecycleScope.launch {
             val errors = mutableListOf<String>()
+            var singleStream = false
             val result = withContext(Dispatchers.IO) {
                 val downloaded = mutableMapOf<String, List<Channel>>() // une seule fois par URL
                 sources.flatMap { src ->
                     try {
-                        src.select(downloaded.getOrPut(src.url) { M3uParser.parse(download(src.url)) })
+                        src.select(downloaded.getOrPut(src.url) {
+                            val text = download(src.url)
+                            if (preset == null) {
+                                val head = text.trimStart().take(300).lowercase()
+                                // Lien d'une seule chaîne (.m3u8 HLS) : on la lit directement.
+                                if ("#ext-x-" in text.take(20_000).lowercase() && "#extinf:-1" !in text.take(20_000).lowercase()) throw IsStream()
+                                if (head.startsWith("<!doctype") || head.startsWith("<html")) throw Exception(getString(R.string.not_playlist))
+                            }
+                            M3uParser.parse(text)
+                        })
+                    } catch (e: IsStream) {
+                        singleStream = true
+                        emptyList()
                     } catch (e: Exception) {
                         errors += e.message ?: e.javaClass.simpleName
                         emptyList()
                     }
                 }.let { if (preset != null) Playlists.cleanUp(if (preset.id == "demo") it else onlyAllowedLanguages(it, downloaded)) else Playlists.mergeDuplicates(Playlists.noAdult(it)) }
                     .let { if (preset?.id == Playlists.MINE_ID) Playlists.arrange(it) else it }
+            }
+            // Le lien est une chaîne (flux vidéo ou .m3u8), pas une liste : on la lit.
+            if (preset == null && result.isEmpty() && singleStream) {
+                status.text = ""
+                playSingle(key.substringBefore('?').trimEnd('/').substringAfterLast('/').ifBlank { key }, key)
+                return@launch
             }
             if (result.isEmpty() && errors.isNotEmpty()) {
                 status.text = getString(R.string.load_error, errors.first())
@@ -256,19 +275,49 @@ class MainActivity : AppCompatActivity() {
         if (url == Playlists.DEMO_URL) return Playlists.DEMO_M3U
         if (url == Playlists.ALGERIA_URL) return Playlists.ALGERIA_M3U
         if (url == Playlists.WEB_URL) return Playlists.WEB_M3U
-        var current = URL(url)
+        // Serveur qui refuse le navigateur : on réessaie en se présentant comme VLC.
+        return try {
+            downloadAs(url, StreamUrl.USER_AGENT)
+        } catch (e: HttpError) {
+            if (e.code in 400..499) downloadAs(url, StreamUrl.VLC_AGENT) else throw e
+        }
+    }
+
+    private class HttpError(val code: Int) : Exception("HTTP $code")
+    /** L'adresse donne une vidéo (flux en direct), pas une liste de chaînes. */
+    private class IsStream : Exception("flux vidéo")
+
+    private fun downloadAs(url: String, agent: String): String {
+        var current = URL(StreamUrl.rawGithub(url))
         repeat(5) { // suit les redirections, y compris http <-> https
             val conn = (current.openConnection() as HttpURLConnection).apply {
                 connectTimeout = 15_000
                 readTimeout = 30_000
                 instanceFollowRedirects = false
-                setRequestProperty("User-Agent", StreamUrl.USER_AGENT)
+                setRequestProperty("User-Agent", agent)
             }
             try {
                 when (conn.responseCode) {
-                    in 200..299 -> return conn.inputStream.bufferedReader().use { it.readText() }
+                    in 200..299 -> {
+                        val type = conn.contentType.orEmpty().lowercase()
+                        if (type.startsWith("video/") || type.startsWith("audio/") || "mp2t" in type) throw IsStream()
+                        // Lecture limitée (80 Mo) : un flux en direct ne finit jamais.
+                        val bytes = conn.inputStream.use { s ->
+                            val out = java.io.ByteArrayOutputStream()
+                            val buf = ByteArray(65536)
+                            while (true) {
+                                val n = s.read(buf); if (n < 0) break
+                                out.write(buf, 0, n)
+                                // Pas du texte au début (octet 0x47 = paquet MPEG-TS) : c'est une vidéo.
+                                if (out.size() >= 188 && out.size() - n < 188 && out.toByteArray()[0] == 0x47.toByte()) throw IsStream()
+                                if (out.size() > 80_000_000) throw IsStream()
+                            }
+                            out.toByteArray()
+                        }
+                        return String(bytes, Charsets.UTF_8)
+                    }
                     in 300..399 -> current = URL(current, conn.getHeaderField("Location"))
-                    else -> throw Exception("HTTP ${conn.responseCode}")
+                    else -> throw HttpError(conn.responseCode)
                 }
             } finally {
                 conn.disconnect()

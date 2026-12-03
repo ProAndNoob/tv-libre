@@ -18,6 +18,7 @@
     <string name="cancel">Annuler</string>
     <string name="next_link">Lien suivant</string>
     <string name="link_n">Lien %1$d sur %2$d</string>
+    <string name="not_playlist">ce lien ouvre une page web, pas une playlist</string>
     <string name="stream_checking">Vérification du lien…</string>
     <string name="stream_dead">Lien mort : le serveur ne répond plus. Essaie une autre chaîne.</string>
     <string name="stream_dead_code">Lien mort ou expiré (erreur %1$d). Essaie une autre chaîne.</string>
