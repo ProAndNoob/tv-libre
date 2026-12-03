@@ -65,4 +65,37 @@ class StreamCheckTest {
         org.junit.Assert.assertEquals("https://iptv-org.github.io/iptv/languages/fra.m3u", StreamUrl.shortCode("fra"))
         org.junit.Assert.assertEquals(null, StreamUrl.shortCode("https://a/b.m3u"))
     }
+
+    @Test
+    fun kodiHeaders() {
+        val (u, h) = StreamUrl.split("https://a/b.m3u8|User-Agent=Mozilla%2F5.0&Referer=https%3A%2F%2Fsite%2F")
+        org.junit.Assert.assertEquals("https://a/b.m3u8", u)
+        org.junit.Assert.assertEquals("Mozilla/5.0", h["User-Agent"])
+        org.junit.Assert.assertEquals("https://site/", h["Referer"])
+        val (_, h2) = StreamUrl.split("https://a/b.m3u8|Referer=https://x/?a=1&b=2|User-Agent=VLC")
+        org.junit.Assert.assertEquals("https://x/?a=1&b=2", h2["Referer"])
+        val ch = M3uParser.parse("#EXTINF:-1,X\n#KODIPROP:inputstream.adaptive.stream_headers=User-Agent=K&Referer=https://r/\nhttps://a/c.m3u8\n")
+        org.junit.Assert.assertEquals("https://a/c.m3u8|Referer=https://r/|User-Agent=K", ch[0].url)
+    }
+
+    @Test
+    fun xtreamLink() {
+        org.junit.Assert.assertEquals("http://srv:8080/get.php?username=ab&password=c%26d&type=m3u_plus&output=ts",
+            StreamUrl.xtream("srv:8080/", "ab", "c&d"))
+        org.junit.Assert.assertEquals(null, StreamUrl.xtream("http://srv", "", "x"))
+    }
+
+    @Test
+    fun zipAndGz() {
+        val bos = java.io.ByteArrayOutputStream()
+        java.util.zip.ZipOutputStream(bos).use { z ->
+            z.putNextEntry(java.util.zip.ZipEntry("a.m3u")); z.write("#EXTM3U\n#EXTINF:-1,A\nhttp://a/1.m3u8\n".toByteArray()); z.closeEntry()
+            z.putNextEntry(java.util.zip.ZipEntry("b/b.m3u8")); z.write("#EXTM3U\n#EXTINF:-1,B\nhttp://a/2.m3u8\n".toByteArray()); z.closeEntry()
+            z.putNextEntry(java.util.zip.ZipEntry("logo.png")); z.write(byteArrayOf(1, 2, 3)); z.closeEntry()
+        }
+        org.junit.Assert.assertEquals(2, M3uParser.parse(Archive.text(bos.toByteArray())).size)
+        val gz = java.io.ByteArrayOutputStream()
+        java.util.zip.GZIPOutputStream(gz).use { it.write("#EXTINF:-1,C\nhttp://a/3.m3u8\n".toByteArray()) }
+        org.junit.Assert.assertEquals("C", M3uParser.parse(Archive.text(gz.toByteArray()))[0].name)
+    }
 }

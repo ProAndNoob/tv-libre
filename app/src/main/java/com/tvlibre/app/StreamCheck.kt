@@ -153,14 +153,14 @@ object StreamUrl {
         val u = url.trim()
         val i = u.indexOf("://")
         if (i > 0) return u.substring(0, i).lowercase() + u.substring(i)
-        return if (Regex("""^[\w-]+(\.[\w-]+)+(:\d+)?(/.*)?$""").matches(u)) "https://$u" else u
+        return if (Regex("""^[\w-]+((\.[\w-]+)+(:\d+)?|:\d+)(/.*)?$""").matches(u)) "https://$u" else u
     }
 
     /** Codes courts à taper à la place d'un long lien (listes gratuites iptv-org). */
     val SHORT_CODES = linkedMapOf(
         "dz" to "Algérie", "fr" to "France", "be" to "Belgique", "ch" to "Suisse", "ca" to "Canada",
         "ma" to "Maroc", "tn" to "Tunisie", "uk" to "Royaume-Uni", "ae" to "Émirats", "sa" to "Arabie saoudite",
-        "qa" to "Qatar", "eg" to "Égypte", "fra" to "Toutes les chaînes en français",
+        "qa" to "Qatar", "eg" to "Égypte", "us" to "USA", "lb" to "Liban", "fra" to "Toutes les chaînes en français",
         "ara" to "Toutes les chaînes en arabe", "eng" to "Toutes les chaînes en anglais",
     )
 
@@ -172,6 +172,28 @@ object StreamUrl {
             Regex("^[a-z]{2}$").matches(c) -> "https://iptv-org.github.io/iptv/countries/$c.m3u"
             else -> null
         }
+    }
+
+    /** Nom court d'un lien pour le menu (le mot de passe d'un serveur n'est jamais affiché). */
+    fun label(url: String): String {
+        SHORT_CODES.keys.firstOrNull { shortCode(it) == url }?.let { return SHORT_CODES[it]!! }
+        val host = url.substringAfter("://").substringBefore('/').substringBefore('?')
+        if ("get.php" in url || "player_api.php" in url) {
+            val user = Regex("""username=([^&]+)""").find(url)?.groupValues?.get(1).orEmpty()
+            return "$host ($user)"
+        }
+        val file = url.substringBefore('?').trimEnd('/').substringAfterLast('/')
+        return if (file.isNotEmpty() && file != host) "$file — $host" else host
+    }
+
+    /** Serveur Xtream Codes (adresse + identifiant + mot de passe) -> lien de sa liste M3U. */
+    fun xtream(server: String, user: String, pass: String): String? {
+        // Sans http(s):// : les serveurs Xtream sont presque toujours en http.
+        val raw = clean(server).let { if ("://" in it) it else "http://$it" }
+        val s = withScheme(raw).substringBefore("/get.php").substringBefore("/player_api.php").trimEnd('/')
+        if (!s.startsWith("http") || user.isBlank() || pass.isBlank()) return null
+        fun enc(v: String) = java.net.URLEncoder.encode(v.trim(), "UTF-8")
+        return "$s/get.php?username=${enc(user)}&password=${enc(pass)}&type=m3u_plus&output=ts"
     }
 
     /** Comme VLC : certains serveurs IPTV n'acceptent que lui. */
@@ -257,12 +279,20 @@ object StreamUrl {
 
     fun alternatives(url: String): List<String> = url.split(ALT).map { it.trim() }.filter { it.isNotEmpty() }
 
+    /**
+     * "url|Referer=a|User-Agent=b" (notre format) ou "url|User-Agent=b&Referer=a" (format Kodi,
+     * valeurs encodées %20…) -> (url, en-têtes).
+     */
     fun split(one: String): Pair<String, Map<String, String>> {
-        val parts = one.split('|')
-        val headers = parts.drop(1).mapNotNull { h ->
+        val url = one.substringBefore('|').trim()
+        val rest = one.substringAfter('|', "")
+        val headers = rest.split(Regex("""\||&(?=(?i:user-agent|referer|referrer|origin|cookie|authorization|accept[\w-]*|x-[\w-]+)=)""")).mapNotNull { h ->
             val i = h.indexOf('=')
-            if (i <= 0) null else h.substring(0, i).trim() to h.substring(i + 1).trim()
+            if (i <= 0) null else h.substring(0, i).trim() to decode(h.substring(i + 1).trim())
         }.toMap()
-        return parts.first().trim() to headers
+        return url to headers
     }
+
+    private fun decode(v: String): String =
+        if ('%' in v) try { java.net.URLDecoder.decode(v.replace("+", "%2B"), "UTF-8") } catch (e: Exception) { v } else v
 }

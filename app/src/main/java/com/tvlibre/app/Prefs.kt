@@ -72,6 +72,16 @@ class Prefs(context: Context) {
 
     fun hide(key: String) { hidden = hidden + key }
 
+    /**
+     * Playlists et serveurs ajoutés par l'utilisateur (liens), les plus récents d'abord.
+     * Jamais effacés par une mise à jour : ils restent dans le menu Playlist.
+     */
+    var userPlaylists: List<String>
+        get() = sp.getString("userPlaylists", "").orEmpty().split('\n').filter { it.isNotBlank() }
+        set(v) = sp.edit().putString("userPlaylists", v.distinct().take(20).joinToString("\n")).apply()
+
+    fun rememberPlaylist(url: String) { userPlaylists = listOf(url) + userPlaylists.filter { it != url } }
+
     var cachedPlaylist: String?
         get() = if (cacheFile.exists()) cacheFile.readText() else null
         set(v) { if (v == null) cacheFile.delete() else cacheFile.writeText(v) }
