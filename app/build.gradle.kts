@@ -13,8 +13,9 @@ android {
         targetSdk = 36
         versionCode = 24
         versionName = "1.23"
-        // Moteur VLC : seulement pour les processeurs ARM (téléphones, Fire TV, box), APK plus léger.
-        ndk { abiFilters += listOf("armeabi-v7a", "arm64-v8a") }
+        // Moteur VLC en version ARM 32 bits seulement (APK ~2 fois plus léger) : elle tourne aussi
+        // sur presque tous les appareils 64 bits (Fire TV, box, téléphones).
+        ndk { abiFilters += listOf("armeabi-v7a") }
     }
 
     buildFeatures {
