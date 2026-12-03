@@ -85,6 +85,7 @@ class PlayerActivity : AppCompatActivity() {
         findViewById<View>(R.id.castButton).setOnClickListener { castScreen() }
         findViewById<View>(R.id.prevChannel).setOnClickListener { zap(-1) }
         findViewById<View>(R.id.nextChannel).setOnClickListener { zap(1) }
+        findViewById<View>(R.id.nextLink).setOnClickListener { nextLink() }
 
         playerView.setControllerVisibilityListener(PlayerView.ControllerVisibilityListener { v ->
             title.visibility = v
@@ -147,22 +148,7 @@ class PlayerActivity : AppCompatActivity() {
             .build().also { p ->
                 playerView.player = p
                 p.addListener(object : Player.Listener {
-                    override fun onPlayerError(e: PlaybackException) {
-                        if (retryTs()) return
-                        // Adresse sans extension qui n'était pas du HLS : on la relit comme fichier vidéo.
-                        val cur = StreamUrl.split(StreamUrl.alternatives(urls[index]).getOrElse(alt) { urls[index] }).first
-                        if (!asFile && StreamUrl.isHls(cur) && !cur.substringBefore('?').lowercase().contains(".m3u")) {
-                            asFile = true; playAlt(); return
-                        }
-                        // Essaie l'adresse de secours de la chaîne avant d'afficher l'erreur.
-                        val alts = StreamUrl.alternatives(urls[index])
-                        if (alt + 1 < alts.size && !StreamUrl.isWeb(alts[alt + 1])) {
-                            alt++
-                            asFile = false; playAlt(); return
-                        }
-                        // ExoPlayer n'y arrive pas : on essaie avec le moteur de VLC.
-                        startVlc()
-                    }
+                    override fun onPlayerError(e: PlaybackException) = onExoFail()
                     // Langues audio du flux affichées à côté du nom de la chaîne (français en premier).
                     override fun onTracksChanged(tracks: androidx.media3.common.Tracks) {
                         val codes = audioTracks(tracks).mapNotNull { it.third }
@@ -170,7 +156,7 @@ class PlayerActivity : AppCompatActivity() {
                         title.text = if (codes.isEmpty()) name else "$name   🔊 ${Lang.label(codes)}"
                     }
                     override fun onIsPlayingChanged(isPlaying: Boolean) {
-                        if (isPlaying) { error.visibility = View.GONE; tsRetries = 0 }
+                        if (isPlaying) { error.visibility = View.GONE; tsRetries = 0; watchdog.removeCallbacksAndMessages(null) }
                     }
                     // Un direct .ts qui « se termine » = connexion coupée par le serveur : on reconnecte.
                     override fun onPlaybackStateChanged(state: Int) {
@@ -179,6 +165,49 @@ class PlayerActivity : AppCompatActivity() {
                 })
             }
         playCurrent()
+    }
+
+    /** ExoPlayer échoue (erreur, ou pas d'image à temps) : reconnexion, lien suivant, puis VLC. */
+    private fun onExoFail() {
+        watchdog.removeCallbacksAndMessages(null)
+        if (retryTs()) return
+        // Adresse sans extension qui n'était pas du HLS : on la relit comme fichier vidéo.
+        val cur = StreamUrl.split(StreamUrl.alternatives(urls[index]).getOrElse(alt) { urls[index] }).first
+        if (!asFile && StreamUrl.isHls(cur) && !cur.substringBefore('?').lowercase().contains(".m3u")) {
+        asFile = true; playAlt(); return
+        }
+        // Essaie l'adresse de secours de la chaîne avant d'afficher l'erreur.
+        val alts = StreamUrl.alternatives(urls[index])
+        if (alt + 1 < alts.size && !StreamUrl.isWeb(alts[alt + 1])) {
+        alt++
+        asFile = false; playAlt(); return
+        }
+        // ExoPlayer n'y arrive pas : on essaie avec le moteur de VLC.
+        startVlc()
+    }
+
+    /**
+     * Lien muet : pas d'image 12 s après le lancement -> lien suivant. Un seul minuteur à la fois,
+     * annulé à chaque nouveau lien ou changement de chaîne (pas de zap au mauvais moment).
+     */
+    private val watchdog = Handler(Looper.getMainLooper())
+
+    private fun armWatchdog() {
+        watchdog.removeCallbacksAndMessages(null)
+        watchdog.postDelayed({ if (player?.isPlaying != true && vlcLayout.visibility != View.VISIBLE) onExoFail() }, 12_000)
+    }
+
+    /** Bouton « lien suivant » : passe tout de suite à l'adresse suivante de la chaîne. */
+    private fun nextLink() {
+        showControls()
+        if (vlcLayout.visibility == View.VISIBLE || vlcAlt > 0) { nextVlc(); return }
+        val alts = StreamUrl.alternatives(urls.getOrElse(index) { "" })
+        if (alt + 1 < alts.size && !StreamUrl.isWeb(alts[alt + 1])) {
+            alt++; asFile = false; tsRetries = 0; tsAsHls = false
+            val total = alts.count { !StreamUrl.isWeb(it) }
+            android.widget.Toast.makeText(this, getString(R.string.link_n, alt + 1, total), android.widget.Toast.LENGTH_SHORT).show()
+            playAlt()
+        } else startVlc()
     }
 
     private fun playCurrent() {
@@ -240,6 +269,7 @@ class PlayerActivity : AppCompatActivity() {
         val headers = all.filterKeys { !it.equals("User-Agent", true) }
         http?.setUserAgent(agent ?: StreamUrl.USER_AGENT)
         http?.setDefaultRequestProperties(headers)
+        armWatchdog()
         val item = MediaItem.fromUri(url)
         val hls = hlsSources
         if (!asFile && hls != null && (StreamUrl.isHls(url) || url != raw)) p.setMediaSource(hls.createMediaSource(item))
@@ -432,6 +462,7 @@ class PlayerActivity : AppCompatActivity() {
         StreamUrl.alternatives(urls.getOrElse(index) { "" }).filterNot { StreamUrl.isWeb(it) }
 
     private fun startVlc() {
+        watchdog.removeCallbacksAndMessages(null)
         player?.stop()
         retryHandler.removeCallbacksAndMessages(null)
         vlcSession++
@@ -459,7 +490,7 @@ class PlayerActivity : AppCompatActivity() {
             val (raw, headers) = StreamUrl.split(list[vlcAlt])
             val media = org.videolan.libvlc.Media(lib, android.net.Uri.parse(raw))
             val agent = headers.entries.firstOrNull { it.key.equals("User-Agent", true) }?.value
-            media.addOption(":http-user-agent=" + (agent ?: StreamUrl.USER_AGENT))
+            media.addOption(":http-user-agent=" + (agent ?: StreamUrl.VLC_AGENT))
             headers.entries.firstOrNull { it.key.equals("Referer", true) }?.let { media.addOption(":http-referrer=" + it.value) }
             media.setHWDecoderEnabled(true, false)
             mp.setMedia(media)
@@ -535,6 +566,7 @@ class PlayerActivity : AppCompatActivity() {
 
     private fun stopVlc() {
         vlcSession++
+        vlcAlt = 0
         vlcTimeout.removeCallbacksAndMessages(null)
         vlc?.stop()
         if (::vlcLayout.isInitialized) vlcLayout.visibility = View.GONE
@@ -551,6 +583,7 @@ class PlayerActivity : AppCompatActivity() {
     override fun onStop() {
         super.onStop()
         releaseVlc()
+        watchdog.removeCallbacksAndMessages(null)
         retryHandler.removeCallbacksAndMessages(null)
         handler.removeCallbacks(hideControls)
         player?.release()
