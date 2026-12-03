@@ -415,6 +415,8 @@ class MainActivity : AppCompatActivity() {
     private fun useText(text: String) = useChannels(Playlists.noAdult(M3uParser.parse(text)))
 
     private fun useChannels(list: List<Channel>) {
+        // Nouvelle liste : le pays choisi pour l'ancienne ne s'applique plus (sinon 0 chaîne).
+        if (countryFilter != null && list.none { Countries.of(it) == countryFilter }) countryFilter = null
         channels = list
         val sort = Playlists.find(prefs.playlistUrl)?.sortGroups ?: true
         val groups = channels.map { it.group }.distinct()
@@ -430,6 +432,8 @@ class MainActivity : AppCompatActivity() {
         val favs = prefs.favorites
         val hidden = prefs.hidden
         val kept = channels.filterNot { Playlists.channelKey(it) in hidden }
+        // Pays sans aucune chaîne dans cette liste : on ne filtre pas (jamais une liste vide à cause du pays).
+        if (countryFilter != null && kept.none { Countries.of(it) == countryFilter }) countryFilter = null
         val country = countryFilter
         visible = kept.filter { c ->
             (q.isEmpty() || c.name.contains(q, ignoreCase = true)) &&
