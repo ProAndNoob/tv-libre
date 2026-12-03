@@ -145,6 +145,18 @@ object StreamUrl {
         return on("youtube.com") || h == "youtu.be" || on("dailymotion.com")
     }
 
+    /** Flux direct .ts (MPEG-TS en direct, comme les box IPTV). */
+    fun isTs(url: String): Boolean =
+        Regex("""\.(ts|mts|m2ts)$""", RegexOption.IGNORE_CASE)
+            .containsMatchIn(url.substringBefore('|').substringBefore('?').substringBefore('#'))
+
+    /** ".../chaine.ts?x=1" -> ".../chaine.m3u8?x=1" : la plupart des serveurs .ts donnent aussi le HLS. */
+    fun tsToHls(url: String): String {
+        val cut = url.indexOfAny(charArrayOf('?', '#', '|')).let { if (it < 0) url.length else it }
+        val path = url.substring(0, cut)
+        return Regex("""\.(ts|mts|m2ts)$""", RegexOption.IGNORE_CASE).replace(path, ".m3u8") + url.substring(cut)
+    }
+
     fun alternatives(url: String): List<String> = url.split(ALT).map { it.trim() }.filter { it.isNotEmpty() }
 
     fun split(one: String): Pair<String, Map<String, String>> {

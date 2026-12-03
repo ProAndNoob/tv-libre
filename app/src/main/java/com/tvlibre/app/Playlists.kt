@@ -21,15 +21,15 @@ object Playlists {
 
     const val MINE_ID = "mes-chaines"
 
-    /** Version cadeau, à la demande de sab (temporaire, à vider à la mise à jour suivante). */
-    const val GIFT_NAME = "Abdennour (Bibi)"
-    const val GIFT_NAME_AR = "عبد النور"
+    /** Version cadeau : vide dans la version publique (signature SABEG seulement). */
+    const val GIFT_NAME = ""
+    const val GIFT_NAME_AR = ""
 
     /**
-     * Langues gardées dans les playlists proposées : français, arabe, anglais et berbère
-     * (kabyle, tamazight, chleuh, rifain, touareg). Le sport est gardé dans toutes les langues.
+     * Langues gardées dans les playlists proposées : français, arabe et anglais seulement.
+     * Le sport est gardé dans toutes les langues (sans doublon de langue, voir [oneLanguageEach]).
      */
-    val LANGUAGE_URLS = listOf("fra", "ara", "eng", "kab", "tzm", "shi", "rif", "tmh", "taq").map { "$IPTV_ORG/languages/$it.m3u" }
+    val LANGUAGE_URLS = listOf("fra", "ara", "eng").map { "$IPTV_ORG/languages/$it.m3u" }
 
     /** Chaîne de sport (catégorie ou nom) : gardée quelle que soit sa langue. */
     fun isSport(c: Channel): Boolean =
@@ -156,9 +156,117 @@ object Playlists {
 
     /** Nettoie une playlist proposée : une seule BFM, pas de doublon dans un même groupe. */
     fun cleanUp(list: List<Channel>): List<Channel> =
-        onlyOneBfm(noAdult(list))
+        oneLanguageEach(onlyOneBfm(noAdult(list)).filterNot(::isPaid).filter(::interestingCountry))
+            .let { if (Quality.both) withHdVersions(it) else it }
             .distinctBy { it.group + "|" + Tnt.key(it.name) + (if (Quality.both) "|" + Quality.isHd(it) else "") }
             .let { if (Quality.both) Quality.sdThenHd(it) else it }
+
+    /** Chaînes payantes (Eurosport, beIN sauf beIN SPORTS XTRA gratuite, DAZN…) : jamais proposées. */
+    private val paid = Regex("""eurosport|\bbein\b(?!.*\bxtra\b)|\bdazn\b(?!.*pluto)|rmc\s*sport|canal\s*\+\s*sport|sky\s*sports?\b(?!\s*news)""", RegexOption.IGNORE_CASE)
+
+    fun isPaid(c: Channel): Boolean = paid.containsMatchIn(c.name)
+
+    /** Mots de langue ou de pays retirés du nom pour reconnaître une même chaîne en plusieurs langues. */
+    private val LANG_WORDS: Map<String, Int> = buildMap {
+        listOf("fr", "french", "francais", "france", "vf").forEach { put(it, 0) }
+        listOf("ar", "arabic", "arabe", "arabi").forEach { put(it, 1) }
+        listOf("en", "english", "anglais", "uk", "us", "usa").forEach { put(it, 2) }
+        listOf(
+            "de", "deutsch", "deutschland", "german", "es", "espanol", "spanish", "espana", "latino", "latam",
+            "it", "italia", "italiano", "italian", "pt", "portugal", "portugues", "brasil", "br", "tr", "turkce",
+            "turkiye", "turkish", "ru", "russian", "russia", "pl", "polska", "polski", "nl", "nederland",
+            "ro", "romania", "hu", "magyar", "cz", "cesko", "gr", "hellas", "se", "dk", "no", "fi",
+        ).forEach { put(it, 4) }
+    }
+    private val RES_WORDS = setOf("hd", "fhd", "uhd", "sd", "4k")
+
+    private fun words(name: String): List<String> {
+        val noTags = name.replace(Regex("""\(.*?\)|\[.*?]"""), " ")
+        val noAccents = Normalizer.normalize(noTags, Normalizer.Form.NFD).replace(Regex("\\p{M}+"), "")
+        return noAccents.lowercase().split(Regex("[^a-z0-9+]+")).filter { it.isNotEmpty() }
+    }
+
+    /** "Euronews Français" et "Euronews English" -> "euronews". */
+    fun baseName(name: String): String {
+        val w = words(name).filter { it !in RES_WORDS }
+        // Le premier mot fait toujours partie du nom : "France 24 Arabic" -> "france24", "TR Sport" -> "trsport".
+        return (w.take(1) + w.drop(1).filter { it !in LANG_WORDS }).joinToString("")
+    }
+
+    /** Rang de langue : 0 français, 1 arabe, 2 anglais, 3 berbère, 4 autre ; null = inconnu. */
+    fun langRank(c: Channel): Int? {
+        if (c.lang.isNotEmpty()) return c.lang.split(" · ").minOf { l ->
+            when (l) { "FR" -> 0; "AR" -> 1; "EN" -> 2; "BER" -> 3; else -> 4 }
+        }
+        return words(c.name).drop(1).mapNotNull { LANG_WORDS[it] }.minOrNull()
+    }
+
+    /**
+     * Une même chaîne en plusieurs langues (Euronews, France 24, sport…) : on garde la version
+     * française, sinon arabe, sinon anglaise. Les copies de secours et SD/HD de cette langue restent.
+     * Une chaîne de langue inconnue n'est jamais retirée.
+     */
+    fun oneLanguageEach(list: List<Channel>): List<Channel> {
+        val best = HashMap<String, Int>()
+        val firstLang = HashMap<String, String>()
+        val hasUnknown = HashSet<String>()
+        list.forEach { c ->
+            val k = baseName(c.name)
+            val r = langRank(c) ?: run { hasUnknown += k; return@forEach }
+            if (r < (best[k] ?: Int.MAX_VALUE)) { best[k] = r; firstLang[k] = c.lang + "|" + words(c.name).drop(1).filter { it in LANG_WORDS } }
+        }
+        return list.filter { c ->
+            val r = langRank(c) ?: return@filter true
+            val k = baseName(c.name)
+            val b = best[k] ?: return@filter true
+            r == b && (r < 4 || k !in hasUnknown && firstLang[k] == c.lang + "|" + words(c.name).drop(1).filter { it in LANG_WORDS })
+        }
+    }
+
+    /** Pays gardés : monde arabe, Europe, Canada et États-Unis (code pays de l'identifiant iptv-org). */
+    private val COUNTRIES = (
+        "dz ma tn ly mr eh eg sd sa ae qa kw bh om jo lb sy iq ps ye km dj so ca us " +
+            "fr be ch lu mc de at nl it es pt gb uk ie dk se no fi is pl cz sk hu ro bg gr hr si rs ba me mk al " +
+            "cy mt ee lv lt ua by md ru tr ad sm va li xk"
+        ).split(' ').toSet()
+
+    private val football = Regex(
+        """foot|soccer|f[uú]tbol|futebol|calcio|fu(ss|ß)ball|voetbal|\bbola\b|koora|\bgoal|\bliga\b|premier league|serie a|bundesliga|ligue|fifa|uefa|real madrid|bar[cç]a|\bmutv\b|chelsea|liverpool|\blfc\b|juventus|\bmilan\b|\binter\b|\bpsg\b|benfica|porto|galatasaray|fenerbah|be[sş]ikta|\bajax\b|bayern""",
+        RegexOption.IGNORE_CASE,
+    )
+
+    fun isFootball(c: Channel): Boolean = football.containsMatchIn(c.name)
+
+    /** "CNN.us@SD" -> "us" ; "" si inconnu. */
+    fun country(c: Channel): String = c.tvgId.substringBefore('@').substringAfterLast('.', "").lowercase()
+
+    /**
+     * Moins de chaînes de pays lointains (Inde, Afrique de l'Ouest, Amérique latine, Asie…) :
+     * gardées seulement si c'est du football. Pays inconnu (chaînes intégrées) : gardée.
+     */
+    fun interestingCountry(c: Channel): Boolean {
+        val cc = country(c)
+        return cc.isEmpty() || cc in COUNTRIES || isFootball(c)
+    }
+
+    /** Groupes où chaque chaîne a toujours sa version HD (en plus du sport). */
+    val HD_GROUPS = setOf("TNT France", "Algérie")
+
+    /**
+     * TNT France, chaînes algériennes et sport : si une chaîne n'a pas de version HD dans la liste,
+     * on ajoute « Nom HD » (même flux) : le lecteur y prend toujours la meilleure qualité du flux
+     * (HD, Full HD ou 4K selon ce que la chaîne diffuse).
+     */
+    fun withHdVersions(list: List<Channel>): List<Channel> {
+        val hasHd = list.filter { Quality.isHd(it) }.map { it.group + "|" + Tnt.key(it.name) }.toHashSet()
+        return list.flatMap { c ->
+            val k = c.group + "|" + Tnt.key(c.name)
+            if ((c.group in HD_GROUPS || isSport(c)) && !Quality.isHd(c) && k !in hasHd) {
+                hasHd += k
+                listOf(c, c.copy(name = c.name.replace(Regex("""\s+SD\b""", RegexOption.IGNORE_CASE), "") + " HD"))
+            } else listOf(c)
+        }
+    }
 
     /** Une seule chaîne BFM : BFM TV (les autres BFM sont retirées de toutes les listes). */
     fun onlyOneBfm(list: List<Channel>): List<Channel> {
@@ -191,7 +299,10 @@ object Playlists {
     private const val ECHO_REF = "|Referer=https://echorouk.dzsecurity.net/embed/echorouk.php"
     private const val NAHAR = "https://ennahar-live.dzsecurity.net/fullres/EnnaharTV_First"
 
-    /** Uniquement des flux directs (comme une télé), jamais de vidéo YouTube. */
+    /**
+     * Uniquement des flux directs (comme une télé), jamais de vidéo YouTube.
+     * playlist.m3u8 (plusieurs qualités, s'adapte à la connexion) avant chunks.m3u8 (pleine qualité seule).
+     */
     private val algeria: List<Pair<String, List<String>>> = listOf(
         "Programme National (TV1)" to listOf("$RELAY/free/tv1"),
         "Canal Algérie (TV2)" to listOf(
@@ -203,7 +314,7 @@ object Playlists {
         "Coran (TV5)" to listOf("$RELAY/free/tv5"),
         "El Maarifa (TV7)" to listOf("$RELAY/free/tv7"),
         "AL24 News" to listOf("https://cdn.live.easybroadcast.io/abr_corp/66_al24_u4yga6h/playlist.m3u8", "$RELAY/free/al24"),
-        "Ennahar TV" to listOf("$NAHAR/chunks.m3u8$ECHO_REF", "$NAHAR/playlist.m3u8$ECHO_REF", "$DZSEC/EnnaharTV/playlist.m3u8", "$RELAY/free/ennahar"),
+        "Ennahar TV" to listOf("$NAHAR/playlist.m3u8$ECHO_REF", "$NAHAR/chunks.m3u8$ECHO_REF", "$DZSEC/EnnaharTV/playlist.m3u8", "$RELAY/free/ennahar"),
         "Echorouk TV" to listOf("$ECHO/EchoroukTV/playlist.m3u8$ECHO_REF", "$ECHO/EchoroukTV/chunks.m3u8$ECHO_REF", "$DZSEC/EchoroukTV/playlist.m3u8", "$RELAY/echorouk/tv/live.m3u8"),
         "Echorouk News" to listOf("$ECHO/EchoroukNews/playlist.m3u8$ECHO_REF", "$ECHO/EchoroukNews/chunks.m3u8$ECHO_REF", "$DZSEC/EchoroukNews/playlist.m3u8", "$RELAY/echorouk/news/live.m3u8"),
         "El Bilad" to listOf("$RELAY/free/elbilad"),

@@ -11,8 +11,8 @@ android {
         applicationId = "com.tvlibre.app"
         minSdk = 21
         targetSdk = 36
-        versionCode = 19
-        versionName = "1.18"
+        versionCode = 22
+        versionName = "1.21"
     }
 
     buildFeatures {
