@@ -176,7 +176,9 @@ object StreamUrl {
 
     /** Serveur Xtream Codes (adresse + identifiant + mot de passe) -> lien de sa liste M3U. */
     fun xtream(server: String, user: String, pass: String): String? {
-        val s = withScheme(clean(server)).substringBefore("/get.php").substringBefore("/player_api.php").trimEnd('/')
+        // Sans http(s):// : les serveurs Xtream sont presque toujours en http.
+        val raw = clean(server).let { if ("://" in it) it else "http://$it" }
+        val s = withScheme(raw).substringBefore("/get.php").substringBefore("/player_api.php").trimEnd('/')
         if (!s.startsWith("http") || user.isBlank() || pass.isBlank()) return null
         fun enc(v: String) = java.net.URLEncoder.encode(v.trim(), "UTF-8")
         return "$s/get.php?username=${enc(user)}&password=${enc(pass)}&type=m3u_plus&output=ts"
