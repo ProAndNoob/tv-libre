@@ -1,7 +1,14 @@
-import re, sys, urllib.request, urllib.parse
+import re, sys, ssl, urllib.request, urllib.parse
+OUT=[]
+CTX=ssl._create_unverified_context()
 UA={'User-Agent':'Mozilla/5.0'}
 def get(u, n=200000):
-    r=urllib.request.urlopen(urllib.request.Request(u,headers=UA),timeout=15)
+    try:
+        r=urllib.request.urlopen(urllib.request.Request(u,headers=UA),timeout=15)
+    except urllib.error.URLError as e:
+        if 'CERTIFICATE' not in str(e): raise
+        OUT.append('  (cert invalide: '+u[:60]+')')
+        r=urllib.request.urlopen(urllib.request.Request(u,headers=UA),timeout=15,context=CTX)
     return r.geturl(), r.read(n)
 lines=open('playlists/emirats.m3u',encoding='utf-8').read().splitlines()
 i=1
@@ -24,10 +31,13 @@ while i < len(lines):
                 if seg: get(urllib.parse.urljoin(f2,seg[-1]),50000)
             except Exception as e: ok='segfail '+str(e)[:40]
             allv=' '.join(f'{b//1000}k/{r}' for b,r,_ in vs)
-            print(f'::notice title={name}::{ok}|{pick[0]//1000}k|{pick[1]}|{pick[2]}|ALL {allv}')
+            OUT.append(f'{name}::{ok}|{pick[0]//1000}k|{pick[1]}|{pick[2]}|ALL {allv}')
         else:
             seg=[x for x in L if x and not x.startswith('#')]
             if seg: get(urllib.parse.urljoin(final,seg[-1]),50000)
-            print(f'::notice title={name}::single|{url}')
+            OUT.append(f'{name}::single|{url}')
     except Exception as e:
-        print(f'::notice title={name}::DEAD {str(e)[:80]}')
+        OUT.append(f'{name}::DEAD {str(e)[:80]}')
+
+for j in range(0,len(OUT),8):
+    print('::notice title=r%d::'%j + '%0A'.join(OUT[j:j+8]))
