@@ -145,6 +145,28 @@ object StreamCheck {
 object StreamUrl {
     const val ALT = " || "
 
+    /** Comme VLC : certains serveurs IPTV n'acceptent que lui. */
+    const val VLC_AGENT = "VLC/3.0.20 LibVLC/3.0.20"
+
+    /**
+     * Lien GitHub copié depuis la page web (github.com/…/blob/…, gist.github.com/…) :
+     * il renvoie une page HTML, pas le fichier. On le remplace par le lien du fichier brut.
+     */
+    fun rawGithub(url: String): String {
+        val u = url.trim()
+        Regex("""^https?://(www\.)?github\.com/([^/]+)/([^/]+)/(blob|raw)/(.+?)(\?.*)?$""").find(u)?.let { m ->
+            val (_, user, repo, _, path) = m.destructured
+            return "https://raw.githubusercontent.com/$user/$repo/$path"
+        }
+        Regex("""^https?://gist\.github\.com/([^/]+)/([0-9a-fA-F]+)/?(\?.*)?$""").find(u)?.let { m ->
+            return "https://gist.githubusercontent.com/${m.groupValues[1]}/${m.groupValues[2]}/raw"
+        }
+        Regex("""^https?://gist\.github\.com/([0-9a-fA-F]+)/?(\?.*)?$""").find(u)?.let { m ->
+            return "https://gist.githubusercontent.com/anonymous/${m.groupValues[1]}/raw"
+        }
+        return u
+    }
+
     /** Comme un navigateur : certains serveurs refusent les applis inconnues. */
     const val USER_AGENT = "Mozilla/5.0 (Linux; Android 10; TV) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0 Mobile Safari/537.36"
 

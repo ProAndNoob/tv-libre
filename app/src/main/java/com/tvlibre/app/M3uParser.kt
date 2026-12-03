@@ -85,7 +85,12 @@ object M3uParser {
                         if (referer.isNotEmpty()) url += "|Referer=$referer"
                         if (agent.isNotEmpty()) url += "|User-Agent=$agent"
                     }
-                    pending?.let { result += it.copy(url = url) }
+                    // Liste de simples liens (sans #EXTINF) : chaque lien devient une chaîne.
+                    val ch = pending ?: if ("://" in line) Channel(
+                        name = url.substringBefore('|').substringBefore('?').trimEnd('/').substringAfterLast('/').ifBlank { "Chaîne ${result.size + 1}" },
+                        url = "",
+                    ) else null
+                    ch?.let { result += it.copy(url = url) }
                     pending = null
                     referer = ""
                     agent = ""

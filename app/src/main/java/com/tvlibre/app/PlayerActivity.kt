@@ -459,7 +459,7 @@ class PlayerActivity : AppCompatActivity() {
             val (raw, headers) = StreamUrl.split(list[vlcAlt])
             val media = org.videolan.libvlc.Media(lib, android.net.Uri.parse(raw))
             val agent = headers.entries.firstOrNull { it.key.equals("User-Agent", true) }?.value
-            media.addOption(":http-user-agent=" + (agent ?: StreamUrl.USER_AGENT))
+            media.addOption(":http-user-agent=" + (agent ?: StreamUrl.VLC_AGENT))
             headers.entries.firstOrNull { it.key.equals("Referer", true) }?.let { media.addOption(":http-referrer=" + it.value) }
             media.setHWDecoderEnabled(true, false)
             mp.setMedia(media)

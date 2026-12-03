@@ -16,6 +16,7 @@
     <string name="open_file">Ouvrir un fichier .m3u</string>
     <string name="ok">OK</string>
     <string name="cancel">Annuler</string>
+    <string name="not_playlist">ce lien ouvre une page web, pas une playlist</string>
     <string name="stream_checking">Vérification du lien…</string>
     <string name="stream_dead">Lien mort : le serveur ne répond plus. Essaie une autre chaîne.</string>
     <string name="stream_dead_code">Lien mort ou expiré (erreur %1$d). Essaie une autre chaîne.</string>
