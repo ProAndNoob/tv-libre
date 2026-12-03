@@ -41,6 +41,12 @@ jobs:
           ./gradlew assembleDirectRelease
           rm -f "$RUNNER_TEMP/upload.jks"
 
+      - name: Taille de l'APK
+        run: |
+          f=app/build/outputs/apk/direct/release/app-direct-release.apk
+          echo "::notice title=Taille APK::$(du -h $f | cut -f1)"
+          unzip -lv $f | sort -k3 -n -r | head -8 | awk '{print "::notice title=Fichier::" $8 " brut=" $1 " compressé=" $3}'
+
       - name: Vérifier la version Play Store (sans signature)
         run: ./gradlew bundlePlayRelease
 

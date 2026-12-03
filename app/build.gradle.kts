@@ -53,7 +53,11 @@ android {
 
     // FFmpeg et VLC apportent chacun la même bibliothèque C++ : on n'en garde qu'une.
     packaging {
-        jniLibs { pickFirsts += "**/libc++_shared.so" }
+        jniLibs {
+            pickFirsts += "**/libc++_shared.so"
+            // Bibliothèques compressées dans l'APK : fichier à télécharger bien plus petit.
+            useLegacyPackaging = true
+        }
     }
 
     buildTypes {
