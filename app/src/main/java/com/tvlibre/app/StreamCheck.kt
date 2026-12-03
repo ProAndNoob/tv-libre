@@ -100,6 +100,34 @@ object StreamCheck {
         }
     }
 
+    /**
+     * Code HTTP de l'adresse (200, 404…), ou -1 si le serveur ne répond pas du tout.
+     * Sert à dire « lien mort » plutôt que « format non lisible ».
+     */
+    fun httpStatus(full: String): Int = try {
+        val (url, headers) = StreamUrl.split(full)
+        var current = URL(url)
+        var code = -1
+        for (i in 0 until 5) {
+            val conn = (current.openConnection() as HttpURLConnection).apply {
+                connectTimeout = 6_000
+                readTimeout = 8_000
+                instanceFollowRedirects = false
+                setRequestProperty("User-Agent", StreamUrl.USER_AGENT)
+                headers.forEach { (k, v) -> setRequestProperty(k, v) }
+            }
+            code = conn.responseCode
+            val loc = conn.getHeaderField("Location")
+            conn.disconnect()
+            if (code in 300..399 && loc != null) current = URL(current, loc) else break
+        }
+        code
+    } catch (e: java.net.MalformedURLException) {
+        0 // rtmp://, udp://… : impossible à tester ici
+    } catch (e: Exception) {
+        -1
+    }
+
     /** Une playlist HLS doit commencer par #EXTM3U ; une page HTML d'erreur ne compte pas. */
     fun looksLikeStream(url: String, head: String): Boolean {
         val h = head.trimStart()
@@ -143,6 +171,18 @@ object StreamUrl {
         val h = uri.host?.lowercase() ?: return false
         fun on(d: String) = h == d || h.endsWith(".$d")
         return on("youtube.com") || h == "youtu.be" || on("dailymotion.com")
+    }
+
+    /**
+     * Adresses que seul le moteur VLC sait lire : rtmp://, rtsp://, udp://, mms://…
+     * et vieux formats (.avi, .wmv, .asf, .rm). On les envoie directement à VLC.
+     */
+    fun vlcOnly(url: String): Boolean {
+        val u = url.substringBefore('|').trim()
+        val scheme = u.substringBefore("://", "").lowercase()
+        if (scheme.isNotEmpty() && scheme !in setOf("http", "https", "file", "content")) return true
+        return Regex("""\.(avi|wmv|asf|rm|rmvb|vob|mpg|mpeg)$""", RegexOption.IGNORE_CASE)
+            .containsMatchIn(u.substringBefore('?').substringBefore('#'))
     }
 
     /** Flux direct .ts (MPEG-TS en direct, comme les box IPTV). */

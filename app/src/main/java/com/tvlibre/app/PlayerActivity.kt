@@ -26,6 +26,8 @@ import androidx.media3.ui.PlayerView
 
 /**
  * Lecteur plein écran (ExoPlayer / Media3) : HLS (.m3u8), MP4, DASH…
+ * Si ExoPlayer n'y arrive pas, le moteur de VLC (libVLC) prend le relais : rtmp, rtsp, udp,
+ * vieux formats et codecs rares. À la fin, message clair : lien mort ou format illisible.
  * Sur Android TV : touches CH+/CH- ou haut/bas pour changer de chaîne.
  */
 class PlayerActivity : AppCompatActivity() {
@@ -38,6 +40,7 @@ class PlayerActivity : AppCompatActivity() {
 
     private var player: ExoPlayer? = null
     private lateinit var playerView: PlayerView
+    private lateinit var vlcLayout: org.videolan.libvlc.util.VLCVideoLayout
     private lateinit var title: TextView
     private lateinit var error: TextView
     private lateinit var urls: List<String>
@@ -57,6 +60,7 @@ class PlayerActivity : AppCompatActivity() {
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
 
         playerView = findViewById(R.id.playerView)
+        vlcLayout = findViewById(R.id.vlcLayout)
         title = findViewById(R.id.title)
         error = findViewById(R.id.error)
         urls = intent.getStringArrayListExtra(EXTRA_URLS).orEmpty()
@@ -152,20 +156,12 @@ class PlayerActivity : AppCompatActivity() {
                         }
                         // Essaie l'adresse de secours de la chaîne avant d'afficher l'erreur.
                         val alts = StreamUrl.alternatives(urls[index])
-                        if (alt + 1 < alts.size) {
+                        if (alt + 1 < alts.size && !StreamUrl.isWeb(alts[alt + 1])) {
                             alt++
-                            // Dernier secours : le direct de la chaîne sur YouTube (une fois par chaîne).
-                            if (StreamUrl.isWeb(alts[alt])) {
-                                if (webOpened != index) {
-                                    webOpened = index
-                                    try { startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse(alts[alt]))) } catch (_: Exception) {}
-                                }
-                                error.visibility = View.VISIBLE
-                                return
-                            }
                             asFile = false; playAlt(); return
                         }
-                        error.visibility = View.VISIBLE
+                        // ExoPlayer n'y arrive pas : on essaie avec le moteur de VLC.
+                        startVlc()
                     }
                     // Langues audio du flux affichées à côté du nom de la chaîne (français en premier).
                     override fun onTracksChanged(tracks: androidx.media3.common.Tracks) {
@@ -188,7 +184,9 @@ class PlayerActivity : AppCompatActivity() {
     private fun playCurrent() {
         val p = player ?: return
         if (urls.isEmpty()) return
+        stopVlc()
         error.visibility = View.GONE
+        error.setText(R.string.stream_error)
         title.text = names.getOrElse(index) { "" }
         applyQuality(p, title.text.toString())
         alt = 0
@@ -234,8 +232,13 @@ class PlayerActivity : AppCompatActivity() {
 
     private fun playAlt() {
         val p = player ?: return
-        val (raw, headers) = StreamUrl.split(StreamUrl.alternatives(urls[index]).getOrElse(alt) { urls[index] })
+        val (raw, all) = StreamUrl.split(StreamUrl.alternatives(urls[index]).getOrElse(alt) { urls[index] })
+        // rtmp://, udp://, .avi… : ExoPlayer ne sait pas, VLC directement.
+        if (StreamUrl.vlcOnly(raw)) { startVlc(); return }
         val url = if (tsAsHls && StreamUrl.isTs(raw)) StreamUrl.tsToHls(raw) else raw
+        val agent = all.entries.firstOrNull { it.key.equals("User-Agent", true) }?.value
+        val headers = all.filterKeys { !it.equals("User-Agent", true) }
+        http?.setUserAgent(agent ?: StreamUrl.USER_AGENT)
         http?.setDefaultRequestProperties(headers)
         val item = MediaItem.fromUri(url)
         val hls = hlsSources
@@ -414,8 +417,140 @@ class PlayerActivity : AppCompatActivity() {
         outState.putInt(EXTRA_INDEX, index)
     }
 
+    // ---------- Moteur VLC (secours) ----------
+
+    private var libVlc: org.videolan.libvlc.LibVLC? = null
+    private var vlc: org.videolan.libvlc.MediaPlayer? = null
+    private var vlcAlt = 0 // adresse de la chaîne essayée par VLC
+    private var vlcSession = 0 // change à chaque chaîne : ignore les vieux événements
+    private var vlcPlayed = false // l'adresse en cours a déjà montré l'image
+    private var vlcReconnects = 0
+    private val vlcTimeout = Handler(Looper.getMainLooper())
+
+    /** Adresses lisibles de la chaîne (sans YouTube), pour VLC. */
+    private fun vlcCandidates(): List<String> =
+        StreamUrl.alternatives(urls.getOrElse(index) { "" }).filterNot { StreamUrl.isWeb(it) }
+
+    private fun startVlc() {
+        player?.stop()
+        retryHandler.removeCallbacksAndMessages(null)
+        vlcSession++
+        vlcAlt = 0
+        vlcReconnects = 0
+        error.visibility = View.GONE
+        playVlc()
+    }
+
+    private fun playVlc() {
+        val list = vlcCandidates()
+        if (vlcAlt >= list.size) { vlcFailed(); return }
+        val session = vlcSession
+        vlcPlayed = false
+        try {
+            val lib = libVlc ?: org.videolan.libvlc.LibVLC(
+                this, arrayListOf("--network-caching=3000", "--http-reconnect", "--no-stats", "--audio-time-stretch")
+            ).also { libVlc = it }
+            val mp = vlc ?: org.videolan.libvlc.MediaPlayer(lib).also { m ->
+                vlc = m
+                m.attachViews(vlcLayout, null, false, false)
+                m.setEventListener { e -> onVlcEvent(e) }
+            }
+            mp.stop()
+            val (raw, headers) = StreamUrl.split(list[vlcAlt])
+            val media = org.videolan.libvlc.Media(lib, android.net.Uri.parse(raw))
+            val agent = headers.entries.firstOrNull { it.key.equals("User-Agent", true) }?.value
+            media.addOption(":http-user-agent=" + (agent ?: StreamUrl.USER_AGENT))
+            headers.entries.firstOrNull { it.key.equals("Referer", true) }?.let { media.addOption(":http-referrer=" + it.value) }
+            media.setHWDecoderEnabled(true, false)
+            mp.setMedia(media)
+            media.release()
+            vlcLayout.visibility = View.VISIBLE
+            mp.play()
+            // Pas d'image après 20 s : adresse suivante.
+            vlcTimeout.removeCallbacksAndMessages(null)
+            vlcTimeout.postDelayed({ if (session == vlcSession && !vlcPlayed) nextVlc() }, 15_000)
+        } catch (e: Throwable) {
+            // Appareil non pris en charge par VLC (ex. processeur x86) : message d'erreur.
+            vlcFailed()
+        }
+    }
+
+    private fun onVlcEvent(e: org.videolan.libvlc.MediaPlayer.Event) {
+        when (e.type) {
+            org.videolan.libvlc.MediaPlayer.Event.Playing -> {
+                vlcTimeout.removeCallbacksAndMessages(null)
+                vlcPlayed = true
+                vlcReconnects = 0
+                error.visibility = View.GONE
+                title.text = names.getOrElse(index) { "" } + "   (VLC)"
+            }
+            // Direct coupé après avoir marché : on reconnecte (3 fois), sinon adresse suivante.
+            org.videolan.libvlc.MediaPlayer.Event.EncounteredError,
+            org.videolan.libvlc.MediaPlayer.Event.EndReached -> {
+                if (vlcPlayed && vlcReconnects < 3) {
+                    vlcReconnects++
+                    val session = vlcSession
+                    vlcTimeout.removeCallbacksAndMessages(null)
+                    vlcTimeout.postDelayed({ if (session == vlcSession) playVlc() }, 1_000)
+                } else nextVlc()
+            }
+        }
+    }
+
+    private fun nextVlc() {
+        vlcTimeout.removeCallbacksAndMessages(null)
+        vlcReconnects = 0
+        vlcAlt++
+        playVlc()
+    }
+
+    /** Ni ExoPlayer ni VLC : on dit pourquoi (lien mort ou format), puis YouTube si la chaîne en a un. */
+    private fun vlcFailed() {
+        vlcTimeout.removeCallbacksAndMessages(null)
+        vlc?.stop()
+        vlcLayout.visibility = View.GONE
+        val session = vlcSession
+        val first = vlcCandidates().firstOrNull()
+        error.setText(R.string.stream_checking)
+        error.visibility = View.VISIBLE
+        Thread {
+            val code = first?.let { StreamCheck.httpStatus(it) } ?: -1
+            runOnUiThread {
+                if (session != vlcSession || isFinishing || isDestroyed) return@runOnUiThread
+                error.text = when {
+                    code == -1 -> getString(R.string.stream_dead)
+                    code >= 400 -> getString(R.string.stream_dead_code, code)
+                    else -> getString(R.string.stream_format)
+                }
+                error.visibility = View.VISIBLE
+                // Dernier secours : le direct de la chaîne sur YouTube (une fois par chaîne).
+                val web = StreamUrl.alternatives(urls.getOrElse(index) { "" }).firstOrNull { StreamUrl.isWeb(it) }
+                if (web != null && webOpened != index) {
+                    webOpened = index
+                    try { startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse(web))) } catch (_: Exception) {}
+                }
+            }
+        }.start()
+    }
+
+    private fun stopVlc() {
+        vlcSession++
+        vlcTimeout.removeCallbacksAndMessages(null)
+        vlc?.stop()
+        if (::vlcLayout.isInitialized) vlcLayout.visibility = View.GONE
+    }
+
+    private fun releaseVlc() {
+        stopVlc()
+        vlc?.let { it.setEventListener(null); it.detachViews(); it.release() }
+        vlc = null
+        libVlc?.release()
+        libVlc = null
+    }
+
     override fun onStop() {
         super.onStop()
+        releaseVlc()
         retryHandler.removeCallbacksAndMessages(null)
         handler.removeCallbacks(hideControls)
         player?.release()

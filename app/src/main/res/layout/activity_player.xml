@@ -11,6 +11,13 @@
         android:layout_height="match_parent"
         app:show_buffering="always" />
 
+    <!-- Image du moteur VLC, utilisé quand ExoPlayer ne sait pas lire le flux. -->
+    <org.videolan.libvlc.util.VLCVideoLayout
+        android:id="@+id/vlcLayout"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:visibility="gone" />
+
     <TextView
         android:id="@+id/title"
         android:layout_width="wrap_content"
