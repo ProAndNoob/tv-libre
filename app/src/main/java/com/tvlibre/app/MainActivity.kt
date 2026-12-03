@@ -192,7 +192,10 @@ class MainActivity : AppCompatActivity() {
                         errors += e.message ?: e.javaClass.simpleName
                         emptyList()
                     }
-                }.let { if (preset != null) Playlists.cleanUp(if (preset.id == "demo") it else onlyAllowedLanguages(it, downloaded)) else Playlists.mergeDuplicates(Playlists.noAdult(it)) }
+                }.let { if (preset != null) Playlists.cleanUp(if (preset.id == "demo") it else onlyAllowedLanguages(it, downloaded)) else Playlists.mergeDuplicates(Playlists.noAdult(
+                    // Liste d'un pays (iptv-org) : seulement les langues comprises (réglable dans Playlist).
+                    if ("/iptv/countries/" in key && !prefs.allLanguages) onlyAllowedLanguages(it, downloaded) else it
+                )) }
                     .let { if (preset?.id == Playlists.MINE_ID) Playlists.arrange(it) else it }
             }
             // Le lien est une chaîne (flux vidéo ou .m3u8), pas une liste : on la lit.
@@ -240,11 +243,12 @@ class MainActivity : AppCompatActivity() {
      * Les chaînes intégrées à l'appli sont toujours gardées. Sans réseau : rien n'est retiré.
      */
     private fun onlyAllowedLanguages(list: List<Channel>, downloaded: MutableMap<String, List<Channel>>): List<Channel> {
-        val byLang = try {
-            Playlists.LANGUAGE_URLS.associateWith { downloaded.getOrPut(it) { M3uParser.parse(download(it)) } }
-        } catch (e: Exception) {
-            return list
-        }
+        // Une liste de langue introuvable (ex. pas de chaîne rifaine) ne bloque pas les autres.
+        val byLang = Playlists.LANGUAGE_URLS.mapNotNull { u ->
+            runCatching { u to downloaded.getOrPut(u) { M3uParser.parse(download(u)) } }.getOrNull()
+        }.toMap()
+        // Sans réseau : rien n'est retiré.
+        if (byLang.keys.none { it.endsWith("/fra.m3u") || it.endsWith("/ara.m3u") || it.endsWith("/eng.m3u") }) return list
         val allowed = byLang.values.flatten()
         // Langues de chaque chaîne (par adresse ou par identifiant), pour les afficher dans la liste.
         val langOfUrl = HashMap<String, MutableSet<String>>()
@@ -364,13 +368,19 @@ class MainActivity : AppCompatActivity() {
         val counts = channels.groupingBy { Countries.of(it) }.eachCount().filterKeys { it.isNotEmpty() }
         val codes = counts.keys.sortedWith(compareBy({ Countries.order(it) }, { -(counts[it] ?: 0) }))
         val labels = listOf(getString(R.string.all_countries) + " (${channels.size})") +
-            codes.map { "${Countries.name(it)} (${counts[it]})" }
+            codes.map { "${Countries.name(it)} (${counts[it]})" } + getString(R.string.load_country)
         AlertDialog.Builder(this)
             .setTitle(R.string.by_country_title)
             .setSingleChoiceItems(labels.toTypedArray(), codes.indexOf(countryFilter) + 1) { d, i ->
                 d.dismiss()
-                countryFilter = if (i == 0) null else codes[i - 1]
-                showCategory(category.selectedItemPosition.coerceAtLeast(0))
+                when {
+                    // Pays absent de la liste actuelle : on charge ses chaînes.
+                    i == labels.size - 1 -> { countryFilter = null; chooseCountry() }
+                    else -> {
+                        countryFilter = if (i == 0) null else codes[i - 1]
+                        showCategory(category.selectedItemPosition.coerceAtLeast(0))
+                    }
+                }
             }
             .show()
     }
@@ -670,8 +680,16 @@ class MainActivity : AppCompatActivity() {
         val list = StreamUrl.SHORT_CODES.entries.toList()
         AlertDialog.Builder(this)
             .setTitle(R.string.by_country)
-            .setItems(list.map { "${it.value}   (${it.key})" }.toTypedArray()) { _, i ->
-                load(StreamUrl.shortCode(list[i].key)!!)
+            .setItems((list.map { "${it.value}   (${it.key})" } + getString(
+                if (prefs.allLanguages) R.string.langs_all else R.string.langs_mine
+            )).toTypedArray()) { _, i ->
+                if (i == list.size) {
+                    prefs.allLanguages = !prefs.allLanguages
+                    chooseCountry()
+                } else {
+                    countryFilter = null
+                    load(StreamUrl.shortCode(list[i].key)!!)
+                }
             }
             .show()
     }
