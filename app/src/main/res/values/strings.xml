@@ -62,7 +62,9 @@
     <string name="channel_list">Liste des chaînes</string>
     <string name="update_title">Nouvelle version disponible</string>
     <string name="update_message">Une mise à jour de TV Libre est en ligne. Télécharge-la puis installe-la par-dessus : tes chaînes et favoris sont gardés.</string>
-    <string name="update_now">Télécharger</string>
+    <string name="update_now">Installer maintenant</string>
+    <string name="update_progress">Téléchargement de la mise à jour… %1$d %%</string>
+    <string name="update_allow">Autorisez TV Libre à installer des applis, puis revenez : la mise à jour continue toute seule.</string>
     <string name="update_later">Plus tard</string>
     <string name="update_no_browser">Ouvre Downloader et tape le code 5082500 pour installer la mise à jour.</string>
     <string name="signature" translatable="false">SABEG</string>
