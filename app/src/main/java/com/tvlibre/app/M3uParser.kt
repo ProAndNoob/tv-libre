@@ -78,8 +78,9 @@ object M3uParser {
                 line.startsWith("#EXTVLCOPT:http-user-agent=", ignoreCase = true) ->
                     agent = line.substringAfter('=').trim()
                 line.startsWith("#") -> Unit // autres directives ignorées
+                line.startsWith("```") -> Unit // reste d'un copier-coller depuis un message
                 else -> {
-                    var url = line
+                    var url = if ('|' in line || " || " in line) line.trim('`') else StreamUrl.clean(line)
                     if ('|' !in line) {
                         if (referer.isNotEmpty()) url += "|Referer=$referer"
                         if (agent.isNotEmpty()) url += "|User-Agent=$agent"
