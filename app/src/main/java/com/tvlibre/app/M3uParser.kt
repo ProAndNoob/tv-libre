@@ -47,6 +47,7 @@ object M3uParser {
         val result = mutableListOf<Channel>()
         var pending: Channel? = null
         var referer = ""
+        var agent = ""
 
         for (raw in text.lineSequence()) {
             val line = raw.trim()
@@ -73,12 +74,20 @@ object M3uParser {
                 }
                 line.startsWith("#EXTVLCOPT:http-referrer=", ignoreCase = true) ->
                     referer = line.substringAfter('=').trim()
+                // Comme VLC : navigateur imposé par la playlist pour certains serveurs.
+                line.startsWith("#EXTVLCOPT:http-user-agent=", ignoreCase = true) ->
+                    agent = line.substringAfter('=').trim()
                 line.startsWith("#") -> Unit // autres directives ignorées
                 else -> {
-                    val url = if (referer.isNotEmpty() && '|' !in line) "$line|Referer=$referer" else line
+                    var url = line
+                    if ('|' !in line) {
+                        if (referer.isNotEmpty()) url += "|Referer=$referer"
+                        if (agent.isNotEmpty()) url += "|User-Agent=$agent"
+                    }
                     pending?.let { result += it.copy(url = url) }
                     pending = null
                     referer = ""
+                    agent = ""
                 }
             }
         }

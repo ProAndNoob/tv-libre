@@ -11,8 +11,11 @@ android {
         applicationId = "com.tvlibre.app"
         minSdk = 21
         targetSdk = 36
-        versionCode = 23
-        versionName = "1.22"
+        versionCode = 24
+        versionName = "1.23"
+        // Moteur VLC en version ARM 32 bits seulement (APK ~2 fois plus léger) : elle tourne aussi
+        // sur presque tous les appareils 64 bits (Fire TV, box, téléphones).
+        ndk { abiFilters += listOf("armeabi-v7a") }
     }
 
     buildFeatures {
@@ -49,6 +52,15 @@ android {
         }
     }
 
+    // FFmpeg et VLC apportent chacun la même bibliothèque C++ : on n'en garde qu'une.
+    packaging {
+        jniLibs {
+            pickFirsts += "**/libc++_shared.so"
+            // Bibliothèques compressées dans l'APK : fichier à télécharger bien plus petit.
+            useLegacyPackaging = true
+        }
+    }
+
     buildTypes {
         release {
             isMinifyEnabled = false
@@ -70,6 +82,8 @@ dependencies {
     implementation("androidx.media3:media3-ui:$media3")
     // Décodeur audio FFmpeg : son des chaînes en MP2 / AC3 (EPTV…) que le téléphone ne sait pas lire.
     implementation("org.jellyfin.media3:media3-ffmpeg-decoder:1.5.0+1")
+    // Moteur de VLC (secours) : rtmp, rtsp, udp, vieux formats, codecs rares.
+    implementation("org.videolan.android:libvlc-all:3.6.5")
 
     implementation("androidx.appcompat:appcompat:1.7.0")
     implementation("androidx.recyclerview:recyclerview:1.3.2")

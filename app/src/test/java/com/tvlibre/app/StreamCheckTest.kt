@@ -12,4 +12,13 @@ class StreamCheckTest {
         assertFalse(StreamCheck.looksLikeStream("https://a/b.m3u8?token=1", "{\"error\":1}"))
         assertTrue(StreamCheck.looksLikeStream("https://a/b.mpd", "<?xml version"))
     }
+
+    @Test
+    fun vlcOnlyForRtmpUdpAndOldFormats() {
+        assertTrue(StreamUrl.vlcOnly("rtmp://a/live/x"))
+        assertTrue(StreamUrl.vlcOnly("udp://@239.0.0.1:1234"))
+        assertTrue(StreamUrl.vlcOnly("http://a/film.avi"))
+        assertFalse(StreamUrl.vlcOnly("https://a/b.m3u8|Referer=https://x/"))
+        assertFalse(StreamUrl.vlcOnly("http://a/live.ts"))
+    }
 }

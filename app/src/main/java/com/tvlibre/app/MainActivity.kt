@@ -503,6 +503,8 @@ class MainActivity : AppCompatActivity() {
             .setPositiveButton(R.string.ok) { _, _ ->
                 val url = input.text.toString().trim()
                 when {
+                    // rtmp://, rtsp://, udp://, .avi… : une chaîne lue par le moteur VLC.
+                    StreamUrl.vlcOnly(url) && "://" in url -> playSingle(url.substringAfterLast('/').substringBefore('?').ifBlank { url }, url)
                     !url.startsWith("http") -> Unit
                     // Lien direct .ts / .mp4… : c'est une chaîne, pas une playlist.
                     StreamUrl.isDirectVideo(url) -> playSingle(url.substringAfterLast('/').substringBefore('?'), url)

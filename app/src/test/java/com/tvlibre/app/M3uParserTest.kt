@@ -32,7 +32,7 @@ class M3uParserTest {
 
         assertEquals("Sans Virgule", ch[1].name)
         assertEquals("Autres", ch[1].group)
-        assertEquals("http://exemple.com/b.m3u8", ch[1].url)
+        assertEquals("http://exemple.com/b.m3u8|User-Agent=Mozilla", ch[1].url)
 
         assertEquals("Dessins, animés".substringAfterLast(", "), ch[2].name.substringAfterLast(", "))
         assertEquals("Enfants", ch[2].group)
