@@ -84,7 +84,7 @@ class MainActivity : AppCompatActivity() {
         category = findViewById(R.id.category)
         status = findViewById(R.id.status)
 
-        adapter = ChannelAdapter(onClick = ::play, onStar = ::toggleFavorite)
+        adapter = ChannelAdapter(onClick = ::play, onStar = ::toggleFavorite, onMenu = ::channelMenu)
         findViewById<RecyclerView>(R.id.list).apply {
             layoutManager = LinearLayoutManager(this@MainActivity)
             adapter = this@MainActivity.adapter
@@ -351,7 +351,9 @@ class MainActivity : AppCompatActivity() {
         val q = search.text.toString().trim()
         val pos = category.selectedItemPosition.coerceAtLeast(0)
         val favs = prefs.favorites
-        visible = channels.filter { c ->
+        val hidden = prefs.hidden
+        val kept = channels.filterNot { Playlists.channelKey(it) in hidden }
+        visible = kept.filter { c ->
             (q.isEmpty() || c.name.contains(q, ignoreCase = true)) &&
                 when (pos) {
                     0 -> true
@@ -359,7 +361,7 @@ class MainActivity : AppCompatActivity() {
                     else -> c.group == categories.getOrNull(pos)
                 }
         }
-        status.text = getString(R.string.count, visible.size, channels.size)
+        status.text = getString(R.string.count, visible.size, kept.size)
         adapter.submit(visible, favs)
     }
 
@@ -397,9 +399,33 @@ class MainActivity : AppCompatActivity() {
         applyFilter()
     }
 
+    /** Appui long sur une chaîne : favori ou suppression. */
+    private fun channelMenu(c: Channel) {
+        val fav = c.url in prefs.favorites
+        val items = arrayOf(getString(if (fav) R.string.menu_unfav else R.string.menu_fav), getString(R.string.menu_delete))
+        AlertDialog.Builder(this)
+            .setTitle(c.name)
+            .setItems(items) { _, which ->
+                if (which == 0) toggleFavorite(c)
+                else {
+                    prefs.hide(Playlists.channelKey(c))
+                    Toast.makeText(this, R.string.deleted, Toast.LENGTH_SHORT).show()
+                    applyFilter()
+                }
+            }
+            .show()
+    }
+
+    private fun restoreDeleted() {
+        prefs.hidden = emptySet()
+        Toast.makeText(this, R.string.restored, Toast.LENGTH_SHORT).show()
+        applyFilter()
+    }
+
     private fun choosePlaylist() {
         val labels = Playlists.presets.map { it.label } +
-            getString(R.string.custom_url) + getString(R.string.open_file) + getString(R.string.dedication)
+            getString(R.string.custom_url) + getString(R.string.open_file) + getString(R.string.dedication) +
+            getString(R.string.restore_deleted, prefs.hidden.size)
         AlertDialog.Builder(this)
             .setTitle(R.string.playlist)
             .setItems(labels.toTypedArray()) { _, which ->
@@ -407,7 +433,8 @@ class MainActivity : AppCompatActivity() {
                     which < Playlists.presets.size -> load(Playlists.presets[which].id)
                     which == Playlists.presets.size -> askCustomUrl()
                     which == Playlists.presets.size + 1 -> openFile.launch(arrayOf("*/*"))
-                    else -> askDedication()
+                    which == Playlists.presets.size + 2 -> askDedication()
+                    else -> restoreDeleted()
                 }
             }
             .show()

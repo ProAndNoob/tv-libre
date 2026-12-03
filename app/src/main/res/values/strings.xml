@@ -8,8 +8,8 @@
     <string name="count">%1$d chaîne(s) sur %2$d</string>
     <string name="categories">Catégories</string>
     <string name="dedication">✎ Dédicace (prénom en bas à droite)</string>
-    <string name="dedication_ar_hint">بالعربية (en haut au milieu) : عبد النور (بيبي)</string>
-    <string name="dedication_hint">Ex. : Abdennour (Bibi) — laisser vide pour retirer</string>
+    <string name="dedication_ar_hint">بالعربية (en haut au milieu)</string>
+    <string name="dedication_hint">Un prénom — laisser vide pour retirer</string>
     <string name="category_hint">Télécommande : ◀ = choisir une catégorie, ⏪ ⏩ = catégorie précédente / suivante</string>
     <string name="playlist">Playlist</string>
     <string name="custom_url">URL personnalisée</string>
@@ -19,6 +19,12 @@
     <string name="stream_error">Flux indisponible pour le moment. Essaie une autre chaîne.</string>
     <string name="fav_added">Ajoutée aux favoris</string>
     <string name="fav_removed">Retirée des favoris</string>
+    <string name="menu_fav">★ Ajouter aux favoris</string>
+    <string name="menu_unfav">☆ Retirer des favoris</string>
+    <string name="menu_delete">🗑 Supprimer cette chaîne</string>
+    <string name="deleted">Chaîne supprimée (Playlist → ♻ pour la remettre)</string>
+    <string name="restore_deleted">♻ Remettre les chaînes supprimées (%1$d)</string>
+    <string name="restored">Chaînes supprimées remises</string>
     <string name="quality">Qualité : %1$s</string>
     <string name="quality_help">Qualité %1$s (SD = bas débit, HD = haute qualité, Auto = selon ta connexion)</string>
     <string name="empty_hint">TV Libre ne fournit aucune chaîne. Appuie sur « Playlist » pour ajouter ta playlist M3U (lien ou fichier).</string>

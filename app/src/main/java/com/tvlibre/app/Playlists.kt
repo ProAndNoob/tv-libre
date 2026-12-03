@@ -156,7 +156,7 @@ object Playlists {
 
     /** Nettoie une playlist proposée : une seule BFM, pas de doublon dans un même groupe. */
     fun cleanUp(list: List<Channel>): List<Channel> =
-        oneLanguageEach(onlyOneBfm(noAdult(list)).filterNot(::isPaid).filter(::interestingCountry))
+        oneLanguageEach(onlyOneBfm(noAdult(list)).filterNot(::isPaid))
             .let { if (Quality.both) withHdVersions(it) else it }
             .distinctBy { it.group + "|" + Tnt.key(it.name) + (if (Quality.both) "|" + Quality.isHd(it) else "") }
             .let { if (Quality.both) Quality.sdThenHd(it) else it }
@@ -248,6 +248,9 @@ object Playlists {
         val cc = country(c)
         return cc.isEmpty() || cc in COUNTRIES || isFootball(c)
     }
+
+    /** Identifiant stable d'une chaîne (catégorie + nom), pour les chaînes supprimées par l'utilisateur. */
+    fun channelKey(c: Channel): String = c.group + "|" + Tnt.key(c.name)
 
     /** Groupes où chaque chaîne a toujours sa version HD (en plus du sport). */
     val HD_GROUPS = setOf("TNT France", "Algérie")
