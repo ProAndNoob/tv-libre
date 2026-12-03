@@ -50,6 +50,10 @@
     <string name="delete_group_confirm">Supprimer les %2$d chaînes de « %1$s » ?</string>
     <string name="deleted">Chaîne supprimée (Playlist → ♻ pour la remettre)</string>
     <string name="restore_deleted">♻ Remettre les chaînes supprimées (%1$d)</string>
+    <string name="languages_all">🌐 Afficher toutes les langues</string>
+    <string name="languages_mine">🌐 Seulement français, arabe, anglais</string>
+    <string name="languages_mine_on">Seulement français, arabe, anglais (+ football)</string>
+    <string name="languages_all_on">Toutes les langues affichées</string>
     <string name="restored">Chaînes supprimées remises</string>
     <string name="quality">Qualité : %1$s</string>
     <string name="quality_help">Qualité %1$s (SD = bas débit, HD = haute qualité, Auto = selon ta connexion)</string>

@@ -429,7 +429,9 @@ class MainActivity : AppCompatActivity() {
         val pos = category.selectedItemPosition.coerceAtLeast(0)
         val favs = prefs.favorites
         val hidden = prefs.hidden
+        val preset = Playlists.find(prefs.playlistUrl) != null
         val kept = channels.filterNot { Playlists.channelKey(it) in hidden }
+            .let { if (preset && prefs.myLanguagesOnly) Playlists.onlyMyLanguages(it) else it }
         val country = countryFilter
         visible = kept.filter { c ->
             (q.isEmpty() || c.name.contains(q, ignoreCase = true)) &&
@@ -592,7 +594,8 @@ class MainActivity : AppCompatActivity() {
     private fun choosePlaylistAll() {
         val labels = Playlists.presets.map { it.label } +
             getString(R.string.custom_url) + getString(R.string.by_country) + getString(R.string.xtream) + getString(R.string.open_file) + getString(R.string.dedication) +
-            getString(R.string.restore_deleted, prefs.hidden.size)
+            getString(R.string.restore_deleted, prefs.hidden.size) +
+            getString(if (prefs.myLanguagesOnly) R.string.languages_all else R.string.languages_mine)
         AlertDialog.Builder(this)
             .setTitle(R.string.playlist)
             .setItems(labels.toTypedArray()) { _, which ->
@@ -603,7 +606,12 @@ class MainActivity : AppCompatActivity() {
                     which == Playlists.presets.size + 2 -> askXtream()
                     which == Playlists.presets.size + 3 -> openFile.launch(arrayOf("*/*"))
                     which == Playlists.presets.size + 4 -> askDedication()
-                    else -> restoreDeleted()
+                    which == Playlists.presets.size + 5 -> restoreDeleted()
+                    else -> {
+                        prefs.myLanguagesOnly = !prefs.myLanguagesOnly
+                        Toast.makeText(this, if (prefs.myLanguagesOnly) R.string.languages_mine_on else R.string.languages_all_on, Toast.LENGTH_SHORT).show()
+                        applyFilter()
+                    }
                 }
             }
             .show()

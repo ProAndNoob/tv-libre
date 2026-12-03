@@ -65,6 +65,11 @@ class Prefs(context: Context) {
         get() = sp.getStringSet("hidden", emptySet())!!.toSet()
         set(v) = sp.edit().putStringSet("hidden", v).apply()
 
+    /** Seulement les chaînes en français, arabe ou anglais (le football reste) ; activé par défaut. */
+    var myLanguagesOnly: Boolean
+        get() = sp.getBoolean("myLanguagesOnly", true)
+        set(v) = sp.edit().putBoolean("myLanguagesOnly", v).apply()
+
     fun hide(key: String) { hidden = hidden + key }
 
     /**
