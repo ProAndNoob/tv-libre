@@ -451,17 +451,73 @@ class MainActivity : AppCompatActivity() {
     /** Appui long sur une chaîne : favori ou suppression. */
     private fun channelMenu(c: Channel) {
         val fav = c.url in prefs.favorites
-        val items = arrayOf(getString(if (fav) R.string.menu_unfav else R.string.menu_fav), getString(R.string.menu_delete))
+        val items = arrayOf(
+            getString(if (fav) R.string.menu_unfav else R.string.menu_fav),
+            getString(R.string.menu_delete),
+            getString(R.string.menu_delete_many),
+            getString(R.string.menu_delete_group, c.group),
+        )
         AlertDialog.Builder(this)
             .setTitle(c.name)
             .setItems(items) { _, which ->
-                if (which == 0) toggleFavorite(c)
-                else {
-                    prefs.hide(Playlists.channelKey(c))
-                    Toast.makeText(this, R.string.deleted, Toast.LENGTH_SHORT).show()
-                    applyFilter()
+                when (which) {
+                    0 -> toggleFavorite(c)
+                    1 -> {
+                        prefs.hide(Playlists.channelKey(c))
+                        Toast.makeText(this, R.string.deleted, Toast.LENGTH_SHORT).show()
+                        applyFilter()
+                    }
+                    2 -> deleteMany(c)
+                    else -> confirmDeleteGroup(c.group)
                 }
             }
+            .show()
+    }
+
+    /**
+     * Supprimer plusieurs chaînes d'un coup : liste à cocher (au doigt ou à la télécommande)
+     * des chaînes affichées, puis « Supprimer ».
+     */
+    private fun deleteMany(first: Channel) {
+        val list = visible
+        if (list.isEmpty()) return
+        val checked = BooleanArray(list.size) { list[it] == first }
+        val dialog = AlertDialog.Builder(this)
+            .setTitle(R.string.delete_many_title)
+            .setMultiChoiceItems(list.map { it.name }.toTypedArray(), checked) { _, i, on -> checked[i] = on }
+            .setPositiveButton(R.string.delete_selected) { _, _ ->
+                val keys = list.filterIndexed { i, _ -> checked[i] }.map { Playlists.channelKey(it) }
+                if (keys.isEmpty()) return@setPositiveButton
+                prefs.hidden = prefs.hidden + keys
+                Toast.makeText(this, getString(R.string.deleted_many, keys.size), Toast.LENGTH_LONG).show()
+                applyFilter()
+            }
+            .setNeutralButton(R.string.select_all, null)
+            .setNegativeButton(R.string.cancel, null)
+            .create()
+        dialog.setOnShowListener {
+            // « Tout cocher » / « Tout décocher » sans fermer la liste.
+            dialog.getButton(AlertDialog.BUTTON_NEUTRAL).setOnClickListener {
+                val all = !checked.all { it }
+                checked.fill(all)
+                val lv = dialog.listView
+                for (i in checked.indices) lv.setItemChecked(i, all)
+            }
+        }
+        dialog.show()
+    }
+
+    /** Supprimer toute une catégorie (après confirmation). */
+    private fun confirmDeleteGroup(group: String) {
+        val keys = channels.filter { it.group == group }.map { Playlists.channelKey(it) }
+        AlertDialog.Builder(this)
+            .setMessage(getString(R.string.delete_group_confirm, group, keys.size))
+            .setPositiveButton(R.string.delete_selected) { _, _ ->
+                prefs.hidden = prefs.hidden + keys
+                Toast.makeText(this, getString(R.string.deleted_many, keys.size), Toast.LENGTH_LONG).show()
+                applyFilter()
+            }
+            .setNegativeButton(R.string.cancel, null)
             .show()
     }
 

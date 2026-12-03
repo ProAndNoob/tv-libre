@@ -29,6 +29,13 @@
     <string name="menu_fav">★ Ajouter aux favoris</string>
     <string name="menu_unfav">☆ Retirer des favoris</string>
     <string name="menu_delete">🗑 Supprimer cette chaîne</string>
+    <string name="menu_delete_many">🗑 Supprimer plusieurs chaînes…</string>
+    <string name="menu_delete_group">🗑 Supprimer toute la catégorie « %1$s »</string>
+    <string name="delete_many_title">Cochez les chaînes à supprimer</string>
+    <string name="delete_selected">Supprimer</string>
+    <string name="select_all">Tout cocher</string>
+    <string name="deleted_many">%1$d chaînes supprimées (Playlist → ♻ pour les remettre)</string>
+    <string name="delete_group_confirm">Supprimer les %2$d chaînes de « %1$s » ?</string>
     <string name="deleted">Chaîne supprimée (Playlist → ♻ pour la remettre)</string>
     <string name="restore_deleted">♻ Remettre les chaînes supprimées (%1$d)</string>
     <string name="restored">Chaînes supprimées remises</string>
