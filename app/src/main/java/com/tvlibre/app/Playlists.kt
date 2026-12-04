@@ -118,6 +118,97 @@ object Playlists {
         "beinsportsxtra", "redbulltv",
     )
 
+    /** Sport gratuit officiel (chaînes publiques et chaînes gratuites financées par la pub), en tête du sport. */
+    const val SPORT_URL = "builtin:sport"
+    val SPORT_M3U: String = """#EXTM3U
+#EXTINF:-1 group-title="$SPORT_GROUP",beIN SPORTS XTRA
+https://bein-xtra-bein.amagi.tv/playlist.m3u8
+#EXTINF:-1 group-title="$SPORT_GROUP",KTV Sport
+https://kwtspta.cdn.mangomolo.com/sp/smil:sp.stream.smil/chunklist.m3u8
+#EXTINF:-1 group-title="$SPORT_GROUP",KTV Sport Plus
+https://kwtsplta.cdn.mangomolo.com/spl/smil:spl.stream.smil/chunklist.m3u8
+#EXTINF:-1 group-title="$SPORT_GROUP",Africa 24 Sport
+https://africa24.vedge.infomaniak.com/livecast/ik:africa24sport/manifest.m3u8
+#EXTINF:-1 group-title="$SPORT_GROUP",Eurovision Sport
+https://amg26268-amg26268c34-amgplt0018.playout.now3.amagi.tv/ts-us-e2-n1/playlist/amg26268-amg26268c34-amgplt0018/playlist.m3u8
+#EXTINF:-1 group-title="$SPORT_GROUP",CBS Sports Golazo
+https://dai.google.com/linear/hls/event/7f3Wv6f7QEKfQna22jHqLQ/master.m3u8
+#EXTINF:-1 group-title="$SPORT_GROUP",talkSPORT
+https://af7a8b4e.wurl.com/master/f36d25e7e52f1ba8d7e56eb859c636563214f541/TEctZ2JfdGFsa1NQT1JUX0hMUw/playlist.m3u8
+#EXTINF:-1 group-title="$SPORT_GROUP",Tennis Channel International
+https://cdn-uw2-prod.tsv2.amagi.tv/linear/amg01444-tennischannelth-tennischnlintl-lggb/playlist.m3u8
+#EXTINF:-1 group-title="$SPORT_GROUP",Fight Network
+https://d12a2vxqkkh1bo.cloudfront.net/hls/main.m3u8
+#EXTINF:-1 group-title="$SPORT_GROUP",Racer Select
+https://amg00378-amg00378c4-freelivesports-emea-5637.playouts.now.amagi.tv/playlist.m3u8
+"""
+
+    /** Familles de sport, dans l'ordre d'affichage. */
+    val SPORT_FAMILIES: List<Pair<String, Regex>> = listOf(
+        "Football" to Regex("""foot|golazo|soccer|\bgoal|kora|كرة""", RegexOption.IGNORE_CASE),
+        "Chaînes arabes" to Regex("""\bktv\b|oman|bahrain|dubai|\bad sports|abu dhabi|saudi|\bssc\b|sharjah|qatar|alkass|al kass|عمان|الكويت|دبي""", RegexOption.IGNORE_CASE),
+        "Tennis" to Regex("""tennis""", RegexOption.IGNORE_CASE),
+        "Basket" to Regex("""\bnba\b|basket""", RegexOption.IGNORE_CASE),
+        "Combat" to Regex("""fight|boxing|boxe|\bufc\b|wrestl|\bmma\b|combat|\bwwe\b|karate|judo""", RegexOption.IGNORE_CASE),
+        "Moteur" to Regex("""racer|racing|motor|mavtv|\bf1\b|nascar|speed|rally|moto""", RegexOption.IGNORE_CASE),
+        "Golf" to Regex("""golf""", RegexOption.IGNORE_CASE),
+        "Équitation" to Regex("""equidia|horse|cheval""", RegexOption.IGNORE_CASE),
+    )
+    const val MULTISPORT = "Multisport"
+
+    fun sportFamily(name: String): String =
+        SPORT_FAMILIES.firstOrNull { it.second.containsMatchIn(name) }?.first ?: MULTISPORT
+
+    /**
+     * Range les chaînes de sport par famille (« Sport · Football », « Sport · Tennis »…).
+     * Aucune chaîne n'est retirée ; les autres chaînes gardent leur place.
+     */
+    fun sportByFamily(list: List<Channel>): List<Channel> {
+        val idx = list.indices.filter { list[it].group == SPORT_GROUP || isSport(list[it]) }
+        if (idx.isEmpty()) return list
+        val order = SPORT_FAMILIES.map { it.first } + MULTISPORT
+        val sorted = idx.map { list[it] }.map { it to sportFamily(it.name) }
+            .sortedBy { order.indexOf(it.second) }
+            .map { (c, f) -> c.copy(group = "Sport · $f") }
+        return list.toMutableList().also { out -> idx.forEachIndexed { i, j -> out[j] = sorted[i] } }
+    }
+
+    /** Catégories devinées d'après le nom d'une chaîne ajoutée (après le sport). */
+    private val AUTO_GENRES: List<Pair<String, Regex>> = listOf(
+        "Religion" to Regex("""quran|qur'an|coran|sunnah|makkah|mecque|madinah|islam|iqraa|القرآن|السنة|church|catholi|ktotv""", RegexOption.IGNORE_CASE),
+        "Info" to Regex("""news|info|actu|jazeera|euronews|france ?24|bfm|cnews|lci|cnn|bbc|sky ?news|akhbar|الأخبار|إخبارية""", RegexOption.IGNORE_CASE),
+        "Enfants" to Regex("""kids|enfant|junior|cartoon|toon|gulli|baraem|majid|spacetoon|jeem|disney|nickelodeon|أطفال""", RegexOption.IGNORE_CASE),
+        "Films" to Regex("""movie|film|cin[eé]|cinema|aflam|أفلام|series|séries|drama|دراما""", RegexOption.IGNORE_CASE),
+        "Musique" to Regex("""music|musique|mezzo|trace|mtv|hits|rotana clip|أغاني|radio""", RegexOption.IGNORE_CASE),
+        "Documentaires" to Regex("""docu|nature|histoire|history|geo|wild|national geographic|discovery|وثائقي""", RegexOption.IGNORE_CASE),
+    )
+
+    /** Marques de chaînes de sport sans le mot « sport » dans le nom. */
+    private val SPORT_NAMES = Regex("""\bbein\b|alkass|al kass|\bssc\b|red ?bull|\bespn\b|\bdazn\b|arryadia|الرياضية""", RegexOption.IGNORE_CASE)
+
+    /** Pays deviné d'après l'adresse (.dz, .fr…) ou le nom ; "" si inconnu. */
+    fun guessCountry(name: String, url: String): String {
+        val host = url.substringAfter("://").substringBefore('/').substringBefore(':').lowercase()
+        val tld = host.substringAfterLast('.', "")
+        if (tld.length == 2 && tld !in setOf("tv", "io", "me", "co", "cc", "to", "ly", "fm", "gg")) return if (tld == "gb") "uk" else tld
+        return Countries.of(Channel(name, url))
+    }
+
+    /**
+     * Classeur automatique d'une chaîne ajoutée : famille de sport, sinon catégorie
+     * (Info, Religion, Enfants…), sinon « [fallback] » ; le pays est mis dans l'identifiant
+     * pour le tri par pays. Rien n'est demandé à l'utilisateur.
+     */
+    fun autoClassify(name: String, url: String, fallback: String): Channel {
+        val probe = Channel(name, url, group = fallback)
+        val group = when {
+            isSport(probe) || SPORT_NAMES.containsMatchIn(name) || SPORT_FAMILIES.any { it.first != "Chaînes arabes" && it.second.containsMatchIn(name) } -> "Sport · " + sportFamily(name)
+            else -> AUTO_GENRES.firstOrNull { it.second.containsMatchIn(name) }?.first ?: fallback
+        }
+        val cc = guessCountry(name, url)
+        return probe.copy(group = group, tvgId = if (cc.length == 2) "lien.$cc" else "")
+    }
+
     fun freeSport(all: List<Channel>): List<Channel> =
         Quality.bestPerChannel(all.filter { Tnt.key(it.name) in freeSports && !isGeoBlocked(it) })
             .map { it.copy(group = SPORT_GROUP) }
@@ -142,16 +233,22 @@ object Playlists {
             .sortedWith(compareBy({ docs.indexOf(Tnt.key(it.name)) }, { it.name }))
 
     /**
-     * Chaînes pour adultes, 16+ ou 18+ : interdites partout dans l'appli
-     * (playlists proposées et playlists ajoutées par l'utilisateur).
+     * Chaînes pour adultes (sexe, XXX, 18+) : interdites partout et pour toujours, dans toutes
+     * les versions — playlists proposées, listes et liens ajoutés par l'utilisateur, Xtream,
+     * Kodi, zip. Aucun réglage ne peut les autoriser. Nom, catégorie, identifiant et adresse
+     * sont vérifiés, en français, anglais et arabe.
      */
     private val adultWords = Regex(
-        """(\bxxx\b|\badult|\b18\s*\+|\+\s*18\b|\b16\s*\+|\+\s*16\b|\bnsfw\b|\bporn|\bsexy?\b|\berot|playboy|hustler|penthouse|brazzers|redlight|private\s*tv|dorcel|vivid|\bhot\s*(tv|club)|blue\s*hustler|pink\s*tv)""",
+        """(\bxxx|\badult|\b18\s*\+|\+\s*18\b|\b16\s*\+|\+\s*16\b|\b18\s*ans|\bnsfw\b|porn|\bsex|sexe|sexy|\berot|hentai|\bmilf\b|\bnud(e|ist|it)|striptease|camgirl|onlyfans|\bfetish|\bbdsm\b|\bhardcore\b|\bx-?rated|film\s*x\b|films\s*x\b|\bcharme\b|libertin|playboy|hustler|penthouse|brazzers|redlight|private\s*tv|dorcel|vivid|\bhot\s*(tv|club)|blue\s*hustler|pink\s*tv|venus\s*tv|xxl\s*tv|babes|spice\s*tv|سكس|إباحي|اباحي|جنس|للكبار|\+١٨)""",
         RegexOption.IGNORE_CASE,
     )
 
+    /** Texte (nom, titre d'émission, adresse…) à caractère sexuel. */
+    fun isAdultText(text: String?): Boolean = !text.isNullOrBlank() && adultWords.containsMatchIn(text)
+
     fun isAdult(c: Channel): Boolean =
-        adultWords.containsMatchIn(c.name) || adultWords.containsMatchIn(c.group) || adultWords.containsMatchIn(c.tvgId)
+        isAdultText(c.name) || isAdultText(c.group) || isAdultText(c.tvgId) ||
+            isAdultText(c.url.substringAfter("://").substringBefore('?').substringBefore('|'))
 
     fun noAdult(list: List<Channel>): List<Channel> = list.filterNot(::isAdult)
 
@@ -453,7 +550,7 @@ object Playlists {
     }
 
     /** Groupes intégrés à l'appli (gardés par le filtre de langue). */
-    val BUILTIN_GROUPS = setOf("Algérie", WEB_GROUP)
+    val BUILTIN_GROUPS = setOf("Algérie", WEB_GROUP, SPORT_GROUP)
 
     /**
      * Xumo Play : chaînes gratuites officielles (financées par la pub, flux CloudFront de Xumo),
@@ -511,6 +608,7 @@ https://devstreaming-cdn.apple.com/videos/streaming/examples/img_bipbop_adv_exam
                 Source("$IPTV_ORG/countries/ca.m3u", allAs("Canada", Ranking.CANADA, noGeoBlocked = true)),
                 Source("$IPTV_ORG/countries/de.m3u", ::documentaries),
                 Source("$IPTV_ORG/countries/us.m3u", ::documentaries),
+                Source(SPORT_URL),
                 Source("$IPTV_ORG/countries/kw.m3u", ::freeSport),
                 Source("$IPTV_ORG/countries/om.m3u", ::freeSport),
                 Source("$IPTV_ORG/countries/bh.m3u", ::freeSport),
@@ -533,7 +631,7 @@ https://devstreaming-cdn.apple.com/videos/streaming/examples/img_bipbop_adv_exam
         // Canada : chaînes en français et en anglais ; celles marquées [Geo-blocked] demandent un VPN Canada.
         Preset("ca", "Canada", listOf(Source("$IPTV_ORG/countries/ca.m3u", allAs("Canada", Ranking.CANADA)))),
         Preset("news", "Infos (monde)", "$IPTV_ORG/categories/news.m3u"),
-        Preset("sports", "Sport (gratuit)", "$IPTV_ORG/categories/sports.m3u"),
+        Preset("sports", "Sport (gratuit)", listOf(Source(SPORT_URL), Source("$IPTV_ORG/categories/sports.m3u"))),
         Preset("kids", "Enfants", "$IPTV_ORG/categories/kids.m3u"),
     )
 

@@ -75,12 +75,16 @@ class Prefs(context: Context) {
         get() = sp.getString("userPlaylists", "").orEmpty().split('\n').filter { it.isNotBlank() }
         set(v) = sp.edit().putString("userPlaylists", v.distinct().take(20).joinToString("\n")).apply()
 
+    /**
+     * Chaînes seules (un lien = une chaîne) ajoutées par l'utilisateur, au format M3U.
+     * Affichées en tête de « Mes chaînes », jamais effacées par une mise à jour.
+     */
+    var userChannels: List<Channel>
+        get() = M3uParser.parse(sp.getString("userChannels", "").orEmpty())
+        set(v) = sp.edit().putString("userChannels", M3uParser.write(v.distinctBy { it.url })).apply()
+
     fun rememberPlaylist(url: String) { userPlaylists = listOf(url) + userPlaylists.filter { it != url } }
 
-    /** true : listes par pays dans toutes les langues ; false (défaut) : FR / AR / EN / berbère. */
-    var allLanguages: Boolean
-        get() = sp.getBoolean("allLanguages", false)
-        set(v) = sp.edit().putBoolean("allLanguages", v).apply()
 
     var cachedPlaylist: String?
         get() = if (cacheFile.exists()) cacheFile.readText() else null

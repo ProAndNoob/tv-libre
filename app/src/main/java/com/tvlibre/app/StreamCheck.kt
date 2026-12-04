@@ -222,6 +222,18 @@ object StreamUrl {
     const val USER_AGENT = "Mozilla/5.0 (Linux; Android 10; TV) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0 Mobile Safari/537.36"
 
     /** Lien direct vers une vidéo (pas une playlist) : .ts, .mp4, .mkv, .flv… */
+    /** Nom proposé pour un lien d'une seule chaîne, ex. « Bein Xtra Bein » pour bein-xtra-bein.amagi.tv/playlist.m3u8. */
+    fun guessName(url: String): String {
+        val path = url.substringAfter("://").substringBefore('?').substringBefore('|').trimEnd('/')
+        val host = path.substringBefore('/').substringBefore(':')
+        val last = path.substringAfterLast('/', "").substringBeforeLast('.')
+        val generic = setOf("", "playlist", "index", "master", "live", "chunklist", "mono", "stream", "video", "manifest", "main", "tracks-v1a1")
+        val raw = if (last.lowercase() !in generic && last.any { it.isLetter() }) last
+            else host.removePrefix("www.").substringBefore('.')
+        return raw.replace(Regex("[-_.]+"), " ").trim().split(' ')
+            .joinToString(" ") { w -> w.replaceFirstChar { it.uppercase() } }.ifBlank { host.ifBlank { url } }
+    }
+
     fun isDirectVideo(url: String): Boolean =
         Regex("""\.(ts|mts|m2ts|mp4|mkv|flv|avi|mov|webm)$""", RegexOption.IGNORE_CASE)
             .containsMatchIn(url.substringBefore('|').substringBefore('?').substringBefore('#'))

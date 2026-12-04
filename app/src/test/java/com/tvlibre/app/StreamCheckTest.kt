@@ -1,10 +1,17 @@
 package com.tvlibre.app
 
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class StreamCheckTest {
+    @Test
+    fun guessNameFromSingleLink() {
+        assertEquals("Bein Xtra Bein", StreamUrl.guessName("https://bein-xtra-bein.amagi.tv/playlist.m3u8"))
+        assertEquals("Canal Algerie", StreamUrl.guessName("http://1.2.3.4:8080/live/canal_algerie.m3u8?token=x"))
+    }
+
     @Test
     fun hlsMustStartWithExtm3u() {
         assertTrue(StreamCheck.looksLikeStream("https://a/b.m3u8", "#EXTM3U\n#EXT-X-VERSION:3"))

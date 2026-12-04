@@ -26,8 +26,6 @@
     <string name="xtream_user">Identifiant</string>
     <string name="xtream_pass">Mot de passe</string>
     <string name="load_country">➕ Charger les chaînes d\'un autre pays…</string>
-    <string name="langs_mine">🗣 Langues : français, arabe, anglais, berbère ✓ (toucher pour toutes)</string>
-    <string name="langs_all">🗣 Langues : toutes ✓ (toucher pour FR / AR / EN / berbère)</string>
     <string name="by_country_filter">🌍 Pays : %1$s</string>
     <string name="by_country_title">Trier par pays</string>
     <string name="all_countries">Tous les pays</string>
@@ -62,7 +60,9 @@
     <string name="channel_list">Liste des chaînes</string>
     <string name="update_title">Nouvelle version disponible</string>
     <string name="update_message">Une mise à jour de TV Libre est en ligne. Télécharge-la puis installe-la par-dessus : tes chaînes et favoris sont gardés.</string>
-    <string name="update_now">Télécharger</string>
+    <string name="update_now">Installer maintenant</string>
+    <string name="update_progress">Téléchargement de la mise à jour… %1$d %%</string>
+    <string name="update_allow">Autorisez TV Libre à installer des applis, puis revenez : la mise à jour continue toute seule.</string>
     <string name="update_later">Plus tard</string>
     <string name="update_no_browser">Ouvre Downloader et tape le code 5082500 pour installer la mise à jour.</string>
     <string name="signature" translatable="false">SABEG</string>
@@ -77,4 +77,7 @@
     <string name="no_youtube">Installe l\'appli YouTube pour voir ce direct.</string>
     <string name="cast">Caster l\'écran sur la télé</string>
     <string name="cast_help">Ouvre les réglages rapides (glisse du haut de l\'écran) et appuie sur « Caster », « Smart View » ou « Duplication d\'écran ».</string>
+    <string name="my_links">Mes liens</string>
+    <string name="channel_saved">« %1$s » ajoutée à Mes chaînes (%2$s)</string>
+    <string name="adult_banned">Contenu adulte interdit : chaîne bloquée.</string>
 </resources>
