@@ -95,11 +95,14 @@ class MainActivity : AppCompatActivity() {
         category = findViewById(R.id.category)
         status = findViewById(R.id.status)
 
-        adapter = ChannelAdapter(onClick = ::play, onStar = ::toggleFavorite, onMenu = ::channelMenu)
+        // Télé ou grand écran : 3 colonnes (catégories | chaînes | aperçu en direct).
+        wide = isTv(this) || resources.configuration.screenWidthDp >= 840
+        adapter = ChannelAdapter(onClick = ::play, onStar = ::toggleFavorite, onMenu = ::channelMenu, onFocus = { if (wide) schedulePreview(it) })
         findViewById<RecyclerView>(R.id.list).apply {
             layoutManager = LinearLayoutManager(this@MainActivity)
             adapter = this@MainActivity.adapter
         }
+        if (wide) setupWide()
 
         search.addTextChangedListener(object : TextWatcher {
             override fun afterTextChanged(s: Editable?) = applyFilter()
@@ -485,15 +488,142 @@ class MainActivity : AppCompatActivity() {
         Toast.makeText(this, categories[next], Toast.LENGTH_SHORT).show()
     }
 
-    private fun showCategory(i: Int) {
+    private fun showCategory(i: Int, focusList: Boolean = true) {
         category.setSelection(i, false)
         applyFilter()
         val rv = findViewById<RecyclerView>(R.id.list)
         rv.scrollToPosition(0)
-        rv.post { rv.findViewHolderForAdapterPosition(0)?.itemView?.requestFocus() }
+        if (focusList) rv.post { rv.findViewHolderForAdapterPosition(0)?.itemView?.requestFocus() }
+        if (wide) findViewById<RecyclerView>(R.id.categoryList).scrollToPosition(i)
     }
 
     private var splash: SplashView? = null
+
+    // ---- Grand écran : colonne des catégories et aperçu en direct ----
+    private var wide = false
+    private lateinit var catAdapter: CategoryAdapter
+    private var previewPlayer: androidx.media3.exoplayer.ExoPlayer? = null
+    private var previewed: Channel? = null
+    private val previewHandler = android.os.Handler(android.os.Looper.getMainLooper())
+
+    private fun setupWide() {
+        findViewById<View>(R.id.categoryRow).visibility = View.GONE
+        findViewById<View>(R.id.previewPane).visibility = View.VISIBLE
+        catAdapter = CategoryAdapter(
+            // Catégorie survolée avec la télécommande : ses chaînes s'affichent au milieu.
+            onFocus = { i ->
+                previewHandler.removeCallbacksAndMessages("cat")
+                previewHandler.postAtTime({ if (category.selectedItemPosition != i) showCategory(i, focusList = false) }, "cat", android.os.SystemClock.uptimeMillis() + 250)
+            },
+            onClick = { i -> showCategory(i) },
+        )
+        findViewById<RecyclerView>(R.id.categoryList).apply {
+            visibility = View.VISIBLE
+            layoutManager = LinearLayoutManager(this@MainActivity)
+            itemAnimator = null
+            adapter = catAdapter
+        }
+        findViewById<View>(R.id.previewFull).setOnClickListener { previewed?.let(::play) }
+        findViewById<View>(R.id.previewFav).setOnClickListener {
+            previewed?.let { toggleFavorite(it); updateFavButton() }
+        }
+        findViewById<View>(R.id.previewSearch).setOnClickListener {
+            search.requestFocus()
+            (getSystemService(INPUT_METHOD_SERVICE) as android.view.inputmethod.InputMethodManager)
+                .showSoftInput(search, android.view.inputmethod.InputMethodManager.SHOW_IMPLICIT)
+        }
+    }
+
+    private fun updateFavButton() {
+        val c = previewed ?: return
+        findViewById<TextView>(R.id.previewFav).setText(if (c.url in prefs.favorites) R.string.menu_unfav else R.string.menu_fav)
+    }
+
+    /** La chaîne survolée s'affiche à droite après un court instant (pas à chaque appui). */
+    private fun schedulePreview(c: Channel) {
+        previewHandler.removeCallbacksAndMessages("preview")
+        previewHandler.postAtTime({ startPreview(c) }, "preview", android.os.SystemClock.uptimeMillis() + 700)
+    }
+
+    private fun startPreview(c: Channel) {
+        if (!wide || isFinishing) return
+        previewed = c
+        findViewById<TextView>(R.id.previewName).text = c.name
+        findViewById<TextView>(R.id.previewGroup).text = c.group + (Countries.of(c).let { if (it.isEmpty()) "" else "  ·  " + Countries.name(it) })
+        updateFavButton()
+        val view = findViewById<androidx.media3.ui.PlayerView>(R.id.preview)
+        val hint = findViewById<TextView>(R.id.previewHint)
+        if (StreamUrl.isWeb(c.url) || StreamUrl.vlcOnly(c.url)) {
+            previewPlayer?.stop()
+            view.visibility = View.INVISIBLE
+            hint.visibility = View.VISIBLE
+            hint.setText(R.string.preview_none)
+            return
+        }
+        hint.visibility = View.VISIBLE
+        hint.setText(R.string.loading)
+        val p = previewPlayer ?: androidx.media3.exoplayer.ExoPlayer.Builder(this).build().also { pl ->
+            previewPlayer = pl
+            view.useController = false
+            view.player = pl
+            // Aperçu en petite qualité : rapide et léger pour la box.
+            pl.trackSelectionParameters = pl.trackSelectionParameters.buildUpon().setMaxVideoSizeSd().build()
+            pl.addListener(object : androidx.media3.common.Player.Listener {
+                override fun onIsPlayingChanged(isPlaying: Boolean) {
+                    if (isPlaying) { view.visibility = View.VISIBLE; hint.visibility = View.GONE }
+                }
+                override fun onPlayerError(error: androidx.media3.common.PlaybackException) {
+                    view.visibility = View.INVISIBLE
+                    hint.visibility = View.VISIBLE
+                    hint.setText(R.string.preview_none)
+                }
+                override fun onMediaMetadataChanged(m: androidx.media3.common.MediaMetadata) {
+                    if (listOf(m.title, m.displayTitle, m.description, m.genre).any { Playlists.isAdultText(it?.toString()) }) stopPreview()
+                }
+            })
+        }
+        try {
+            val (raw, headers) = StreamUrl.split(c.url)
+            val agent = headers.entries.firstOrNull { it.key.equals("User-Agent", true) }?.value
+            val http = androidx.media3.datasource.DefaultHttpDataSource.Factory()
+                .setAllowCrossProtocolRedirects(true)
+                .setConnectTimeoutMs(8_000)
+                .setUserAgent(agent ?: StreamUrl.VLC_AGENT)
+                .setDefaultRequestProperties(headers.filterKeys { !it.equals("User-Agent", true) })
+            val item = androidx.media3.common.MediaItem.Builder().setUri(raw).apply {
+                if (".m3u8" in raw.lowercase()) setMimeType(androidx.media3.common.MimeTypes.APPLICATION_M3U8)
+            }.build()
+            val source = androidx.media3.exoplayer.source.DefaultMediaSourceFactory(
+                androidx.media3.datasource.DefaultDataSource.Factory(this, http)
+            ).createMediaSource(item)
+            p.setMediaSource(source)
+            p.prepare()
+            p.playWhenReady = true
+        } catch (e: Exception) {
+            hint.setText(R.string.preview_none)
+        }
+    }
+
+    private fun stopPreview() {
+        previewHandler.removeCallbacksAndMessages("preview")
+        previewPlayer?.let { it.stop(); it.release() }
+        previewPlayer = null
+        if (wide) {
+            findViewById<View>(R.id.preview).visibility = View.INVISIBLE
+            findViewById<TextView>(R.id.previewHint).apply { visibility = View.VISIBLE; setText(R.string.preview_hint) }
+        }
+    }
+
+    override fun onStop() {
+        stopPreview()
+        super.onStop()
+    }
+
+    override fun onStart() {
+        super.onStart()
+        // Retour du plein écran : l'aperçu reprend sur la même chaîne.
+        if (wide) previewed?.let { schedulePreview(it) }
+    }
 
     override fun dispatchKeyEvent(event: android.view.KeyEvent): Boolean {
         splash?.let { if (event.action == android.view.KeyEvent.ACTION_DOWN) it.finish(); return true }
@@ -501,7 +631,8 @@ class MainActivity : AppCompatActivity() {
             when (event.keyCode) {
                 android.view.KeyEvent.KEYCODE_MENU, android.view.KeyEvent.KEYCODE_DPAD_LEFT -> {
                     // ◀ depuis la liste des chaînes (rien à gauche) : choix de la catégorie.
-                    if (event.keyCode == android.view.KeyEvent.KEYCODE_MENU || currentFocus?.parent is RecyclerView) {
+                    // Grand écran : ◀ va simplement dans la colonne des catégories.
+                    if (event.keyCode == android.view.KeyEvent.KEYCODE_MENU || (!wide && currentFocus?.parent is RecyclerView)) {
                         pickCategory(); return true
                     }
                 }
@@ -551,9 +682,17 @@ class MainActivity : AppCompatActivity() {
         status.text = getString(R.string.count, visible.size, kept.size) +
             (country?.let { "  ·  " + Countries.name(it) } ?: "")
         adapter.submit(visible, favs)
+        if (wide) {
+            val inCountry = kept.filter { country == null || Countries.of(it) == country }
+            val counts = inCountry.groupingBy { it.group }.eachCount()
+            catAdapter.submit(categories.mapIndexed { i, label ->
+                label to when (i) { 0 -> inCountry.size; 1 -> inCountry.count { it.url in favs }; else -> counts[label] ?: 0 }
+            }, pos)
+        }
     }
 
     private fun play(c: Channel) {
+        stopPreview()
         // Direct YouTube / Dailymotion : s'ouvre dans l'appli YouTube (ou le navigateur).
         if (StreamUrl.isWeb(c.url)) {
             try {
