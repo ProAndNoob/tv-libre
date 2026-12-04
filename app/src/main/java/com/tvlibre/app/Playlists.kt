@@ -173,6 +173,42 @@ https://amg00378-amg00378c4-freelivesports-emea-5637.playouts.now.amagi.tv/playl
         return list.toMutableList().also { out -> idx.forEachIndexed { i, j -> out[j] = sorted[i] } }
     }
 
+    /** Catégories devinées d'après le nom d'une chaîne ajoutée (après le sport). */
+    private val AUTO_GENRES: List<Pair<String, Regex>> = listOf(
+        "Religion" to Regex("""quran|qur'an|coran|sunnah|makkah|mecque|madinah|islam|iqraa|القرآن|السنة|church|catholi|ktotv""", RegexOption.IGNORE_CASE),
+        "Info" to Regex("""news|info|actu|jazeera|euronews|france ?24|bfm|cnews|lci|cnn|bbc|sky ?news|akhbar|الأخبار|إخبارية""", RegexOption.IGNORE_CASE),
+        "Enfants" to Regex("""kids|enfant|junior|cartoon|toon|gulli|baraem|majid|spacetoon|jeem|disney|nickelodeon|أطفال""", RegexOption.IGNORE_CASE),
+        "Films" to Regex("""movie|film|cin[eé]|cinema|aflam|أفلام|series|séries|drama|دراما""", RegexOption.IGNORE_CASE),
+        "Musique" to Regex("""music|musique|mezzo|trace|mtv|hits|rotana clip|أغاني|radio""", RegexOption.IGNORE_CASE),
+        "Documentaires" to Regex("""docu|nature|histoire|history|geo|wild|national geographic|discovery|وثائقي""", RegexOption.IGNORE_CASE),
+    )
+
+    /** Marques de chaînes de sport sans le mot « sport » dans le nom. */
+    private val SPORT_NAMES = Regex("""\bbein\b|alkass|al kass|\bssc\b|red ?bull|\bespn\b|\bdazn\b|arryadia|الرياضية""", RegexOption.IGNORE_CASE)
+
+    /** Pays deviné d'après l'adresse (.dz, .fr…) ou le nom ; "" si inconnu. */
+    fun guessCountry(name: String, url: String): String {
+        val host = url.substringAfter("://").substringBefore('/').substringBefore(':').lowercase()
+        val tld = host.substringAfterLast('.', "")
+        if (tld.length == 2 && tld !in setOf("tv", "io", "me", "co", "cc", "to", "ly", "fm", "gg")) return if (tld == "gb") "uk" else tld
+        return Countries.of(Channel(name, url))
+    }
+
+    /**
+     * Classeur automatique d'une chaîne ajoutée : famille de sport, sinon catégorie
+     * (Info, Religion, Enfants…), sinon « [fallback] » ; le pays est mis dans l'identifiant
+     * pour le tri par pays. Rien n'est demandé à l'utilisateur.
+     */
+    fun autoClassify(name: String, url: String, fallback: String): Channel {
+        val probe = Channel(name, url, group = fallback)
+        val group = when {
+            isSport(probe) || SPORT_NAMES.containsMatchIn(name) || SPORT_FAMILIES.any { it.first != "Chaînes arabes" && it.second.containsMatchIn(name) } -> "Sport · " + sportFamily(name)
+            else -> AUTO_GENRES.firstOrNull { it.second.containsMatchIn(name) }?.first ?: fallback
+        }
+        val cc = guessCountry(name, url)
+        return probe.copy(group = group, tvgId = if (cc.length == 2) "lien.$cc" else "")
+    }
+
     fun freeSport(all: List<Channel>): List<Channel> =
         Quality.bestPerChannel(all.filter { Tnt.key(it.name) in freeSports && !isGeoBlocked(it) })
             .map { it.copy(group = SPORT_GROUP) }

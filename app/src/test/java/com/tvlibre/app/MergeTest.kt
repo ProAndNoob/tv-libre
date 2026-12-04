@@ -6,6 +6,16 @@ import org.junit.Test
 
 class MergeTest {
     @Test
+    fun addedChannelClassifiedAutomatically() {
+        val a = Playlists.autoClassify("Canal Algerie", "http://x.example.dz/live.m3u8", "Mes liens")
+        assertEquals("dz", Countries.of(a))
+        val b = Playlists.autoClassify("Bein Xtra Bein", "https://bein-xtra-bein.amagi.tv/playlist.m3u8", "Mes liens")
+        assertEquals("Sport · Multisport", b.group)
+        assertEquals("Info", Playlists.autoClassify("Euronews", "https://e.example.com/a.m3u8", "Mes liens").group)
+        assertEquals("Mes liens", Playlists.autoClassify("Ma chaine", "https://e.example.com/a.m3u8", "Mes liens").group)
+    }
+
+    @Test
     fun sportGroupedByFamily() {
         val g = Playlists.SPORT_GROUP
         val list = listOf(Channel("TF1", "u0", group = "TNT"), Channel("Fight Network", "u1", group = g),

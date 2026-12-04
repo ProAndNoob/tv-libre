@@ -563,40 +563,24 @@ class MainActivity : AppCompatActivity() {
     }
 
     /**
-     * Lien d'une seule chaîne : on demande son nom, on la garde dans « Mes chaînes »
-     * (catégorie « Mes liens », jamais effacée) puis on la lit.
+     * Lien d'une seule chaîne : gardée automatiquement dans « Mes chaînes », classée par
+     * catégorie, pays et famille (sans rien demander), jamais effacée, puis lue.
      */
     private fun saveAndPlay(url: String) {
         val known = prefs.userChannels.firstOrNull { it.url == url }
         if (known != null) { playSingle(known.name, url); return }
-        val input = EditText(this).apply {
-            hint = getString(R.string.channel_name)
-            setText(StreamUrl.guessName(url))
-            setSelectAllOnFocus(true)
+        val c = Playlists.autoClassify(StreamUrl.guessName(url), url, getString(R.string.my_links))
+        prefs.userChannels = listOf(c) + prefs.userChannels
+        // Lien supprimé autrefois puis rajouté : il réapparaît.
+        prefs.hidden = prefs.hidden - Playlists.channelKey(c)
+        if (prefs.playlistUrl == Playlists.MINE_ID && channels.none { it.url == url }) {
+            val list = Playlists.sportByFamily(listOf(c) + channels)
+            prefs.cachedPlaylist = M3uParser.write(list)
+            useChannels(list)
         }
-        AlertDialog.Builder(this)
-            .setTitle(R.string.save_channel)
-            .setView(input)
-            .setPositiveButton(R.string.ok) { _, _ ->
-                val name = input.text.toString().trim().ifBlank { StreamUrl.guessName(url) }
-                // Classeur automatique : une chaîne de sport va dans sa famille, les autres dans « Mes liens ».
-                val c = Channel(name, url, group = getString(R.string.my_links)).let { ch ->
-                    if (Playlists.isSport(ch) || Playlists.SPORT_FAMILIES.any { it.second.containsMatchIn(name) && it.first != "Chaînes arabes" })
-                        ch.copy(group = "Sport · " + Playlists.sportFamily(name)) else ch
-                }
-                prefs.userChannels = listOf(c) + prefs.userChannels
-                // Lien supprimé autrefois puis rajouté : il réapparaît.
-                prefs.hidden = prefs.hidden - Playlists.channelKey(c)
-                if (prefs.playlistUrl == Playlists.MINE_ID && channels.none { it.url == url }) {
-                    val list = listOf(c) + channels
-                    prefs.cachedPlaylist = M3uParser.write(list)
-                    useChannels(list)
-                }
-                Toast.makeText(this, getString(R.string.channel_saved, name, c.group), Toast.LENGTH_LONG).show()
-                playSingle(name, url)
-            }
-            .setNegativeButton(R.string.cancel, null)
-            .show()
+        val where = c.group + Countries.of(c).let { if (it.isEmpty()) "" else " · " + Countries.name(it) }
+        Toast.makeText(this, getString(R.string.channel_saved, c.name, where), Toast.LENGTH_LONG).show()
+        playSingle(c.name, url)
     }
 
     private fun playSingle(name: String, url: String) {
