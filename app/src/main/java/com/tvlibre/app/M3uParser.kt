@@ -44,6 +44,8 @@ object M3uParser {
     private val attrRegex = Regex("""([\w-]+)="([^"]*)"""")
 
     fun parse(text: String): List<Channel> {
+        // Liste au format JSON (ex. iptv-org « streams.json ») : lue aussi.
+        if (JsonPlaylist.looksLikeJson(text)) return JsonPlaylist.parse(text)
         val result = mutableListOf<Channel>()
         var pending: Channel? = null
         var referer = ""
@@ -98,13 +100,15 @@ object M3uParser {
                 line.startsWith("```") -> Unit // reste d'un copier-coller depuis un message
                 else -> {
                     var url = if ('|' in line || " || " in line) line.trim('`') else StreamUrl.clean(line)
+                    // Adresse sans http:// (ex. « 88.99.1.2:8080/live/1.ts ») : on l'ajoute.
+                    if ("://" !in url.substringBefore('|') && StreamUrl.looksLikeHost(url.substringBefore('|'))) url = StreamUrl.withScheme(url.substringBefore('|')) + url.removePrefix(url.substringBefore('|'))
                     if ('|' !in line) {
                         if (referer.isNotEmpty()) url += "|Referer=$referer"
                         if (agent.isNotEmpty()) url += "|User-Agent=$agent"
                         url += extra
                     }
                     // Liste de simples liens (sans #EXTINF) : chaque lien devient une chaîne.
-                    val ch = pending ?: if ("://" in line) Channel(
+                    val ch = pending ?: if ("://" in url) Channel(
                         name = url.substringBefore('|').substringBefore('?').trimEnd('/').substringAfterLast('/').ifBlank { "Chaîne ${result.size + 1}" },
                         url = "",
                     ) else null

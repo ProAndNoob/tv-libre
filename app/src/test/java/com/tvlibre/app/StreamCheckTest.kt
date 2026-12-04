@@ -7,6 +7,31 @@ import org.junit.Test
 
 class StreamCheckTest {
     @Test
+    fun syncRoundTrip() {
+        val b = Sync.Bundle(listOf(Channel("Ma chaine", "http://1.2.3.4:8000/a.ts", group = "Mes liens")), listOf("http://srv/get.php?username=a"), setOf("http://x/y.m3u8"))
+        val back = Sync.decode(Sync.encode(b))!!
+        assertEquals("Ma chaine", back.channels.single().name)
+        assertEquals("Mes liens", back.channels.single().group)
+        assertEquals(b.playlists, back.playlists)
+        assertEquals(b.favorites, back.favorites)
+        assertEquals(null, Sync.decode("#EXTM3U"))
+        assertEquals("https://paste.rs/AbC1", Sync.urlOf(" abc1 ".replace("abc1", "AbC1")))
+    }
+
+    @Test
+    fun jsonPlaylistAccepted() {
+        val json = """[{"channel":"CanalAlgerie.dz","feed":null,"title":"Canal Algérie","url":"https://a.example.com/live.m3u8","quality":"720p","labels":[],"user_agent":"UA \"x\"","referrer":null},
+            {"channel":null,"title":"Test","url":"http://b.example.com/x.ts","labels":["Geo-blocked"]}, {"foo": 1.5e3, "ok": true}]"""
+        val list = M3uParser.parse(json)
+        assertEquals(2, list.size)
+        assertEquals("Canal Algérie (720p)", list[0].name)
+        assertEquals("CanalAlgerie.dz", list[0].tvgId)
+        assertTrue(list[0].url.startsWith("https://a.example.com/live.m3u8|User-Agent=UA"))
+        assertTrue(list[1].name.contains("[Geo-blocked]"))
+        assertEquals(0, M3uParser.parse("{bad json").size)
+    }
+
+    @Test
     fun guessNameFromSingleLink() {
         assertEquals("Bein Xtra Bein", StreamUrl.guessName("https://bein-xtra-bein.amagi.tv/playlist.m3u8"))
         assertEquals("Canal Algerie", StreamUrl.guessName("http://1.2.3.4:8080/live/canal_algerie.m3u8?token=x"))
@@ -58,6 +83,14 @@ class StreamCheckTest {
     fun schemeFixed() {
         org.junit.Assert.assertEquals("https://iptv-org.github.io/iptv/countries/ch.m3u", StreamUrl.withScheme("Https://iptv-org.github.io/iptv/countries/ch.m3u"))
         org.junit.Assert.assertEquals("https://iptv-org.github.io/iptv/countries/ch.m3u", StreamUrl.withScheme("iptv-org.github.io/iptv/countries/ch.m3u"))
+        // Serveurs qui commencent par des chiffres : http:// ajouté.
+        org.junit.Assert.assertEquals("http://88.99.168.21:8080/live/a/b/1.ts", StreamUrl.withScheme("88.99.168.21:8080/live/a/b/1.ts"))
+        org.junit.Assert.assertEquals("http://88.99.168.21/get.php?username=a", StreamUrl.withScheme("88.99.168.21/get.php?username=a"))
+        org.junit.Assert.assertEquals("http://myserver.net:8000/live/1.ts", StreamUrl.withScheme("myserver.net:8000/live/1.ts"))
+        org.junit.Assert.assertEquals("http://myserver.net:80/a.m3u", StreamUrl.withScheme("myserver.net:80/a.m3u"))
+        org.junit.Assert.assertEquals("https://myserver.net:443/a.m3u", StreamUrl.withScheme("myserver.net:443/a.m3u"))
+        val ch = M3uParser.parse("#EXTM3U\n#EXTINF:-1,Test\n88.99.168.21:8080/live/1.ts\n5.6.7.8:25461/x.m3u8\n")
+        org.junit.Assert.assertEquals(listOf("http://88.99.168.21:8080/live/1.ts", "http://5.6.7.8:25461/x.m3u8"), ch.map { it.url })
     }
 
     @Test
