@@ -92,6 +92,37 @@ class SplashView(context: Context, private val onDone: () -> Unit) : View(contex
             c.drawPath(path, p)
         }
 
+        // Étoiles qui scintillent.
+        for (k in 0 until 40) {
+            val sx = ((k * 73) % 100) / 100f * w
+            val sy = ((k * 37) % 45) / 100f * h
+            val tw = 0.5f + 0.5f * sin((t * 6 + k * 0.37f) * PI).toFloat()
+            p.color = Color.argb((60 + 160 * tw).toInt(), 255, 255, 255)
+            c.drawCircle(sx, sy, h * 0.003f * (1 + tw), p)
+        }
+
+        // Tribune : supporters qui sautent et agitent des drapeaux vert-blanc-rouge.
+        val standTop = h * 0.66f
+        for (k in 0 until 28) {
+            val fx = w * (k + 0.5f) / 28f
+            val jump = abs(sin((t * 8 + k * 0.45f) * PI).toFloat()) * h * 0.02f
+            p.color = Color.rgb(12, 18, 40)
+            c.drawCircle(fx, standTop + h * 0.04f - jump, h * 0.018f, p)
+            c.drawRect(fx - h * 0.02f, standTop + h * 0.058f - jump, fx + h * 0.02f, h * 0.79f, p)
+            if (k % 4 == 1) {
+                val wave = sin((t * 10 + k) * PI).toFloat() * h * 0.01f
+                p.strokeWidth = h * 0.004f
+                c.drawLine(fx + h * 0.02f, standTop + h * 0.05f - jump, fx + h * 0.02f, standTop - h * 0.03f - jump, p)
+                val fy = standTop - h * 0.03f - jump
+                p.color = Color.rgb(0, 140, 70)
+                c.drawRect(fx + h * 0.02f, fy + wave, fx + h * 0.045f, fy + h * 0.03f + wave, p)
+                p.color = Color.WHITE
+                c.drawRect(fx + h * 0.045f, fy - wave, fx + h * 0.07f, fy + h * 0.03f - wave, p)
+                p.color = Color.rgb(210, 16, 52)
+                c.drawCircle(fx + h * 0.045f, fy + h * 0.015f, h * 0.006f, p)
+            }
+        }
+
         // Pelouse en bas avec bandes.
         val grassTop = h * 0.78f
         for (i in 0 until 10) {
@@ -129,6 +160,23 @@ class SplashView(context: Context, private val onDone: () -> Unit) : View(contex
             val bounce = abs(sin(bt * 3 * PI).toFloat())
             val by = h * 0.42f - tvH * 0.15f - bounce * h * 0.22f
             drawBall(c, bx, by, h * 0.045f, bt * 720f)
+        }
+
+        // Confettis quand le titre s'allume.
+        val ct = seg(0.6f, 1f)
+        if (ct > 0f) {
+            val colors = intArrayOf(Color.rgb(255, 210, 60), Color.rgb(0, 160, 80), Color.WHITE, Color.rgb(220, 30, 60), Color.rgb(80, 160, 255))
+            for (k in 0 until 60) {
+                val a = (k * 137.5f) * PI.toFloat() / 180f
+                val speed = 0.25f + (k % 7) / 14f
+                val cx = w / 2 + cos(a) * w * speed * ct
+                val cy = h * 0.22f + sin(a) * h * speed * 0.6f * ct + ct * ct * h * 0.5f
+                p.color = colors[k % colors.size]
+                c.save()
+                c.rotate(ct * 900f + k * 30f, cx, cy)
+                c.drawRect(cx - h * 0.008f, cy - h * 0.004f, cx + h * 0.008f, cy + h * 0.004f, p)
+                c.restore()
+            }
         }
 
         // Titre « TV Libre » qui grossit puis brille.
