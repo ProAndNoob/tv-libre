@@ -312,7 +312,14 @@ class PlayerActivity : AppCompatActivity() {
         // Langue choisie d'abord, puis le français, l'arabe et l'anglais.
         if (prefs.audioLang.isEmpty()) params.setPreferredAudioLanguages()
         else params.setPreferredAudioLanguages(*listOf(prefs.audioLang, "fr", "ar", "en").distinct().toTypedArray())
-        if (prefs.subtitleLang.isEmpty()) {
+        val name = if (::names.isInitialized) names.getOrElse(index) { "" } else ""
+        if (prefs.subtitleLang.isEmpty() && Playlists.wantsSubtitles(name)) {
+            // Sport où l'on parle (auto, tennis, combat…) : sous-titres français s'ils existent,
+            // sinon ceux que diffuse la chaîne (souvent en anglais). Pas pour le foot.
+            params.setTrackTypeDisabled(C.TRACK_TYPE_TEXT, false)
+                .setPreferredTextLanguages("fr", "en", "ar")
+                .setSelectUndeterminedTextLanguage(true)
+        } else if (prefs.subtitleLang.isEmpty()) {
             params.setTrackTypeDisabled(C.TRACK_TYPE_TEXT, true)
         } else {
             params.setTrackTypeDisabled(C.TRACK_TYPE_TEXT, false)

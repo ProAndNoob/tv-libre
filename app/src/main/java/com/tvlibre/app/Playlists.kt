@@ -209,6 +209,13 @@ https://amg00378-amg00378c4-freelivesports-emea-5637.playouts.now.amagi.tv/playl
         return probe.copy(group = group, tvgId = if (cc.length == 2) "lien.$cc" else "")
     }
 
+    /** Sport où le commentaire compte (auto, tennis, combat, golf…), pas le foot : sous-titres activés. */
+    fun wantsSubtitles(name: String): Boolean {
+        val c = Channel(name, "")
+        if (isFootball(c) || sportFamily(name) == "Football") return false
+        return isSport(c) || sportFamily(name) in setOf("Tennis", "Basket", "Combat", "Moteur", "Golf", "Équitation")
+    }
+
     fun freeSport(all: List<Channel>): List<Channel> =
         Quality.bestPerChannel(all.filter { Tnt.key(it.name) in freeSports && !isGeoBlocked(it) })
             .map { it.copy(group = SPORT_GROUP) }

@@ -8,6 +8,14 @@ import org.junit.Test
 
 class MergeTest {
     @Test
+    fun subtitlesForTalkSportNotFootball() {
+        assertTrue(Playlists.wantsSubtitles("Racer Select"))
+        assertTrue(Playlists.wantsSubtitles("Tennis Channel International"))
+        assertFalse(Playlists.wantsSubtitles("CBS Sports Golazo"))
+        assertFalse(Playlists.wantsSubtitles("TF1"))
+    }
+
+    @Test
     fun adultAlwaysBanned() {
         listOf("XXX Gold", "Films X 24/7", "Sexe TV", "قناة سكس", "Hot Club", "Erotica", "Dorcel TV").forEach {
             assertTrue(it, Playlists.isAdult(Channel(it, "https://a.example.com/x.m3u8")))
