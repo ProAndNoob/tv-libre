@@ -153,8 +153,16 @@ object StreamUrl {
         val u = url.trim()
         val i = u.indexOf("://")
         if (i > 0) return u.substring(0, i).lowercase() + u.substring(i)
-        return if (Regex("""^[\w-]+((\.[\w-]+)+(:\d+)?|:\d+)(/.*)?$""").matches(u)) "https://$u" else u
+        val bare = u.removePrefix("//")
+        if (!looksLikeHost(bare)) return u
+        // Serveur qui commence par des chiffres (1.2.3.4:8080/…) ou avec un port : presque toujours en http.
+        val host = bare.substringBefore('/').substringBefore('?')
+        return if (Regex("""^\d{1,3}(\.\d{1,3}){3}(:\d+)?$""").matches(host) || ':' in host) "http://$bare" else "https://$bare"
     }
+
+    /** Adresse sans http:// : « exemple.com/… », « 1.2.3.4:8080/… », « serveur:8000 ». */
+    fun looksLikeHost(u: String): Boolean =
+        Regex("""^[\w-]+((\.[\w-]+)+(:\d+)?|:\d+)([/?].*)?$""").matches(u.removePrefix("//"))
 
     /** Codes courts à taper à la place d'un long lien (listes gratuites iptv-org). */
     val SHORT_CODES = linkedMapOf(
