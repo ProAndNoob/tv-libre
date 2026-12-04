@@ -209,6 +209,10 @@ https://amg00378-amg00378c4-freelivesports-emea-5637.playouts.now.amagi.tv/playl
         return probe.copy(group = group, tvgId = if (cc.length == 2) "lien.$cc" else "")
     }
 
+    /** Chaîne de films (souvent en anglais) : sous-titres français ou arabe proposés d'office. */
+    fun isMovieChannel(name: String): Boolean =
+        Regex("""movie|film|cin[eé]|cinema|aflam|أفلام|سينما|hollywood|series|séries""", RegexOption.IGNORE_CASE).containsMatchIn(name)
+
     /** Sport où le commentaire compte (auto, tennis, combat, golf…), pas le foot : sous-titres activés. */
     fun wantsSubtitles(name: String): Boolean {
         val c = Channel(name, "")
