@@ -275,12 +275,12 @@ class MainActivity : AppCompatActivity() {
                     // Liste d'un pays (iptv-org) : seulement les langues comprises (réglable dans Playlist).
                     if ("/iptv/countries/" in key && !prefs.allLanguages) onlyAllowedLanguages(it, downloaded) else it
                 )) }
-                    .let { if (preset?.id == Playlists.MINE_ID) Playlists.arrange(it) else it }
+                    .let { if (preset?.id == Playlists.MINE_ID) prefs.userChannels + Playlists.arrange(it) else it }
             }
             // Le lien est une chaîne (flux vidéo ou .m3u8), pas une liste : on la lit.
             if (preset == null && result.isEmpty() && singleStream) {
                 status.text = ""
-                playSingle(key.substringBefore('?').trimEnd('/').substringAfterLast('/').ifBlank { key }, key)
+                saveAndPlay(key)
                 return@launch
             }
             if (result.isEmpty() && errors.isNotEmpty()) {
@@ -305,7 +305,9 @@ class MainActivity : AppCompatActivity() {
             val limit = Semaphore(16)
             val alive = withContext(Dispatchers.IO) {
                 // Chaque chaîne est vraiment lue (playlist + segment vidéo) : les mortes sont retirées.
-                all.map { c -> async { limit.withPermit { if (StreamCheck.works(c.url)) c else null } } }
+                // Les chaînes ajoutées par l'utilisateur (« Mes liens ») ne sont jamais retirées.
+                val mine = prefs.userChannels.map { it.url }.toSet()
+                all.map { c -> async { limit.withPermit { if (c.url in mine || StreamCheck.works(c.url)) c else null } } }
                     .awaitAll().filterNotNull()
             }
             // Pas de réseau du tout : on garde la liste telle quelle.
@@ -555,6 +557,39 @@ class MainActivity : AppCompatActivity() {
                 .putExtra(PlayerActivity.EXTRA_NAMES, ArrayList(playable.map { it.name }))
                 .putExtra(PlayerActivity.EXTRA_INDEX, playable.indexOf(c))
         )
+    }
+
+    /**
+     * Lien d'une seule chaîne : on demande son nom, on la garde dans « Mes chaînes »
+     * (catégorie « Mes liens », jamais effacée) puis on la lit.
+     */
+    private fun saveAndPlay(url: String) {
+        val known = prefs.userChannels.firstOrNull { it.url == url }
+        if (known != null) { playSingle(known.name, url); return }
+        val input = EditText(this).apply {
+            hint = getString(R.string.channel_name)
+            setText(StreamUrl.guessName(url))
+            setSelectAllOnFocus(true)
+        }
+        AlertDialog.Builder(this)
+            .setTitle(R.string.save_channel)
+            .setView(input)
+            .setPositiveButton(R.string.ok) { _, _ ->
+                val name = input.text.toString().trim().ifBlank { StreamUrl.guessName(url) }
+                val c = Channel(name, url, group = getString(R.string.my_links))
+                prefs.userChannels = listOf(c) + prefs.userChannels
+                // Lien supprimé autrefois puis rajouté : il réapparaît.
+                prefs.hidden = prefs.hidden - Playlists.channelKey(c)
+                if (prefs.playlistUrl == Playlists.MINE_ID && channels.none { it.url == url }) {
+                    val list = listOf(c) + channels
+                    prefs.cachedPlaylist = M3uParser.write(list)
+                    useChannels(list)
+                }
+                Toast.makeText(this, getString(R.string.channel_saved, name), Toast.LENGTH_LONG).show()
+                playSingle(name, url)
+            }
+            .setNegativeButton(R.string.cancel, null)
+            .show()
     }
 
     private fun playSingle(name: String, url: String) {
@@ -829,10 +864,10 @@ class MainActivity : AppCompatActivity() {
                 }
                 when {
                     // rtmp://, rtsp://, udp://, .avi… : une chaîne lue par le moteur VLC.
-                    StreamUrl.vlcOnly(url) && "://" in url -> playSingle(url.substringAfterLast('/').substringBefore('?').ifBlank { url }, url)
+                    StreamUrl.vlcOnly(url) && "://" in url -> saveAndPlay(url)
                     !url.startsWith("http") -> Toast.makeText(this, R.string.bad_link, Toast.LENGTH_LONG).show()
                     // Lien direct .ts / .mp4… : c'est une chaîne, pas une playlist.
-                    StreamUrl.isDirectVideo(url) -> playSingle(url.substringAfterLast('/').substringBefore('?'), url)
+                    StreamUrl.isDirectVideo(url) -> saveAndPlay(url)
                     else -> load(url)
                 }
             }
