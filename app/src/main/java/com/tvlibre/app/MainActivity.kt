@@ -723,7 +723,7 @@ class MainActivity : AppCompatActivity() {
     private fun choosePlaylistAll() {
         val labels = Playlists.presets.map { it.label } +
             getString(R.string.custom_url) + getString(R.string.by_country) + getString(R.string.xtream) + getString(R.string.open_file) + getString(R.string.dedication) +
-            getString(R.string.restore_deleted, prefs.hidden.size)
+            getString(R.string.restore_deleted, prefs.hidden.size) + getString(R.string.sync_send) + getString(R.string.sync_receive)
         AlertDialog.Builder(this)
             .setTitle(R.string.playlist)
             .setItems(labels.toTypedArray()) { _, which ->
@@ -734,9 +734,69 @@ class MainActivity : AppCompatActivity() {
                     which == Playlists.presets.size + 2 -> askXtream()
                     which == Playlists.presets.size + 3 -> openFile.launch(arrayOf("*/*"))
                     which == Playlists.presets.size + 4 -> askDedication()
-                    else -> restoreDeleted()
+                    which == Playlists.presets.size + 5 -> restoreDeleted()
+                    which == Playlists.presets.size + 6 -> syncSend()
+                    else -> syncReceive()
                 }
             }
+            .show()
+    }
+
+    /** Téléphone -> télé : envoie mes chaînes, mes playlists et mes favoris, affiche un code court. */
+    private fun syncSend() {
+        val own = if (Playlists.find(prefs.playlistUrl) == null) channels else emptyList()
+        val bundle = Sync.Bundle(
+            channels = (prefs.userChannels + own).distinctBy { it.url },
+            playlists = prefs.userPlaylists.filter { it.startsWith("http") },
+            favorites = prefs.favorites,
+        )
+        status.text = getString(R.string.loading)
+        lifecycleScope.launch {
+            val code = withContext(Dispatchers.IO) { runCatching { Sync.upload(Sync.encode(bundle)) } }
+            status.text = ""
+            code.onSuccess {
+                AlertDialog.Builder(this@MainActivity)
+                    .setTitle(R.string.sync_send)
+                    .setMessage(getString(R.string.sync_code, it, bundle.channels.size, bundle.playlists.size))
+                    .setPositiveButton(R.string.ok, null)
+                    .show()
+            }.onFailure { Toast.makeText(this@MainActivity, getString(R.string.load_error, it.message ?: ""), Toast.LENGTH_LONG).show() }
+        }
+    }
+
+    /** Télé : tape le code du téléphone ; ajoute ce qui manque, n'efface rien. */
+    private fun syncReceive() {
+        val input = EditText(this).apply {
+            hint = getString(R.string.sync_hint)
+            inputType = android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_VARIATION_VISIBLE_PASSWORD
+            setSingleLine()
+        }
+        AlertDialog.Builder(this)
+            .setTitle(R.string.sync_receive)
+            .setView(input)
+            .setPositiveButton(R.string.ok) { _, _ ->
+                val code = input.text.toString()
+                status.text = getString(R.string.loading)
+                lifecycleScope.launch {
+                    val got = withContext(Dispatchers.IO) { runCatching { Sync.decode(Sync.download(code)) } }
+                    status.text = ""
+                    val b = got.getOrNull()
+                    if (b == null) {
+                        Toast.makeText(this@MainActivity, getString(R.string.sync_bad, got.exceptionOrNull()?.message ?: code), Toast.LENGTH_LONG).show()
+                        return@launch
+                    }
+                    val mine = prefs.userChannels
+                    val added = Playlists.noAdult(b.channels).filter { c -> mine.none { it.url == c.url } }
+                    prefs.userChannels = mine + added
+                    prefs.userPlaylists = prefs.userPlaylists + b.playlists.filter { it !in prefs.userPlaylists }
+                    prefs.favorites = prefs.favorites + b.favorites
+                    // Chaînes reçues supprimées autrefois sur la télé : elles réapparaissent.
+                    prefs.hidden = prefs.hidden - added.map { Playlists.channelKey(it) }.toSet()
+                    Toast.makeText(this@MainActivity, getString(R.string.sync_done, added.size, b.playlists.size), Toast.LENGTH_LONG).show()
+                    load(Playlists.MINE_ID.takeIf { Playlists.find(it) != null } ?: prefs.playlistUrl)
+                }
+            }
+            .setNegativeButton(R.string.cancel, null)
             .show()
     }
 

@@ -7,6 +7,18 @@ import org.junit.Test
 
 class StreamCheckTest {
     @Test
+    fun syncRoundTrip() {
+        val b = Sync.Bundle(listOf(Channel("Ma chaine", "http://1.2.3.4:8000/a.ts", group = "Mes liens")), listOf("http://srv/get.php?username=a"), setOf("http://x/y.m3u8"))
+        val back = Sync.decode(Sync.encode(b))!!
+        assertEquals("Ma chaine", back.channels.single().name)
+        assertEquals("Mes liens", back.channels.single().group)
+        assertEquals(b.playlists, back.playlists)
+        assertEquals(b.favorites, back.favorites)
+        assertEquals(null, Sync.decode("#EXTM3U"))
+        assertEquals("https://paste.rs/AbC1", Sync.urlOf(" abc1 ".replace("abc1", "AbC1")))
+    }
+
+    @Test
     fun jsonPlaylistAccepted() {
         val json = """[{"channel":"CanalAlgerie.dz","feed":null,"title":"Canal Algérie","url":"https://a.example.com/live.m3u8","quality":"720p","labels":[],"user_agent":"UA \"x\"","referrer":null},
             {"channel":null,"title":"Test","url":"http://b.example.com/x.ts","labels":["Geo-blocked"]}, {"foo": 1.5e3, "ok": true}]"""

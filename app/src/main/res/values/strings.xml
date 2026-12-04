@@ -80,4 +80,10 @@
     <string name="my_links">Mes liens</string>
     <string name="channel_saved">« %1$s » ajoutée à Mes chaînes (%2$s)</string>
     <string name="adult_banned">Contenu adulte interdit : chaîne bloquée.</string>
+    <string name="sync_send">📤 Envoyer mes chaînes vers la télé (code)</string>
+    <string name="sync_receive">📥 Recevoir les chaînes du téléphone (code)</string>
+    <string name="sync_code">Sur la télé : Playlist → « Recevoir les chaînes du téléphone », puis tapez ce code :\n\n%1$s\n\n(%2$d chaînes, %3$d playlists)</string>
+    <string name="sync_hint">Code affiché sur le téléphone</string>
+    <string name="sync_bad">Code non reconnu : %1$s</string>
+    <string name="sync_done">%1$d chaînes et %2$d playlists ajoutées (rien n\'a été effacé)</string>
 </resources>
