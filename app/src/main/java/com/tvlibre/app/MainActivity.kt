@@ -72,6 +72,11 @@ class MainActivity : AppCompatActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         setContentView(R.layout.activity_main)
+        // Animation d'ouverture (télés, foot, « TV Libre »), seulement au lancement ; une touche la passe.
+        if (savedInstanceState == null) {
+            splash = SplashView(this) { splash?.let { (it.parent as? android.view.ViewGroup)?.removeView(it) }; splash = null }
+            addContentView(splash, android.view.ViewGroup.LayoutParams(-1, -1))
+        }
         // Android 15+ : l'appli s'affiche sous les barres système, on garde une marge.
         // Sur télé on ajoute aussi la marge de sécurité (bords coupés par l'overscan).
         val tv = isTv(this)
@@ -488,7 +493,10 @@ class MainActivity : AppCompatActivity() {
         rv.post { rv.findViewHolderForAdapterPosition(0)?.itemView?.requestFocus() }
     }
 
+    private var splash: SplashView? = null
+
     override fun dispatchKeyEvent(event: android.view.KeyEvent): Boolean {
+        splash?.let { if (event.action == android.view.KeyEvent.ACTION_DOWN) it.finish(); return true }
         if (event.action == android.view.KeyEvent.ACTION_DOWN && currentFocus !is EditText) {
             when (event.keyCode) {
                 android.view.KeyEvent.KEYCODE_MENU, android.view.KeyEvent.KEYCODE_DPAD_LEFT -> {
