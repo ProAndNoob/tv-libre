@@ -74,6 +74,9 @@ class StreamCheckTest {
         // Serveurs qui commencent par des chiffres : http:// ajouté.
         org.junit.Assert.assertEquals("http://88.99.168.21:8080/live/a/b/1.ts", StreamUrl.withScheme("88.99.168.21:8080/live/a/b/1.ts"))
         org.junit.Assert.assertEquals("http://88.99.168.21/get.php?username=a", StreamUrl.withScheme("88.99.168.21/get.php?username=a"))
+        org.junit.Assert.assertEquals("http://myserver.net:8000/live/1.ts", StreamUrl.withScheme("myserver.net:8000/live/1.ts"))
+        org.junit.Assert.assertEquals("http://myserver.net:80/a.m3u", StreamUrl.withScheme("myserver.net:80/a.m3u"))
+        org.junit.Assert.assertEquals("https://myserver.net:443/a.m3u", StreamUrl.withScheme("myserver.net:443/a.m3u"))
         val ch = M3uParser.parse("#EXTM3U\n#EXTINF:-1,Test\n88.99.168.21:8080/live/1.ts\n5.6.7.8:25461/x.m3u8\n")
         org.junit.Assert.assertEquals(listOf("http://88.99.168.21:8080/live/1.ts", "http://5.6.7.8:25461/x.m3u8"), ch.map { it.url })
     }

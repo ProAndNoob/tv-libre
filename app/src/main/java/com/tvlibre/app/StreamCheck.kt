@@ -157,7 +157,9 @@ object StreamUrl {
         if (!looksLikeHost(bare)) return u
         // Serveur qui commence par des chiffres (1.2.3.4:8080/…) ou avec un port : presque toujours en http.
         val host = bare.substringBefore('/').substringBefore('?')
-        return if (Regex("""^\d{1,3}(\.\d{1,3}){3}(:\d+)?$""").matches(host) || ':' in host) "http://$bare" else "https://$bare"
+        // Port 443 = https ; tout autre port (80, 8000, 8080, 25461…) ou une adresse IP = http.
+        return if (host.endsWith(":443")) "https://$bare"
+        else if (Regex("""^\d{1,3}(\.\d{1,3}){3}(:\d+)?$""").matches(host) || ':' in host) "http://$bare" else "https://$bare"
     }
 
     /** Adresse sans http:// : « exemple.com/… », « 1.2.3.4:8080/… », « serveur:8000 ». */
