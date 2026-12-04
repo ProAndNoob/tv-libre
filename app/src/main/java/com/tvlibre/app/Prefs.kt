@@ -85,10 +85,6 @@ class Prefs(context: Context) {
 
     fun rememberPlaylist(url: String) { userPlaylists = listOf(url) + userPlaylists.filter { it != url } }
 
-    /** true : listes par pays dans toutes les langues ; false (défaut) : FR / AR / EN / berbère. */
-    var allLanguages: Boolean
-        get() = sp.getBoolean("allLanguages", false)
-        set(v) = sp.edit().putBoolean("allLanguages", v).apply()
 
     var cachedPlaylist: String?
         get() = if (cacheFile.exists()) cacheFile.readText() else null

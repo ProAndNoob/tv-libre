@@ -272,8 +272,8 @@ class MainActivity : AppCompatActivity() {
                         emptyList()
                     }
                 }.let { if (preset != null) Playlists.cleanUp(if (preset.id == "demo") it else onlyAllowedLanguages(it, downloaded)) else Playlists.mergeDuplicates(Playlists.noAdult(
-                    // Liste d'un pays (iptv-org) : seulement les langues comprises (réglable dans Playlist).
-                    if ("/iptv/countries/" in key && !prefs.allLanguages) onlyAllowedLanguages(it, downloaded) else it
+                    // Liste iptv-org (pays, langue, catégorie) : seulement français, arabe, anglais, berbère ; le sport est gardé.
+                    if ("/iptv/" in key || "iptv-org" in key) onlyAllowedLanguages(it, downloaded) else it
                 )) }
                     .let { if (preset?.id == Playlists.MINE_ID) prefs.userChannels + Playlists.arrange(it) else it }
                     // Classeur automatique : chaque chaîne de sport va dans sa famille (rien n'est retiré).
@@ -793,16 +793,10 @@ class MainActivity : AppCompatActivity() {
         val list = StreamUrl.SHORT_CODES.entries.toList()
         AlertDialog.Builder(this)
             .setTitle(R.string.by_country)
-            .setItems((list.map { "${it.value}   (${it.key})" } + getString(
-                if (prefs.allLanguages) R.string.langs_all else R.string.langs_mine
-            )).toTypedArray()) { _, i ->
-                if (i == list.size) {
-                    prefs.allLanguages = !prefs.allLanguages
-                    chooseCountry()
-                } else {
-                    countryFilter = null
-                    load(StreamUrl.shortCode(list[i].key)!!)
-                }
+            // Langues incompréhensibles retirées pour toujours : plus de réglage « toutes les langues ».
+            .setItems(list.map { "${it.value}   (${it.key})" }.toTypedArray()) { _, i ->
+                countryFilter = null
+                load(StreamUrl.shortCode(list[i].key)!!)
             }
             .show()
     }

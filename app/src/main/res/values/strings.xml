@@ -26,8 +26,6 @@
     <string name="xtream_user">Identifiant</string>
     <string name="xtream_pass">Mot de passe</string>
     <string name="load_country">➕ Charger les chaînes d\'un autre pays…</string>
-    <string name="langs_mine">🗣 Langues : français, arabe, anglais, berbère ✓ (toucher pour toutes)</string>
-    <string name="langs_all">🗣 Langues : toutes ✓ (toucher pour FR / AR / EN / berbère)</string>
     <string name="by_country_filter">🌍 Pays : %1$s</string>
     <string name="by_country_title">Trier par pays</string>
     <string name="all_countries">Tous les pays</string>
