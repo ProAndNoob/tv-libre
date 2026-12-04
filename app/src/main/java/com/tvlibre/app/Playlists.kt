@@ -233,16 +233,22 @@ https://amg00378-amg00378c4-freelivesports-emea-5637.playouts.now.amagi.tv/playl
             .sortedWith(compareBy({ docs.indexOf(Tnt.key(it.name)) }, { it.name }))
 
     /**
-     * Chaînes pour adultes, 16+ ou 18+ : interdites partout dans l'appli
-     * (playlists proposées et playlists ajoutées par l'utilisateur).
+     * Chaînes pour adultes (sexe, XXX, 18+) : interdites partout et pour toujours, dans toutes
+     * les versions — playlists proposées, listes et liens ajoutés par l'utilisateur, Xtream,
+     * Kodi, zip. Aucun réglage ne peut les autoriser. Nom, catégorie, identifiant et adresse
+     * sont vérifiés, en français, anglais et arabe.
      */
     private val adultWords = Regex(
-        """(\bxxx\b|\badult|\b18\s*\+|\+\s*18\b|\b16\s*\+|\+\s*16\b|\bnsfw\b|\bporn|\bsexy?\b|\berot|playboy|hustler|penthouse|brazzers|redlight|private\s*tv|dorcel|vivid|\bhot\s*(tv|club)|blue\s*hustler|pink\s*tv)""",
+        """(\bxxx|\badult|\b18\s*\+|\+\s*18\b|\b16\s*\+|\+\s*16\b|\b18\s*ans|\bnsfw\b|porn|\bsex|sexe|sexy|\berot|hentai|\bmilf\b|\bnud(e|ist|it)|striptease|camgirl|onlyfans|\bfetish|\bbdsm\b|\bhardcore\b|\bx-?rated|film\s*x\b|films\s*x\b|\bcharme\b|libertin|playboy|hustler|penthouse|brazzers|redlight|private\s*tv|dorcel|vivid|\bhot\s*(tv|club)|blue\s*hustler|pink\s*tv|venus\s*tv|xxl\s*tv|babes|spice\s*tv|سكس|إباحي|اباحي|جنس|للكبار|\+١٨)""",
         RegexOption.IGNORE_CASE,
     )
 
+    /** Texte (nom, titre d'émission, adresse…) à caractère sexuel. */
+    fun isAdultText(text: String?): Boolean = !text.isNullOrBlank() && adultWords.containsMatchIn(text)
+
     fun isAdult(c: Channel): Boolean =
-        adultWords.containsMatchIn(c.name) || adultWords.containsMatchIn(c.group) || adultWords.containsMatchIn(c.tvgId)
+        isAdultText(c.name) || isAdultText(c.group) || isAdultText(c.tvgId) ||
+            isAdultText(c.url.substringAfter("://").substringBefore('?').substringBefore('|'))
 
     fun noAdult(list: List<Channel>): List<Channel> = list.filterNot(::isAdult)
 

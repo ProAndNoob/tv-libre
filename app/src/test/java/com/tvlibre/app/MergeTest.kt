@@ -1,10 +1,24 @@
 package com.tvlibre.app
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class MergeTest {
+    @Test
+    fun adultAlwaysBanned() {
+        listOf("XXX Gold", "Films X 24/7", "Sexe TV", "قناة سكس", "Hot Club", "Erotica", "Dorcel TV").forEach {
+            assertTrue(it, Playlists.isAdult(Channel(it, "https://a.example.com/x.m3u8")))
+        }
+        assertTrue(Playlists.isAdult(Channel("Chaine", "https://cdn.example.com/porn/live.m3u8")))
+        assertTrue(Playlists.isAdultText("Ce soir : film X"))
+        listOf("Canal Algerie", "Essex Radio", "Sport · Football", "الشروق", "Echourouk", "شعرية").forEach {
+            assertFalse(it, Playlists.isAdult(Channel(it, "https://a.example.com/live.m3u8")))
+        }
+    }
+
     @Test
     fun addedChannelClassifiedAutomatically() {
         val a = Playlists.autoClassify("Canal Algerie", "http://x.example.dz/live.m3u8", "Mes liens")

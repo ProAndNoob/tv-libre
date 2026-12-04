@@ -508,7 +508,9 @@ class MainActivity : AppCompatActivity() {
 
     private fun useText(text: String) = useChannels(Playlists.noAdult(M3uParser.parse(text)))
 
-    private fun useChannels(list: List<Channel>) {
+    private fun useChannels(all: List<Channel>) {
+        // Contenu adulte : interdit partout, quelle que soit l'origine de la liste.
+        val list = Playlists.noAdult(all)
         // Nouvelle liste : le pays choisi pour l'ancienne ne s'applique plus (sinon 0 chaîne).
         if (countryFilter != null && list.none { Countries.of(it) == countryFilter }) countryFilter = null
         channels = list
@@ -570,6 +572,7 @@ class MainActivity : AppCompatActivity() {
         val known = prefs.userChannels.firstOrNull { it.url == url }
         if (known != null) { playSingle(known.name, url); return }
         val c = Playlists.autoClassify(StreamUrl.guessName(url), url, getString(R.string.my_links))
+        if (Playlists.isAdult(c)) { Toast.makeText(this, R.string.adult_banned, Toast.LENGTH_LONG).show(); return }
         prefs.userChannels = listOf(c) + prefs.userChannels
         // Lien supprimé autrefois puis rajouté : il réapparaît.
         prefs.hidden = prefs.hidden - Playlists.channelKey(c)
@@ -584,6 +587,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun playSingle(name: String, url: String) {
+        if (Playlists.isAdult(Channel(name, url))) { Toast.makeText(this, R.string.adult_banned, Toast.LENGTH_LONG).show(); return }
         startActivity(
             Intent(this, PlayerActivity::class.java)
                 .putExtra(PlayerActivity.EXTRA_URLS, arrayListOf(url))

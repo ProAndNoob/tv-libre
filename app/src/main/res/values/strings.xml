@@ -81,4 +81,5 @@
     <string name="cast_help">Ouvre les réglages rapides (glisse du haut de l\'écran) et appuie sur « Caster », « Smart View » ou « Duplication d\'écran ».</string>
     <string name="my_links">Mes liens</string>
     <string name="channel_saved">« %1$s » ajoutée à Mes chaînes (%2$s)</string>
+    <string name="adult_banned">Contenu adulte interdit : chaîne bloquée.</string>
 </resources>

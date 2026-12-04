@@ -149,6 +149,11 @@ class PlayerActivity : AppCompatActivity() {
                 playerView.player = p
                 p.addListener(object : Player.Listener {
                     override fun onPlayerError(e: PlaybackException) = onExoFail()
+                    // Une émission pour adultes commence (titre du programme dans le flux) : on coupe.
+                    override fun onMediaMetadataChanged(m: androidx.media3.common.MediaMetadata) {
+                        if (listOf(m.title, m.displayTitle, m.description, m.subtitle, m.genre, m.station, m.artist)
+                                .any { Playlists.isAdultText(it?.toString()) }) cutAdult()
+                    }
                     // Langues audio du flux affichées à côté du nom de la chaîne (français en premier).
                     override fun onTracksChanged(tracks: androidx.media3.common.Tracks) {
                         val codes = audioTracks(tracks).mapNotNull { it.third }
@@ -213,6 +218,7 @@ class PlayerActivity : AppCompatActivity() {
     private fun playCurrent() {
         val p = player ?: return
         if (urls.isEmpty()) return
+        if (Playlists.isAdult(Channel(names.getOrElse(index) { "" }, urls[index]))) { cutAdult(); return }
         stopVlc()
         error.visibility = View.GONE
         error.setText(R.string.stream_error)
@@ -514,6 +520,7 @@ class PlayerActivity : AppCompatActivity() {
                 vlcReconnects = 0
                 error.visibility = View.GONE
                 title.text = names.getOrElse(index) { "" } + "   (VLC)"
+                checkVlcAdult(vlcSession)
             }
             // Direct coupé après avoir marché : on reconnecte (3 fois), sinon adresse suivante.
             org.videolan.libvlc.MediaPlayer.Event.EncounteredError,
@@ -562,6 +569,30 @@ class PlayerActivity : AppCompatActivity() {
                 }
             }
         }.start()
+    }
+
+    /** Contenu adulte : la lecture est coupée tout de suite et le lecteur se ferme. */
+    private fun cutAdult() {
+        watchdog.removeCallbacksAndMessages(null)
+        retryHandler.removeCallbacksAndMessages(null)
+        player?.stop()
+        stopVlc()
+        android.widget.Toast.makeText(this, R.string.adult_banned, android.widget.Toast.LENGTH_LONG).show()
+        finish()
+    }
+
+    /** VLC : titre de l'émission en cours vérifié toutes les 20 s ; contenu adulte = coupé. */
+    private fun checkVlcAdult(session: Int) {
+        if (session != vlcSession) return
+        val meta = try {
+            vlc?.media?.let { m ->
+                listOf(org.videolan.libvlc.interfaces.IMedia.Meta.Title, org.videolan.libvlc.interfaces.IMedia.Meta.NowPlaying,
+                    org.videolan.libvlc.interfaces.IMedia.Meta.Description, org.videolan.libvlc.interfaces.IMedia.Meta.Genre)
+                    .map { m.getMeta(it) }.also { m.release() }
+            }.orEmpty()
+        } catch (e: Throwable) { emptyList() }
+        if (meta.any { Playlists.isAdultText(it) }) { cutAdult(); return }
+        vlcTimeout.postDelayed({ checkVlcAdult(session) }, 20_000)
     }
 
     private fun stopVlc() {
