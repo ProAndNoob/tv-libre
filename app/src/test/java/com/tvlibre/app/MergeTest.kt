@@ -14,6 +14,8 @@ class MergeTest {
         assertEquals(5, out.size)
         assertEquals("TNT", out[0].group)
         assertEquals(listOf("Sport · Football", "Sport · Chaînes arabes", "Sport · Combat", "Sport · Multisport"), out.drop(1).map { it.group })
+        // Liste importée : une chaîne de sport hors catégorie sport est aussi classée.
+        assertEquals("Sport · Tennis", Playlists.sportByFamily(listOf(Channel("Tennis Sports HD", "x", group = "Divers")))[0].group)
     }
 
     @Test

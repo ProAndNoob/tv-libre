@@ -275,8 +275,9 @@ class MainActivity : AppCompatActivity() {
                     // Liste d'un pays (iptv-org) : seulement les langues comprises (réglable dans Playlist).
                     if ("/iptv/countries/" in key && !prefs.allLanguages) onlyAllowedLanguages(it, downloaded) else it
                 )) }
-                    .let { if (preset != null) Playlists.sportByFamily(it) else it }
                     .let { if (preset?.id == Playlists.MINE_ID) prefs.userChannels + Playlists.arrange(it) else it }
+                    // Classeur automatique : chaque chaîne de sport va dans sa famille (rien n'est retiré).
+                    .let { Playlists.sportByFamily(it) }
             }
             // Le lien est une chaîne (flux vidéo ou .m3u8), pas une liste : on la lit.
             if (preset == null && result.isEmpty() && singleStream) {
@@ -578,7 +579,11 @@ class MainActivity : AppCompatActivity() {
             .setView(input)
             .setPositiveButton(R.string.ok) { _, _ ->
                 val name = input.text.toString().trim().ifBlank { StreamUrl.guessName(url) }
-                val c = Channel(name, url, group = getString(R.string.my_links))
+                // Classeur automatique : une chaîne de sport va dans sa famille, les autres dans « Mes liens ».
+                val c = Channel(name, url, group = getString(R.string.my_links)).let { ch ->
+                    if (Playlists.isSport(ch) || Playlists.SPORT_FAMILIES.any { it.second.containsMatchIn(name) && it.first != "Chaînes arabes" })
+                        ch.copy(group = "Sport · " + Playlists.sportFamily(name)) else ch
+                }
                 prefs.userChannels = listOf(c) + prefs.userChannels
                 // Lien supprimé autrefois puis rajouté : il réapparaît.
                 prefs.hidden = prefs.hidden - Playlists.channelKey(c)
@@ -587,7 +592,7 @@ class MainActivity : AppCompatActivity() {
                     prefs.cachedPlaylist = M3uParser.write(list)
                     useChannels(list)
                 }
-                Toast.makeText(this, getString(R.string.channel_saved, name), Toast.LENGTH_LONG).show()
+                Toast.makeText(this, getString(R.string.channel_saved, name, c.group), Toast.LENGTH_LONG).show()
                 playSingle(name, url)
             }
             .setNegativeButton(R.string.cancel, null)

@@ -164,7 +164,7 @@ https://amg00378-amg00378c4-freelivesports-emea-5637.playouts.now.amagi.tv/playl
      * Aucune chaîne n'est retirée ; les autres chaînes gardent leur place.
      */
     fun sportByFamily(list: List<Channel>): List<Channel> {
-        val idx = list.indices.filter { list[it].group == SPORT_GROUP || list[it].group.trim().lowercase() in setOf("sport", "sports") }
+        val idx = list.indices.filter { list[it].group == SPORT_GROUP || isSport(list[it]) }
         if (idx.isEmpty()) return list
         val order = SPORT_FAMILIES.map { it.first } + MULTISPORT
         val sorted = idx.map { list[it] }.map { it to sportFamily(it.name) }

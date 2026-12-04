@@ -82,5 +82,5 @@
     <string name="save_channel">Garder cette chaîne dans « Mes chaînes »</string>
     <string name="channel_name">Nom de la chaîne</string>
     <string name="my_links">Mes liens</string>
-    <string name="channel_saved">« %1$s » ajoutée à Mes chaînes (catégorie Mes liens)</string>
+    <string name="channel_saved">« %1$s » ajoutée à Mes chaînes (%2$s)</string>
 </resources>
