@@ -12,6 +12,7 @@ class ChannelAdapter(
     private val onClick: (Channel) -> Unit,
     private val onStar: (Channel) -> Unit,
     private val onMenu: (Channel) -> Unit = onStar,
+    private val onFocus: (Channel) -> Unit = {},
 ) : RecyclerView.Adapter<ChannelAdapter.VH>() {
 
     private var items: List<Channel> = emptyList()
@@ -37,7 +38,8 @@ class ChannelAdapter(
 
     override fun onBindViewHolder(h: VH, position: Int) {
         val c = items[position]
-        h.name.text = c.name
+        // Numéro de la chaîne dans la catégorie (comme sur un décodeur).
+        h.name.text = "${position + 1}   ${c.name}"
         h.group.text = if (c.lang.isNotEmpty()) "${c.group}  ·  🔊 ${c.lang}" else c.group
         h.star.text = if (c.url in favorites) "★" else "☆"
         h.logo.load(c.logo.ifBlank { null }) {
@@ -48,5 +50,6 @@ class ChannelAdapter(
         h.itemView.setOnClickListener { onClick(c) }
         h.itemView.setOnLongClickListener { onMenu(c); true }
         h.star.setOnClickListener { onStar(c) }
+        h.itemView.setOnFocusChangeListener { _, has -> if (has) onFocus(c) }
     }
 }

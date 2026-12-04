@@ -86,4 +86,8 @@
     <string name="sync_hint">Code affiché sur le téléphone</string>
     <string name="sync_bad">Code non reconnu : %1$s</string>
     <string name="sync_done">%1$d chaînes et %2$d playlists ajoutées (rien n\'a été effacé)</string>
+    <string name="preview_hint">Choisissez une chaîne : elle s\'affiche ici en direct.\nOK = plein écran · ◀ ▶ = catégories / chaînes</string>
+    <string name="preview_full">▶ Plein écran</string>
+    <string name="preview_search">🔍 Rechercher</string>
+    <string name="preview_none">Pas d\'aperçu pour cette chaîne.\nOK = l\'ouvrir en plein écran.</string>
 </resources>
