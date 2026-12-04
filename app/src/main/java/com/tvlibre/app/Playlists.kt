@@ -118,6 +118,13 @@ object Playlists {
         "beinsportsxtra", "redbulltv",
     )
 
+    /** beIN SPORTS XTRA : chaîne gratuite officielle (flux Amagi), toujours en tête du sport. */
+    const val SPORT_URL = "builtin:sport"
+    val SPORT_M3U: String = """#EXTM3U
+#EXTINF:-1 group-title="$SPORT_GROUP",beIN SPORTS XTRA
+https://bein-xtra-bein.amagi.tv/playlist.m3u8
+"""
+
     fun freeSport(all: List<Channel>): List<Channel> =
         Quality.bestPerChannel(all.filter { Tnt.key(it.name) in freeSports && !isGeoBlocked(it) })
             .map { it.copy(group = SPORT_GROUP) }
@@ -453,7 +460,7 @@ object Playlists {
     }
 
     /** Groupes intégrés à l'appli (gardés par le filtre de langue). */
-    val BUILTIN_GROUPS = setOf("Algérie", WEB_GROUP)
+    val BUILTIN_GROUPS = setOf("Algérie", WEB_GROUP, SPORT_GROUP)
 
     /**
      * Xumo Play : chaînes gratuites officielles (financées par la pub, flux CloudFront de Xumo),
@@ -511,6 +518,7 @@ https://devstreaming-cdn.apple.com/videos/streaming/examples/img_bipbop_adv_exam
                 Source("$IPTV_ORG/countries/ca.m3u", allAs("Canada", Ranking.CANADA, noGeoBlocked = true)),
                 Source("$IPTV_ORG/countries/de.m3u", ::documentaries),
                 Source("$IPTV_ORG/countries/us.m3u", ::documentaries),
+                Source(SPORT_URL),
                 Source("$IPTV_ORG/countries/kw.m3u", ::freeSport),
                 Source("$IPTV_ORG/countries/om.m3u", ::freeSport),
                 Source("$IPTV_ORG/countries/bh.m3u", ::freeSport),
@@ -533,7 +541,7 @@ https://devstreaming-cdn.apple.com/videos/streaming/examples/img_bipbop_adv_exam
         // Canada : chaînes en français et en anglais ; celles marquées [Geo-blocked] demandent un VPN Canada.
         Preset("ca", "Canada", listOf(Source("$IPTV_ORG/countries/ca.m3u", allAs("Canada", Ranking.CANADA)))),
         Preset("news", "Infos (monde)", "$IPTV_ORG/categories/news.m3u"),
-        Preset("sports", "Sport (gratuit)", "$IPTV_ORG/categories/sports.m3u"),
+        Preset("sports", "Sport (gratuit)", listOf(Source(SPORT_URL), Source("$IPTV_ORG/categories/sports.m3u"))),
         Preset("kids", "Enfants", "$IPTV_ORG/categories/kids.m3u"),
     )
 

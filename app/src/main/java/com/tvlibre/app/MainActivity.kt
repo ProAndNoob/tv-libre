@@ -367,6 +367,7 @@ class MainActivity : AppCompatActivity() {
         if (url == Playlists.DEMO_URL) return Playlists.DEMO_M3U
         if (url == Playlists.ALGERIA_URL) return Playlists.ALGERIA_M3U
         if (url == Playlists.WEB_URL) return Playlists.WEB_M3U
+        if (url == Playlists.SPORT_URL) return Playlists.SPORT_M3U
         // Serveur qui refuse le navigateur : on réessaie en se présentant comme VLC.
         return try {
             downloadAs(url, StreamUrl.USER_AGENT)
