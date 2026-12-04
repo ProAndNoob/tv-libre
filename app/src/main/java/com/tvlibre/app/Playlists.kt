@@ -118,11 +118,29 @@ object Playlists {
         "beinsportsxtra", "redbulltv",
     )
 
-    /** beIN SPORTS XTRA : chaîne gratuite officielle (flux Amagi), toujours en tête du sport. */
+    /** Sport gratuit officiel (chaînes publiques et chaînes gratuites financées par la pub), en tête du sport. */
     const val SPORT_URL = "builtin:sport"
     val SPORT_M3U: String = """#EXTM3U
 #EXTINF:-1 group-title="$SPORT_GROUP",beIN SPORTS XTRA
 https://bein-xtra-bein.amagi.tv/playlist.m3u8
+#EXTINF:-1 group-title="$SPORT_GROUP",KTV Sport
+https://kwtspta.cdn.mangomolo.com/sp/smil:sp.stream.smil/chunklist.m3u8
+#EXTINF:-1 group-title="$SPORT_GROUP",KTV Sport Plus
+https://kwtsplta.cdn.mangomolo.com/spl/smil:spl.stream.smil/chunklist.m3u8
+#EXTINF:-1 group-title="$SPORT_GROUP",Africa 24 Sport
+https://africa24.vedge.infomaniak.com/livecast/ik:africa24sport/manifest.m3u8
+#EXTINF:-1 group-title="$SPORT_GROUP",Eurovision Sport
+https://amg26268-amg26268c34-amgplt0018.playout.now3.amagi.tv/ts-us-e2-n1/playlist/amg26268-amg26268c34-amgplt0018/playlist.m3u8
+#EXTINF:-1 group-title="$SPORT_GROUP",CBS Sports Golazo
+https://dai.google.com/linear/hls/event/7f3Wv6f7QEKfQna22jHqLQ/master.m3u8
+#EXTINF:-1 group-title="$SPORT_GROUP",talkSPORT
+https://af7a8b4e.wurl.com/master/f36d25e7e52f1ba8d7e56eb859c636563214f541/TEctZ2JfdGFsa1NQT1JUX0hMUw/playlist.m3u8
+#EXTINF:-1 group-title="$SPORT_GROUP",Tennis Channel International
+https://cdn-uw2-prod.tsv2.amagi.tv/linear/amg01444-tennischannelth-tennischnlintl-lggb/playlist.m3u8
+#EXTINF:-1 group-title="$SPORT_GROUP",Fight Network
+https://d12a2vxqkkh1bo.cloudfront.net/hls/main.m3u8
+#EXTINF:-1 group-title="$SPORT_GROUP",Racer Select
+https://amg00378-amg00378c4-freelivesports-emea-5637.playouts.now.amagi.tv/playlist.m3u8
 """
 
     fun freeSport(all: List<Channel>): List<Channel> =
