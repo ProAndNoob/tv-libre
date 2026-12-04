@@ -143,6 +143,36 @@ https://d12a2vxqkkh1bo.cloudfront.net/hls/main.m3u8
 https://amg00378-amg00378c4-freelivesports-emea-5637.playouts.now.amagi.tv/playlist.m3u8
 """
 
+    /** Familles de sport, dans l'ordre d'affichage. */
+    val SPORT_FAMILIES: List<Pair<String, Regex>> = listOf(
+        "Football" to Regex("""foot|golazo|soccer|\bgoal|kora|كرة""", RegexOption.IGNORE_CASE),
+        "Chaînes arabes" to Regex("""\bktv\b|oman|bahrain|dubai|\bad sports|abu dhabi|saudi|\bssc\b|sharjah|qatar|alkass|al kass|عمان|الكويت|دبي""", RegexOption.IGNORE_CASE),
+        "Tennis" to Regex("""tennis""", RegexOption.IGNORE_CASE),
+        "Basket" to Regex("""\bnba\b|basket""", RegexOption.IGNORE_CASE),
+        "Combat" to Regex("""fight|boxing|boxe|\bufc\b|wrestl|\bmma\b|combat|\bwwe\b|karate|judo""", RegexOption.IGNORE_CASE),
+        "Moteur" to Regex("""racer|racing|motor|mavtv|\bf1\b|nascar|speed|rally|moto""", RegexOption.IGNORE_CASE),
+        "Golf" to Regex("""golf""", RegexOption.IGNORE_CASE),
+        "Équitation" to Regex("""equidia|horse|cheval""", RegexOption.IGNORE_CASE),
+    )
+    const val MULTISPORT = "Multisport"
+
+    fun sportFamily(name: String): String =
+        SPORT_FAMILIES.firstOrNull { it.second.containsMatchIn(name) }?.first ?: MULTISPORT
+
+    /**
+     * Range les chaînes de sport par famille (« Sport · Football », « Sport · Tennis »…).
+     * Aucune chaîne n'est retirée ; les autres chaînes gardent leur place.
+     */
+    fun sportByFamily(list: List<Channel>): List<Channel> {
+        val idx = list.indices.filter { list[it].group == SPORT_GROUP || list[it].group.trim().lowercase() in setOf("sport", "sports") }
+        if (idx.isEmpty()) return list
+        val order = SPORT_FAMILIES.map { it.first } + MULTISPORT
+        val sorted = idx.map { list[it] }.map { it to sportFamily(it.name) }
+            .sortedBy { order.indexOf(it.second) }
+            .map { (c, f) -> c.copy(group = "Sport · $f") }
+        return list.toMutableList().also { out -> idx.forEachIndexed { i, j -> out[j] = sorted[i] } }
+    }
+
     fun freeSport(all: List<Channel>): List<Channel> =
         Quality.bestPerChannel(all.filter { Tnt.key(it.name) in freeSports && !isGeoBlocked(it) })
             .map { it.copy(group = SPORT_GROUP) }

@@ -6,6 +6,17 @@ import org.junit.Test
 
 class MergeTest {
     @Test
+    fun sportGroupedByFamily() {
+        val g = Playlists.SPORT_GROUP
+        val list = listOf(Channel("TF1", "u0", group = "TNT"), Channel("Fight Network", "u1", group = g),
+            Channel("CBS Sports Golazo", "u2", group = g), Channel("KTV Sport", "u3", group = g), Channel("beIN SPORTS XTRA", "u4", group = g))
+        val out = Playlists.sportByFamily(list)
+        assertEquals(5, out.size)
+        assertEquals("TNT", out[0].group)
+        assertEquals(listOf("Sport · Football", "Sport · Chaînes arabes", "Sport · Combat", "Sport · Multisport"), out.drop(1).map { it.group })
+    }
+
+    @Test
     fun sameChannelMergedBestFirst() {
         val list = listOf(
             Channel(name = "TF1 SD", url = "http://a/sd.m3u8"),

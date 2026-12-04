@@ -275,6 +275,7 @@ class MainActivity : AppCompatActivity() {
                     // Liste d'un pays (iptv-org) : seulement les langues comprises (réglable dans Playlist).
                     if ("/iptv/countries/" in key && !prefs.allLanguages) onlyAllowedLanguages(it, downloaded) else it
                 )) }
+                    .let { if (preset != null) Playlists.sportByFamily(it) else it }
                     .let { if (preset?.id == Playlists.MINE_ID) prefs.userChannels + Playlists.arrange(it) else it }
             }
             // Le lien est une chaîne (flux vidéo ou .m3u8), pas une liste : on la lit.
