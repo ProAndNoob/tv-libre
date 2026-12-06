@@ -126,7 +126,9 @@ class PlayerActivity : AppCompatActivity() {
             .setEnableDecoderFallback(true)
         // Serveurs lents (chaînes algériennes…) : on réessaie chaque morceau plusieurs fois avant l'erreur.
         val retries = androidx.media3.exoplayer.upstream.DefaultLoadErrorHandlingPolicy(8)
-        defaultSources = DefaultMediaSourceFactory(http, extractors()).setLoadErrorHandlingPolicy(retries)
+        // Fichiers de l'appareil (content://, file://) lus aussi, pas seulement Internet.
+        val any = androidx.media3.datasource.DefaultDataSource.Factory(this, http)
+        defaultSources = DefaultMediaSourceFactory(any, extractors()).setLoadErrorHandlingPolicy(retries)
         // HLS : on lit les vrais formats du flux au lieu de croire la playlist. Certaines chaînes
         // annoncent de l'AAC mais envoient du MP2 : sinon l'image passe sans le son.
         hlsSources = androidx.media3.exoplayer.hls.HlsMediaSource.Factory(http)

@@ -90,4 +90,41 @@
     <string name="preview_full">▶ Plein écran</string>
     <string name="preview_search">🔍 Rechercher</string>
     <string name="preview_none">Pas d\'aperçu pour cette chaîne.\nOK = l\'ouvrir en plein écran.</string>
+    <!-- Créer une playlist (comme VLC) -->
+    <string name="ed_create">🎬 Créer une playlist (comme VLC)</string>
+    <string name="ed_default_name">Ma playlist</string>
+    <string name="ed_add_file">＋ Fichier</string>
+    <string name="ed_add_folder">＋ Dossier</string>
+    <string name="ed_add_url">＋ Lien (URL)</string>
+    <string name="ed_play">▶ Lire</string>
+    <string name="ed_show">📺 Voir dans TV Libre</string>
+    <string name="ed_save">💾 Enregistrer .m3u</string>
+    <string name="ed_open">📂 Ouvrir .m3u</string>
+    <string name="ed_delete_playlist">🗑 Supprimer la playlist</string>
+    <string name="ed_hint">%1$d élément(s) · enregistrée automatiquement dans « Mes playlists ».
+Glissez ≡ pour changer l'ordre. Télécommande : OK sur un élément → Déplacer → ▲ ▼ puis OK.</string>
+    <string name="ed_moving">↕ « %1$s » : ▲ ▼ pour déplacer, OK pour poser.</string>
+    <string name="ed_rename">Nom de la playlist</string>
+    <string name="ed_name_taken">Ce nom existe déjà.</string>
+    <string name="ed_url_name">Nom (facultatif)</string>
+    <string name="ed_url_hint">https://… (flux IPTV, vidéo, .m3u8)</string>
+    <string name="ed_added">%1$d ajouté(s)</string>
+    <string name="ed_folder_empty">Aucune vidéo dans ce dossier.</string>
+    <string name="ed_empty">Playlist vide : ajoutez un fichier, un dossier ou un lien.</string>
+    <string name="ed_saved">Enregistrée : %1$s</string>
+    <string name="ed_saved_local">Pas de sélecteur de fichiers sur cet appareil. Enregistrée ici :
+%1$s</string>
+    <string name="ed_no_picker">Pas de sélecteur de fichiers sur cet appareil.</string>
+    <string name="ed_replace_or_add">Playlist ouverte : %1$d élément(s)</string>
+    <string name="ed_replace">Remplacer</string>
+    <string name="ed_append">Ajouter à la fin</string>
+    <string name="ed_delete_confirm">Supprimer « %1$s » de l'appli ? (Les fichiers .m3u déjà enregistrés ailleurs restent.)</string>
+    <string name="ed_play_from">▶ Lire à partir d'ici</string>
+    <string name="ed_move">↕ Déplacer (▲ ▼)</string>
+    <string name="ed_up">⬆ Monter</string>
+    <string name="ed_down">⬇ Descendre</string>
+    <string name="ed_rename_item">✎ Renommer</string>
+    <string name="ed_remove">✖ Retirer de la playlist</string>
+    <string name="ed_files">Fichiers</string>
+    <string name="ed_edit_playlist">✎ Modifier une playlist créée</string>
 </resources>
