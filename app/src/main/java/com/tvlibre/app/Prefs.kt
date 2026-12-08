@@ -71,6 +71,11 @@ class Prefs(context: Context) {
      * Playlists et serveurs ajoutés par l'utilisateur (liens), les plus récents d'abord.
      * Jamais effacés par une mise à jour : ils restent dans le menu Playlist.
      */
+    /** Rubriques Films / Séries de l'accueil (nom, icône, contenu, serveurs ajoutés). */
+    var vodShelves: List<VodShelves.Shelf>
+        get() = VodShelves.decode(sp.getString("vodShelves", null))
+        set(v) = sp.edit().putString("vodShelves", VodShelves.encode(v)).apply()
+
     var userPlaylists: List<String>
         get() = sp.getString("userPlaylists", "").orEmpty().split('\n').filter { it.isNotBlank() }
         set(v) = sp.edit().putString("userPlaylists", v.distinct().take(500).joinToString("\n")).apply()

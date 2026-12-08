@@ -35,15 +35,15 @@ import java.net.URL
 class VodActivity : AppCompatActivity() {
 
     companion object {
-        private const val EXTRA_KIND = "kind"
-        fun open(ctx: Context, kind: Vod.Kind) =
-            ctx.startActivity(Intent(ctx, VodActivity::class.java).putExtra(EXTRA_KIND, kind.name))
+        private const val EXTRA_SHELF = "shelf"
+        fun open(ctx: Context, shelfId: String) =
+            ctx.startActivity(Intent(ctx, VodActivity::class.java).putExtra(EXTRA_SHELF, shelfId))
 
-        /** Gardé le temps que l'appli est ouverte (les catalogues sont longs à lire). */
-        private var cache: Pair<Long, List<Vod.Item>>? = null
+        /** Gardé le temps que l'appli est ouverte (les catalogues sont longs à lire), par groupe de serveurs. */
+        private val cache = HashMap<String, Pair<Long, List<Vod.Item>>>()
     }
 
-    private lateinit var kind: Vod.Kind
+    private lateinit var shelf: VodShelves.Shelf
     private lateinit var prefs: Prefs
     private lateinit var status: TextView
     private lateinit var search: EditText
@@ -65,8 +65,14 @@ class VodActivity : AppCompatActivity() {
             insets
         }
         prefs = Prefs(this)
-        kind = runCatching { Vod.Kind.valueOf(intent.getStringExtra(EXTRA_KIND).orEmpty()) }.getOrDefault(Vod.Kind.MOVIE)
-        findViewById<TextView>(R.id.vodTitle).setText(if (kind == Vod.Kind.MOVIE) R.string.vod_movies else R.string.vod_series)
+        val id = intent.getStringExtra(EXTRA_SHELF)
+        shelf = prefs.vodShelves.let { l -> l.firstOrNull { it.id == id } ?: l.first() }
+        findViewById<TextView>(R.id.vodTitle).text = "${shelf.icon} ${shelf.name}"
+        findViewById<View>(R.id.vodManage).setOnClickListener {
+            ShelfMenu.show(this, shelf.id) { gone ->
+                if (gone) finish() else { cache.remove(key(shelf)); recreate() }
+            }
+        }
         status = findViewById(R.id.vodStatus)
         search = findViewById(R.id.vodSearch)
         val widthDp = resources.displayMetrics.widthPixels / resources.displayMetrics.density
@@ -83,16 +89,24 @@ class VodActivity : AppCompatActivity() {
         load()
     }
 
-    private fun mine(): List<Vod.Item> = all.filter { it.kind == kind }
+    private var mineList: List<Vod.Item> = emptyList()
+    private fun mine(): List<Vod.Item> = mineList
 
-    /** Lit les films / séries de chaque abonnement Xtream, et ceux des listes M3U chargées. */
+    private fun key(s: VodShelves.Shelf) = s.sources.joinToString("\n")
+
+    /**
+     * Serveurs ajoutés dans la rubrique, sinon tous les abonnements Xtream et la liste chargée.
+     * Un code Xtream donne ses films et séries (API) ; un lien M3U donne ses lignes.
+     */
     private fun load() {
         status.setText(R.string.vod_loading)
         lifecycleScope.launch {
             val items = withContext(Dispatchers.IO) {
-                cache?.takeIf { System.currentTimeMillis() - it.first < 3 * 3_600_000L }?.second ?: run {
-                    val codes = (prefs.userPlaylists + prefs.playlistUrl)
-                        .filter { "get.php" in it || "player_api.php" in it }
+                val k = key(shelf)
+                cache[k]?.takeIf { System.currentTimeMillis() - it.first < 3 * 3_600_000L }?.second ?: run {
+                    val own = shelf.sources.isNotEmpty()
+                    val srcs = if (own) shelf.sources else (prefs.userPlaylists + prefs.playlistUrl)
+                    val codes = srcs.filter { "get.php" in it || "player_api.php" in it || own }
                         .mapNotNull { Xtream.fromUrl(it) }.distinct()
                     val list = mutableListOf<Vod.Item>()
                     for (c in codes) {
@@ -103,16 +117,58 @@ class VodActivity : AppCompatActivity() {
                             list += Vod.series(c, get(Xtream.apiUrl(c, "get_series")), Vod.categories(get(Xtream.apiUrl(c, "get_series_categories"))))
                         }
                     }
-                    list += Vod.fromChannels(Current.channels)
-                    list.distinctBy { it.kind.name + it.url }.also { cache = System.currentTimeMillis() to it }
+                    if (own) {
+                        // Listes M3U / JSON / zip ajoutées : chaque ligne est un titre.
+                        val fallback = if (shelf.show in setOf(VodShelves.Show.SERIES, VodShelves.Show.SERIES_AR, VodShelves.Show.SERIES_FR)) Vod.Kind.SERIES else Vod.Kind.MOVIE
+                        srcs.filter { Xtream.fromUrl(it) == null }.forEach { u ->
+                            runCatching { list += Vod.fromChannels(Playlists.noAdult(M3uParser.parse(Archive.text(getBytes(u)))), fallback) }
+                        }
+                    } else list += Vod.fromChannels(Current.channels)
+                    list.distinctBy { it.kind.name + it.url }.also { cache[k] = System.currentTimeMillis() to it }
                 }
             }
             all = items
+            mineList = VodShelves.select(shelf, items)
             val origins = Vod.ORIGINS.filter { o -> mine().any { it.origin == o } }
             origin = origins.firstOrNull() ?: Vod.US
             buildOriginButtons(origins)
             refresh()
         }
+    }
+
+    private fun getBytes(url: String): ByteArray {
+        var current = URL(StreamUrl.rawGithub(url))
+        repeat(5) { // suit les redirections, y compris http <-> https
+            val conn = (current.openConnection() as HttpURLConnection).apply {
+                connectTimeout = 15_000
+                readTimeout = 60_000
+                instanceFollowRedirects = false
+                setRequestProperty("User-Agent", StreamUrl.USER_AGENT)
+            }
+            try {
+                when (conn.responseCode) {
+                    in 200..299 -> {
+                        val type = conn.contentType.orEmpty().lowercase()
+                        if (type.startsWith("video/") || type.startsWith("audio/")) throw Exception("flux vidéo")
+                        return conn.inputStream.use { s ->
+                            val out = java.io.ByteArrayOutputStream()
+                            val buf = ByteArray(65536)
+                            while (true) {
+                                val n = s.read(buf); if (n < 0) break
+                                out.write(buf, 0, n)
+                                if (out.size() > 80_000_000) throw Exception("trop gros")
+                            }
+                            out.toByteArray()
+                        }
+                    }
+                    in 300..399 -> current = URL(current, conn.getHeaderField("Location"))
+                    else -> throw Exception("HTTP ${conn.responseCode}")
+                }
+            } finally {
+                conn.disconnect()
+            }
+        }
+        throw Exception("Trop de redirections")
     }
 
     private fun get(url: String): String {
@@ -150,7 +206,8 @@ class VodActivity : AppCompatActivity() {
         adapter.notifyDataSetChanged()
         findViewById<TextView>(R.id.vodCategory).text = category ?: getString(R.string.vod_all_categories)
         status.text = when {
-            mine().isEmpty() -> getString(R.string.vod_none)
+            mine().isEmpty() && shelf.sources.isEmpty() -> getString(R.string.vod_none_shelf)
+            mine().isEmpty() -> getString(R.string.vod_none_own)
             q.isNotEmpty() -> getString(R.string.vod_found, shown.size)
             else -> "$origin  ·  ${shown.size}"
         }
@@ -215,5 +272,109 @@ class VodActivity : AppCompatActivity() {
             }
             h.itemView.setOnClickListener { open(item) }
         }
+    }
+}
+
+/**
+ * Réglage d'une rubrique Films / Séries (appui long sur sa tuile, ou ⚙ dans la rubrique) :
+ * ajouter ses serveurs, les retirer, renommer, changer l'icône, choisir le contenu, créer, supprimer.
+ */
+object ShelfMenu {
+    fun show(ctx: android.app.Activity, id: String, changed: (gone: Boolean) -> Unit) {
+        val prefs = Prefs(ctx)
+        val shelf = prefs.vodShelves.firstOrNull { it.id == id } ?: return
+        fun save(s: VodShelves.Shelf) { prefs.vodShelves = prefs.vodShelves.map { if (it.id == s.id) s else it } }
+        val actions = listOf<Pair<String, () -> Unit>>(
+            ctx.getString(R.string.shelf_add) to { addSource(ctx, shelf) { save(it); changed(false) } },
+            ctx.getString(R.string.shelf_sources, shelf.sources.size) to { sources(ctx, shelf) { save(it); changed(false) } },
+            ctx.getString(R.string.shelf_rename) to {
+                ask(ctx, ctx.getString(R.string.shelf_rename), shelf.name) { n -> save(shelf.copy(name = n)); changed(false) }
+            },
+            ctx.getString(R.string.shelf_icon) to {
+                AlertDialog.Builder(ctx).setTitle(R.string.shelf_icon)
+                    .setItems(VodShelves.ICONS.toTypedArray()) { _, i -> save(shelf.copy(icon = VodShelves.ICONS[i])); changed(false) }
+                    .show()
+            },
+            ctx.getString(R.string.shelf_show) to {
+                val shows = VodShelves.Show.values()
+                AlertDialog.Builder(ctx).setTitle(R.string.shelf_show)
+                    .setSingleChoiceItems(shows.map { showLabel(ctx, it) }.toTypedArray(), shows.indexOf(shelf.show)) { d, i ->
+                        d.dismiss(); save(shelf.copy(show = shows[i])); changed(false)
+                    }
+                    .show()
+            },
+            ctx.getString(R.string.shelf_new) to {
+                val all = prefs.vodShelves
+                if (all.size >= VodShelves.MAX) Toast.makeText(ctx, R.string.shelf_max, Toast.LENGTH_LONG).show()
+                else ask(ctx, ctx.getString(R.string.shelf_new), "") { n ->
+                    prefs.vodShelves = all + VodShelves.Shelf(VodShelves.newId(all), "🍿", n, VodShelves.Show.ALL)
+                    Toast.makeText(ctx, ctx.getString(R.string.shelf_created, n), Toast.LENGTH_LONG).show()
+                    changed(false)
+                }
+            },
+            ctx.getString(R.string.shelf_delete) to {
+                if (prefs.vodShelves.size > 1) AlertDialog.Builder(ctx).setTitle(shelf.name).setMessage(R.string.shelf_delete_confirm)
+                    .setPositiveButton(R.string.shelf_delete) { _, _ ->
+                        prefs.vodShelves = prefs.vodShelves.filter { it.id != shelf.id }
+                        changed(true)
+                    }
+                    .setNegativeButton(android.R.string.cancel, null).show()
+            },
+        )
+        AlertDialog.Builder(ctx).setTitle("${shelf.icon} ${shelf.name}")
+            .setItems(actions.map { it.first }.toTypedArray()) { _, i -> actions[i].second() }
+            .show()
+    }
+
+    fun showLabel(ctx: Context, s: VodShelves.Show) = ctx.getString(when (s) {
+        VodShelves.Show.MOVIES -> R.string.shelf_show_movies
+        VodShelves.Show.SERIES -> R.string.shelf_show_series
+        VodShelves.Show.SERIES_AR -> R.string.shelf_show_series_ar
+        VodShelves.Show.SERIES_FR -> R.string.shelf_show_series_fr
+        VodShelves.Show.DOCS -> R.string.shelf_show_docs
+        VodShelves.Show.ALL -> R.string.shelf_show_all
+    })
+
+    private fun ask(ctx: Context, title: String, value: String, done: (String) -> Unit) {
+        val input = EditText(ctx).apply { setText(value); setSingleLine(); setSelection(value.length) }
+        AlertDialog.Builder(ctx).setTitle(title).setView(input)
+            .setPositiveButton(android.R.string.ok) { _, _ -> input.text.toString().trim().takeIf { it.isNotEmpty() }?.let(done) }
+            .setNegativeButton(android.R.string.cancel, null).show()
+    }
+
+    private fun addSource(ctx: Context, shelf: VodShelves.Shelf, done: (VodShelves.Shelf) -> Unit) {
+        val input = EditText(ctx).apply { setHint(R.string.shelf_add_hint); minLines = 3 }
+        val d = AlertDialog.Builder(ctx).setTitle(R.string.shelf_add).setView(input)
+            .setPositiveButton(android.R.string.ok, null)
+            .setNeutralButton(R.string.shelf_paste, null)
+            .setNegativeButton(android.R.string.cancel, null).show()
+        d.getButton(AlertDialog.BUTTON_NEUTRAL).setOnClickListener {
+            val cb = ctx.getSystemService(Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
+            cb.primaryClip?.takeIf { it.itemCount > 0 }?.getItemAt(0)?.coerceToText(ctx)?.let { input.setText(it) }
+        }
+        d.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
+            val src = VodShelves.source(input.text.toString())
+            if (src == null) {
+                Toast.makeText(ctx, R.string.shelf_add_bad, Toast.LENGTH_LONG).show()
+            } else {
+                d.dismiss()
+                done(shelf.copy(sources = (shelf.sources + src).distinct()))
+                Toast.makeText(ctx, R.string.shelf_added, Toast.LENGTH_SHORT).show()
+            }
+        }
+    }
+
+    private fun sources(ctx: Context, shelf: VodShelves.Shelf, done: (VodShelves.Shelf) -> Unit) {
+        if (shelf.sources.isEmpty()) {
+            Toast.makeText(ctx, R.string.shelf_no_source, Toast.LENGTH_LONG).show(); return
+        }
+        AlertDialog.Builder(ctx).setTitle(R.string.shelf_remove_title)
+            .setItems(shelf.sources.map { VodShelves.label(it) }.toTypedArray()) { _, i ->
+                val src = shelf.sources[i]
+                AlertDialog.Builder(ctx).setTitle(VodShelves.label(src)).setMessage(R.string.shelf_remove_confirm)
+                    .setPositiveButton(R.string.shelf_remove) { _, _ -> done(shelf.copy(sources = shelf.sources - src)) }
+                    .setNegativeButton(android.R.string.cancel, null).show()
+            }
+            .show()
     }
 }

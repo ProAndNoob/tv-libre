@@ -187,6 +187,8 @@ class MainActivity : AppCompatActivity() {
     // ---------- Écran d'accueil ----------
 
     private var home: HomeView? = null
+    /** Rubriques Films / Séries affichées : l'accueil est refait si elles ont changé. */
+    private var shelvesShown = ""
 
     /** Retour depuis la liste des chaînes : on revient à l'accueil. */
     private val backToHome = object : androidx.activity.OnBackPressedCallback(false) {
@@ -208,22 +210,25 @@ class MainActivity : AppCompatActivity() {
         stopPreview()
         fun leave(then: () -> Unit): () -> Unit = { hideHome(); then() }
         val tiles = listOf(
-            Triple("📺", getString(R.string.home_live), leave { if (categories.size > 0) showCategory(0) }),
-            Triple("📅", getString(R.string.home_guide)) { openGuide() },
-            Triple("🎬", getString(R.string.vod_movies_tile)) { VodActivity.open(this, Vod.Kind.MOVIE) },
-            Triple("🎞", getString(R.string.vod_series_tile)) { VodActivity.open(this, Vod.Kind.SERIES) },
-            Triple("⭐", getString(R.string.home_favs), leave { if (categories.size > 1) showCategory(1) }),
-            Triple("🕘", getString(R.string.home_recents), leave { if (categories.size > 2) showCategory(2) }),
-            Triple("🌍", getString(R.string.home_countries), leave { pickCountry() }),
-            Triple("🗂", getString(R.string.home_categories), leave { pickCategory() }),
-            Triple("📁", getString(R.string.home_playlists), leave { choosePlaylist() }),
-            Triple("🔍", getString(R.string.home_search), leave {
+            HomeView.Tile("📺", getString(R.string.home_live), leave { if (categories.size > 0) showCategory(0) }),
+            HomeView.Tile("📅", getString(R.string.home_guide), { openGuide() }),
+        ) + prefs.vodShelves.map { sh ->
+            // Rubriques Films / Séries réglables : appui long = serveurs, nom, icône, contenu.
+            HomeView.Tile(sh.icon, sh.name, action = { VodActivity.open(this, sh.id) }, longPress = { ShelfMenu.show(this, sh.id) { hideHome(); showHome() } })
+        } + listOf(
+            HomeView.Tile("⭐", getString(R.string.home_favs), leave { if (categories.size > 1) showCategory(1) }),
+            HomeView.Tile("🕘", getString(R.string.home_recents), leave { if (categories.size > 2) showCategory(2) }),
+            HomeView.Tile("🌍", getString(R.string.home_countries), leave { pickCountry() }),
+            HomeView.Tile("🗂", getString(R.string.home_categories), leave { pickCategory() }),
+            HomeView.Tile("📁", getString(R.string.home_playlists), leave { choosePlaylist() }),
+            HomeView.Tile("🔍", getString(R.string.home_search), leave {
                 search.requestFocus()
                 (getSystemService(INPUT_METHOD_SERVICE) as android.view.inputmethod.InputMethodManager)
                     .showSoftInput(search, android.view.inputmethod.InputMethodManager.SHOW_IMPLICIT)
             }),
-            Triple("⚙", getString(R.string.home_settings)) { settings() },
+            HomeView.Tile("⚙", getString(R.string.home_settings), { settings() }),
         )
+        shelvesShown = VodShelves.encode(prefs.vodShelves)
         val v = HomeView(this, playlistTitle(), tiles)
         home = v
         // Sous l'animation d'ouverture (si elle est encore là).
@@ -1381,6 +1386,7 @@ class MainActivity : AppCompatActivity() {
             updateAfterPermission = false
             installUpdate()
         }
+        if (home != null && shelvesShown != VodShelves.encode(prefs.vodShelves)) { hideHome(); showHome() }
         seedGiftDedication()
         showSignatures(this, prefs.dedication, prefs.dedicationAr)
         // Synchro auto téléphone <-> télé (si jumelé) : maintenant puis toutes les 5 min.
