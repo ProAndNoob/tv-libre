@@ -61,7 +61,7 @@ object JsonPlaylist {
     }
 
     /** Lecteur JSON : objets -> Map, tableaux -> List, textes, nombres, true/false/null. */
-    private class Reader(val s: String) {
+    internal class Reader(val s: String) {
         var i = 0
         fun ws() { while (i < s.length && s[i].isWhitespace()) i++ }
         fun value(): Any? {

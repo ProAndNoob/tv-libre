@@ -263,6 +263,13 @@ class MainActivity : AppCompatActivity() {
                 sources.flatMap { src ->
                     try {
                         src.select(downloaded.getOrPut(src.url) {
+                            // Code Smarters / Xtream : si la liste M3U (get.php) est bloquée ou vide,
+                            // on prend les chaînes par l'API des applis Smarters (player_api.php).
+                            val code = if (preset == null && ("get.php" in src.url || "player_api.php" in src.url)) Xtream.fromUrl(src.url) else null
+                            if (code != null) {
+                                val m3u = try { if ("get.php" in src.url) M3uParser.parse(download(src.url)) else emptyList() } catch (e: Exception) { emptyList() }
+                                return@getOrPut m3u.ifEmpty { Xtream.liveChannels(code) { download(it) } }
+                            }
                             val text = download(src.url)
                             if (preset == null) {
                                 val head = text.trimStart().take(300).lowercase()
@@ -1123,20 +1130,51 @@ class MainActivity : AppCompatActivity() {
         val server = field(R.string.xtream_server)
         val user = field(R.string.xtream_user)
         val pass = field(R.string.xtream_pass, true)
+        // Code d'une appli Smarters Pro : tout le message collé d'un coup remplit les 3 cases.
+        val paste = EditText(this).apply {
+            setHint(R.string.xtream_paste)
+            inputType = android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_FLAG_MULTI_LINE or
+                android.text.InputType.TYPE_TEXT_VARIATION_URI
+            maxLines = 4
+        }
+        fun fill(text: String) {
+            val c = Xtream.parse(text) ?: return
+            server.setText(c.server); user.setText(c.user); pass.setText(c.pass)
+            Toast.makeText(this, getString(R.string.xtream_found, c.server), Toast.LENGTH_SHORT).show()
+        }
+        paste.addTextChangedListener(object : android.text.TextWatcher {
+            override fun beforeTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
+            override fun onTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
+            override fun afterTextChanged(s: android.text.Editable?) { fill(s.toString()) }
+        })
         val box = android.widget.LinearLayout(this).apply {
             orientation = android.widget.LinearLayout.VERTICAL
             setPadding(pad, pad / 2, pad, 0)
-            addView(server); addView(user); addView(pass)
+            addView(paste); addView(server); addView(user); addView(pass)
         }
-        AlertDialog.Builder(this)
+        val dialog = AlertDialog.Builder(this)
             .setTitle(R.string.xtream)
             .setView(box)
             .setPositiveButton(R.string.ok) { _, _ ->
-                val url = StreamUrl.xtream(server.text.toString(), user.text.toString(), pass.text.toString())
+                // Tout le code collé dans une seule case marche aussi.
+                val code = Xtream.parse(paste.text.toString())
+                    ?: Xtream.parse(server.text.toString()).takeIf { user.text.isBlank() || pass.text.isBlank() }
+                val url = if (code != null) Xtream.m3uUrl(code)
+                else StreamUrl.xtream(server.text.toString(), user.text.toString(), pass.text.toString())
                 if (url == null) Toast.makeText(this, R.string.bad_link, Toast.LENGTH_LONG).show() else load(url)
             }
+            .setNeutralButton(R.string.xtream_paste_btn, null)
             .setNegativeButton(R.string.cancel, null)
-            .show()
+            .create()
+        dialog.setOnShowListener {
+            // « Coller » : prend le presse-papiers sans fermer la fenêtre.
+            dialog.getButton(AlertDialog.BUTTON_NEUTRAL).setOnClickListener {
+                val clip = (getSystemService(CLIPBOARD_SERVICE) as android.content.ClipboardManager).primaryClip
+                val text = clip?.takeIf { it.itemCount > 0 }?.getItemAt(0)?.coerceToText(this)?.toString().orEmpty()
+                if (text.isNotBlank()) paste.setText(text)
+            }
+        }
+        dialog.show()
     }
 
     private fun askCustomUrl() {
@@ -1152,13 +1190,10 @@ class MainActivity : AppCompatActivity() {
             .setPositiveButton(R.string.ok) { _, _ ->
                 val typed = input.text.toString().trim()
                 // Code court (« ch », « dz », « fra »…) : liste du pays ou de la langue.
-                val url = StreamUrl.shortCode(typed) ?: StreamUrl.withScheme(StreamUrl.clean(typed)).let { u ->
-                    // Lien « player_api.php?username=…&password=… » d'un serveur Xtream : sa liste M3U.
-                    if ("player_api.php" in u) {
-                        val q = android.net.Uri.parse(u)
-                        StreamUrl.xtream(u, q.getQueryParameter("username").orEmpty(), q.getQueryParameter("password").orEmpty()) ?: u
-                    } else u
-                }
+                // Code Smarters / Xtream collé ici (message avec URL + identifiant + mot de passe,
+                // ou lien player_api.php) : la liste du serveur.
+                val code = if ("player_api.php" in typed || typed.lines().size > 1 || ' ' in typed) Xtream.parse(typed) else null
+                val url = StreamUrl.shortCode(typed) ?: code?.let { Xtream.m3uUrl(it) } ?: StreamUrl.withScheme(StreamUrl.clean(typed))
                 when {
                     // rtmp://, rtsp://, udp://, .avi… : une chaîne lue par le moteur VLC.
                     StreamUrl.vlcOnly(url) && "://" in url -> saveAndPlay(url)
