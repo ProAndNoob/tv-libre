@@ -862,7 +862,7 @@ class MainActivity : AppCompatActivity() {
     private fun choosePlaylistAll() {
         val labels = Playlists.presets.map { it.label } +
             getString(R.string.custom_url) + getString(R.string.by_country) + getString(R.string.xtream) + getString(R.string.open_file) + getString(R.string.dedication) +
-            getString(R.string.restore_deleted, prefs.hidden.size) + getString(R.string.sync_send) + getString(R.string.sync_receive)
+            getString(R.string.restore_deleted, prefs.hidden.size) + getString(if (prefs.syncBox.isEmpty()) R.string.sync_title else R.string.sync_on)
         AlertDialog.Builder(this)
             .setTitle(R.string.playlist)
             .setItems(labels.toTypedArray()) { _, which ->
@@ -874,36 +874,129 @@ class MainActivity : AppCompatActivity() {
                     which == Playlists.presets.size + 3 -> openFile.launch(arrayOf("*/*"))
                     which == Playlists.presets.size + 4 -> askDedication()
                     which == Playlists.presets.size + 5 -> restoreDeleted()
-                    which == Playlists.presets.size + 6 -> syncSend()
-                    else -> syncReceive()
+                    else -> syncMenu()
                 }
             }
             .show()
     }
 
-    /** Téléphone -> télé : envoie mes chaînes, mes playlists et mes favoris, affiche un code court. */
+    // ---- Synchro téléphone <-> télé ----
+
+    private fun localBundle() = Sync.Bundle(
+        channels = prefs.userChannels,
+        playlists = prefs.userPlaylists.filter { it.startsWith("http") },
+        favorites = prefs.favorites,
+    )
+
+    /** Ajoute ce que l'autre appareil a ; n'efface rien. Renvoie le nombre de nouveautés. */
+    private fun applyBundle(b: Sync.Bundle): Int {
+        val mine = prefs.userChannels
+        val added = Playlists.noAdult(b.channels).filter { c -> mine.none { it.url == c.url } }
+        val newLists = b.playlists.filter { it !in prefs.userPlaylists }
+        val newFav = b.favorites - prefs.favorites
+        if (added.isNotEmpty()) prefs.userChannels = mine + added
+        if (newLists.isNotEmpty()) prefs.userPlaylists = prefs.userPlaylists + newLists
+        if (newFav.isNotEmpty()) prefs.favorites = prefs.favorites + newFav
+        // Chaînes reçues supprimées autrefois sur cet appareil : elles réapparaissent.
+        if (added.isNotEmpty()) prefs.hidden = prefs.hidden - added.map { Playlists.channelKey(it) }.toSet()
+        return added.size + newLists.size + newFav.size
+    }
+
+    private var syncing = false
+    private var syncLoop: kotlinx.coroutines.Job? = null
+    private var syncSoon: kotlinx.coroutines.Job? = null
+
+    /** Synchro auto : lit la boîte, ajoute ce qui manque ici, puis y écrit tout ce qu'on a. */
+    private fun autoSync(manual: Boolean = false) {
+        val box = prefs.syncBox
+        if (box.isEmpty() || syncing) return
+        syncing = true
+        lifecycleScope.launch {
+            val local = localBundle()
+            val res = withContext(Dispatchers.IO) {
+                runCatching {
+                    val remote = Sync.decode(Sync.readBox(box)) ?: Sync.Bundle(emptyList(), emptyList(), emptySet())
+                    val all = Sync.merge(local, remote)
+                    if (!Sync.same(all, remote)) Sync.writeBox(box, Sync.encode(all.copy(box = null)))
+                    remote
+                }
+            }
+            syncing = false
+            res.onSuccess { remote ->
+                val n = applyBundle(remote)
+                if (n > 0) {
+                    Toast.makeText(this@MainActivity, getString(R.string.sync_auto_got, n), Toast.LENGTH_LONG).show()
+                    if (prefs.playlistUrl == Playlists.MINE_ID) load(Playlists.MINE_ID)
+                } else if (manual) Toast.makeText(this@MainActivity, R.string.sync_auto_ok, Toast.LENGTH_SHORT).show()
+            }.onFailure {
+                if (it is Sync.BoxGone) {
+                    prefs.syncBox = ""
+                    Toast.makeText(this@MainActivity, R.string.sync_auto_gone, Toast.LENGTH_LONG).show()
+                } else if (manual) Toast.makeText(this@MainActivity, getString(R.string.load_error, it.message ?: ""), Toast.LENGTH_LONG).show()
+            }
+        }
+    }
+
+    private fun startSyncLoop() {
+        prefs.onSyncedChange {
+            // Un ajout ici : on l'envoie à l'autre appareil 3 s plus tard.
+            syncSoon?.cancel()
+            syncSoon = lifecycleScope.launch { kotlinx.coroutines.delay(3_000); autoSync() }
+        }
+        syncLoop?.cancel()
+        syncLoop = lifecycleScope.launch {
+            while (true) {
+                autoSync()
+                kotlinx.coroutines.delay(5 * 60_000L)
+            }
+        }
+    }
+
+    private fun syncMenu() {
+        val paired = prefs.syncBox.isNotEmpty()
+        val items = if (paired) listOf(R.string.sync_now, R.string.sync_show_code, R.string.sync_type_code, R.string.sync_stop)
+        else listOf(R.string.sync_show_code, R.string.sync_type_code)
+        AlertDialog.Builder(this)
+            .setTitle(if (paired) R.string.sync_on else R.string.sync_title)
+            .setItems(items.map { getString(it) }.toTypedArray()) { _, i ->
+                when (items[i]) {
+                    R.string.sync_now -> autoSync(manual = true)
+                    R.string.sync_show_code -> syncSend()
+                    R.string.sync_type_code -> syncReceive()
+                    else -> { prefs.syncBox = ""; Toast.makeText(this, R.string.sync_stopped, Toast.LENGTH_SHORT).show() }
+                }
+            }
+            .show()
+    }
+
+    /** Affiche un code de jumelage (une seule fois) ; ensuite tout se synchronise tout seul. */
     private fun syncSend() {
         val own = if (Playlists.find(prefs.playlistUrl) == null) channels else emptyList()
-        val bundle = Sync.Bundle(
-            channels = (prefs.userChannels + own).distinctBy { it.url },
-            playlists = prefs.userPlaylists.filter { it.startsWith("http") },
-            favorites = prefs.favorites,
-        )
+        val local = localBundle()
         status.text = getString(R.string.loading)
         lifecycleScope.launch {
-            val code = withContext(Dispatchers.IO) { runCatching { Sync.upload(Sync.encode(bundle)) } }
+            val res = withContext(Dispatchers.IO) {
+                runCatching {
+                    // Boîte partagée créée au premier jumelage ; si le service est injoignable,
+                    // le code sert quand même à un envoi simple (comme avant).
+                    val box = prefs.syncBox.ifEmpty { runCatching { Sync.createBox(Sync.encode(local)) }.getOrDefault("") }
+                    val b = local.copy(channels = (local.channels + own).distinctBy { it.url }, box = box.ifEmpty { null })
+                    Triple(Sync.upload(Sync.encode(b)), b, box)
+                }
+            }
             status.text = ""
-            code.onSuccess {
+            res.onSuccess { (code, b, box) ->
+                if (box.isNotEmpty() && prefs.syncBox.isEmpty()) { prefs.syncBox = box; startSyncLoop() }
                 AlertDialog.Builder(this@MainActivity)
-                    .setTitle(R.string.sync_send)
-                    .setMessage(getString(R.string.sync_code, it, bundle.channels.size, bundle.playlists.size))
+                    .setTitle(R.string.sync_title)
+                    .setMessage(getString(if (box.isNotEmpty()) R.string.sync_code_auto else R.string.sync_code, code, b.channels.size, b.playlists.size))
                     .setPositiveButton(R.string.ok, null)
                     .show()
             }.onFailure { Toast.makeText(this@MainActivity, getString(R.string.load_error, it.message ?: ""), Toast.LENGTH_LONG).show() }
         }
     }
 
-    /** Télé : tape le code du téléphone ; ajoute ce qui manque, n'efface rien. */
+    /** Tape le code de l'autre appareil : ajoute ce qui manque, n'efface rien, puis synchro auto. */
     private fun syncReceive() {
         val input = EditText(this).apply {
             hint = getString(R.string.sync_hint)
@@ -911,7 +1004,7 @@ class MainActivity : AppCompatActivity() {
             setSingleLine()
         }
         AlertDialog.Builder(this)
-            .setTitle(R.string.sync_receive)
+            .setTitle(R.string.sync_type_code)
             .setView(input)
             .setPositiveButton(R.string.ok) { _, _ ->
                 val code = input.text.toString()
@@ -924,14 +1017,15 @@ class MainActivity : AppCompatActivity() {
                         Toast.makeText(this@MainActivity, getString(R.string.sync_bad, got.exceptionOrNull()?.message ?: code), Toast.LENGTH_LONG).show()
                         return@launch
                     }
-                    val mine = prefs.userChannels
-                    val added = Playlists.noAdult(b.channels).filter { c -> mine.none { it.url == c.url } }
-                    prefs.userChannels = mine + added
-                    prefs.userPlaylists = prefs.userPlaylists + b.playlists.filter { it !in prefs.userPlaylists }
-                    prefs.favorites = prefs.favorites + b.favorites
-                    // Chaînes reçues supprimées autrefois sur la télé : elles réapparaissent.
-                    prefs.hidden = prefs.hidden - added.map { Playlists.channelKey(it) }.toSet()
-                    Toast.makeText(this@MainActivity, getString(R.string.sync_done, added.size, b.playlists.size), Toast.LENGTH_LONG).show()
+                    val before = prefs.userChannels.size
+                    val listsBefore = prefs.userPlaylists.size
+                    applyBundle(b)
+                    val msg = getString(R.string.sync_done, prefs.userChannels.size - before, prefs.userPlaylists.size - listsBefore)
+                    if (b.box != null) {
+                        prefs.syncBox = b.box
+                        startSyncLoop()
+                        Toast.makeText(this@MainActivity, msg + "\n" + getString(R.string.sync_paired), Toast.LENGTH_LONG).show()
+                    } else Toast.makeText(this@MainActivity, msg, Toast.LENGTH_LONG).show()
                     load(Playlists.MINE_ID.takeIf { Playlists.find(it) != null } ?: prefs.playlistUrl)
                 }
             }
@@ -993,6 +1087,13 @@ class MainActivity : AppCompatActivity() {
         }
         seedGiftDedication()
         showSignatures(this, prefs.dedication, prefs.dedicationAr)
+        // Synchro auto téléphone <-> télé (si jumelé) : maintenant puis toutes les 5 min.
+        startSyncLoop()
+    }
+
+    override fun onPause() {
+        super.onPause()
+        syncLoop?.cancel()
     }
 
     /** Listes iptv-org par pays ou par langue : un clic, rien à taper à la télécommande. */
