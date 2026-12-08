@@ -65,7 +65,8 @@ object EpgStore {
         Epg.shiftMs = Prefs(ctx).epgShiftHours * 3_600_000L
         if (Epg.data.isNotEmpty()) return@withContext
         val f = dataFile(ctx)
-        if (f.exists()) runCatching { f.bufferedReader().useLines { Epg.data = Epg.read(it) } }
+        // (Un guide plus récent a pu arriver pendant la lecture : on ne l'écrase pas.)
+        if (f.exists()) runCatching { f.bufferedReader().useLines { Epg.read(it) } }.getOrNull()?.let { if (Epg.data.isEmpty()) Epg.data = it }
         if (Epg.data.isNotEmpty()) notifyAll()
     }
 

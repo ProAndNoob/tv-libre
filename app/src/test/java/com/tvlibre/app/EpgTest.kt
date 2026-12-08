@@ -148,6 +148,19 @@ class EpgTest {
         assertEquals(3, Epg.progs(channels[0]).size) // pas de doublons du second guide
     }
 
+    @Test fun deuxChainesProchesNeSeMelangentPas() {
+        val g = "<tv><channel id=\"AlJazeera.Arabic.net\"><display-name>Al Jazeera Arabic</display-name></channel>" +
+            "<channel id=\"AlJazeera.English.net\"><display-name>Al Jazeera English</display-name></channel>" +
+            "<programme start=\"20261208180000 +0000\" stop=\"20261208190000 +0000\" channel=\"AlJazeera.Arabic.net\"><title>AR</title></programme>" +
+            "<programme start=\"20261208180000 +0000\" stop=\"20261208190000 +0000\" channel=\"AlJazeera.English.net\"><title>EN</title></programme></tv>"
+        val chs = listOf(Channel("Al Jazeera", "a"), Channel("Al Jazeera English", "b"))
+        val out = HashMap<String, MutableList<Prog>>()
+        Epg.parse(StringReader(g), Epg.wanted(chs), 0, Long.MAX_VALUE, out)
+        Epg.data = Epg.finish(out)
+        assertEquals(listOf("AR"), Epg.progs(chs[0]).map { it.title })
+        assertEquals(listOf("EN"), Epg.progs(chs[1]).map { it.title })
+    }
+
     @Test fun grosFichierEnContinu() {
         // 30 000 programmes de chaînes inconnues + 1 utile à la fin : lu sans tout garder en mémoire.
         val sb = StringBuilder("<tv>\n<channel id=\"France.2.fr\"><display-name>France 2</display-name></channel>\n")

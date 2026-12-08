@@ -46,7 +46,7 @@ object Epg {
     fun idStem(id: String): String {
         var s = id.trim().substringBefore('@')
         s = s.replace(Regex("""^[A-Za-z]{2}:\.?"""), "") // préfixe de langue « EN:. »
-        s = s.replace(Regex("""\.[A-Za-z]{2}\d?$"""), "") // suffixe de pays « .fr », « .ca2 »
+        s = s.replace(Regex("""\.([A-Za-z]{2}\d?|net|com|org|int)$"""), "") // suffixe « .fr », « .ca2 », « .net »
         return norm(s.replace('.', ' ').replace('_', ' '))
     }
 
@@ -224,11 +224,14 @@ object Epg {
             val cand = buildList {
                 add("id:" + normId(id))
                 names.forEach { n -> norm(n).takeIf { it.isNotEmpty() }?.let { add("n:$it") } }
-                idStem(id).takeIf { it.isNotEmpty() }?.let { add("n:$it") }
+                val stem = idStem(id)
+                if (stem.isNotEmpty()) add("n:$stem")
+                // « AlJazeera.Arabic » = la chaîne « Al Jazeera » des listes.
+                if (stem.endsWith("arabic") && stem.length > 8) add("n:" + stem.removeSuffix("arabic"))
             }.distinct().filter { it in wanted }
             // Une chaîne déjà remplie par un autre guide (ou une autre entrée) n'est pas mélangée.
-            // (Dans un même guide, plusieurs entrées d'une même chaîne se complètent.)
-            val me = source
+            // (Dans un même guide, « France.2.fr » et « France.2..fr » se complètent.)
+            val me = source + "|" + idStem(id)
             cand.filter { k -> owners.getOrPut(k) { me } == me }
         }
 
