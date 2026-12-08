@@ -148,6 +148,16 @@ class EpgTest {
         assertEquals(3, Epg.progs(channels[0]).size) // pas de doublons du second guide
     }
 
+    @Test fun declarationSansProgrammeNeBloquePas() {
+        val out = HashMap<String, MutableList<Prog>>()
+        val owners = HashMap<String, String>()
+        val wanted = Epg.wanted(channels)
+        Epg.parse(StringReader("<tv><channel id=\"France.2.fr\"><display-name>France 2</display-name></channel></tv>"), wanted, 0, Long.MAX_VALUE, out, owners, "A")
+        Epg.parse(StringReader(xml), wanted, 0, Long.MAX_VALUE, out, owners, "B")
+        Epg.data = Epg.finish(out)
+        assertEquals(3, Epg.progs(channels[0]).size)
+    }
+
     @Test fun deuxChainesProchesNeSeMelangentPas() {
         val g = "<tv><channel id=\"AlJazeera.Arabic.net\"><display-name>Al Jazeera Arabic</display-name></channel>" +
             "<channel id=\"AlJazeera.English.net\"><display-name>Al Jazeera English</display-name></channel>" +

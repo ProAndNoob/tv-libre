@@ -221,7 +221,7 @@ object Epg {
     ): Int {
         val idKeys = HashMap<String, List<String>>() // id du guide -> clés de nos chaînes
         fun keysOfId(id: String, names: List<String> = emptyList()): List<String> = idKeys.getOrPut(id) {
-            val cand = buildList {
+            buildList {
                 add("id:" + normId(id))
                 names.forEach { n -> norm(n).takeIf { it.isNotEmpty() }?.let { add("n:$it") } }
                 val stem = idStem(id)
@@ -229,10 +229,6 @@ object Epg {
                 // « AlJazeera.Arabic » = la chaîne « Al Jazeera » des listes.
                 if (stem.endsWith("arabic") && stem.length > 8) add("n:" + stem.removeSuffix("arabic"))
             }.distinct().filter { it in wanted }
-            // Une chaîne déjà remplie par un autre guide (ou une autre entrée) n'est pas mélangée.
-            // (Dans un même guide, « France.2.fr » et « France.2..fr » se complètent.)
-            val me = source + "|" + idStem(id)
-            cand.filter { k -> owners.getOrPut(k) { me } == me }
         }
 
         val buf = StringBuilder()
@@ -281,7 +277,13 @@ object Epg {
                 keysOfId(id, children(el, "display-name").map { it.second })
             } else {
                 val id = attr(open, "channel") ?: continue
-                val keys = keysOfId(id)
+                val cand = keysOfId(id)
+                if (cand.isEmpty()) continue
+                // Une chaîne déjà remplie par un autre guide (ou une autre entrée) n'est pas mélangée ;
+                // la chaîne est prise au premier programme (pas à une simple déclaration sans programmes).
+                // (Dans un même guide, « France.2.fr » et « France.2..fr » se complètent.)
+                val me = source + "|" + idStem(id)
+                val keys = cand.filter { k -> owners[k].let { it == null || it == me } }
                 if (keys.isEmpty()) continue
                 val s = attr(open, "start")?.let(::parseTime) ?: continue
                 val e = attr(open, "stop")?.let(::parseTime) ?: (s + 30 * 60_000L)
@@ -292,7 +294,7 @@ object Epg {
                 val sub = preferred(children(el, "sub-title"))
                 if (titles.any { Playlists.isAdultText(it.second) } || Playlists.isAdultText(desc) || Playlists.isAdultText(sub)) title = ADULT
                 val p = Prog(s, e, title.ifBlank { "?" }, if (sub.isNotBlank() && title != ADULT) "$sub — $desc".trimEnd(' ', '—') else desc)
-                keys.forEach { out.getOrPut(it) { mutableListOf() } += p }
+                keys.forEach { owners[it] = me; out.getOrPut(it) { mutableListOf() } += p }
                 count++
             }
         }
