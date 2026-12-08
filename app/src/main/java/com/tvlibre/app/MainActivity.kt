@@ -63,6 +63,25 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    /** Retour de « Créer une playlist » : afficher la playlist choisie. */
+    private val editor = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { r ->
+        r.data?.getStringExtra(PlaylistEditorActivity.RESULT_SHOW)?.let { showMade(it) }
+    }
+
+    private fun openEditor(name: String? = null) =
+        editor.launch(Intent(this, PlaylistEditorActivity::class.java).apply { name?.let { putExtra(PlaylistEditorActivity.EXTRA_NAME, it) } })
+
+    /** Playlist créée dans l'appli (📝) : affichée comme une liste de chaînes. */
+    private fun showMade(name: String) {
+        val list = MadePlaylists(filesDir).read(name)
+        if (list.isEmpty()) { Toast.makeText(this, R.string.ed_empty, Toast.LENGTH_LONG).show(); return }
+        countryFilter = null
+        prefs.playlistUrl = MadePlaylists.KEY + name
+        val text = MadePlaylists.toM3u(list)
+        prefs.cachedPlaylist = text
+        useText(text)
+    }
+
     companion object {
         private const val RELEASE = "https://github.com/ProAndNoob/tv-libre/releases/download/latest"
         const val UPDATE_VERSION_URL = "$RELEASE/version.txt"
@@ -137,7 +156,7 @@ class MainActivity : AppCompatActivity() {
 
         // Affiche tout de suite la playlist en cache, puis la met à jour depuis Internet.
         // Ancienne playlist retirée (ex. Xumo) : retour à « Mes chaînes ».
-        if (!prefs.playlistUrl.startsWith("http") && !prefs.playlistUrl.startsWith("content") && Playlists.find(prefs.playlistUrl) == null && prefs.playlistUrl.isNotEmpty()) {
+        if (!prefs.playlistUrl.startsWith("http") && !prefs.playlistUrl.startsWith("content") && !prefs.playlistUrl.startsWith(MadePlaylists.KEY) && Playlists.find(prefs.playlistUrl) == null && prefs.playlistUrl.isNotEmpty()) {
             prefs.playlistUrl = Playlists.default
             prefs.cachedPlaylist = null
         }
@@ -252,6 +271,7 @@ class MainActivity : AppCompatActivity() {
 
     /** [key] : id d'une playlist proposée, ou URL personnalisée. */
     private fun load(key: String) {
+        if (key.startsWith(MadePlaylists.KEY)) { showMade(key.removePrefix(MadePlaylists.KEY)); return }
         val preset = Playlists.find(key)
         val sources = preset?.sources ?: listOf(Source(key))
         status.text = getString(R.string.loading)
@@ -837,15 +857,22 @@ class MainActivity : AppCompatActivity() {
 
     private fun choosePlaylist() {
         val mine = prefs.userPlaylists
-        if (mine.isNotEmpty()) {
-            // Vos playlists et serveurs d'abord, puis les playlists proposées.
-            val labels = mine.map { "📁 " + StreamUrl.label(it) } + getString(R.string.other_playlists) + getString(R.string.forget_playlist)
+        val made = MadePlaylists(filesDir).names()
+        if (mine.isNotEmpty() || made.isNotEmpty()) {
+            // Playlists créées (📝), puis vos playlists et serveurs, puis les playlists proposées.
+            val labels = made.map { "📝 $it" } + mine.map { "📁 " + StreamUrl.label(it) } +
+                getString(R.string.ed_create) + (if (made.isNotEmpty()) listOf(getString(R.string.ed_edit_playlist)) else emptyList()) +
+                getString(R.string.other_playlists) + (if (mine.isNotEmpty()) listOf(getString(R.string.forget_playlist)) else emptyList())
             AlertDialog.Builder(this)
                 .setTitle(R.string.my_playlists)
                 .setItems(labels.toTypedArray()) { _, which ->
+                    val k = which - made.size - mine.size
                     when {
-                        which < mine.size -> load(mine[which])
-                        which == mine.size -> choosePlaylistAll()
+                        which < made.size -> showMade(made[which])
+                        which < made.size + mine.size -> load(mine[which - made.size])
+                        k == 0 -> openEditor()
+                        made.isNotEmpty() && k == 1 -> pickMadeToEdit(made)
+                        labels[which] == getString(R.string.other_playlists) -> choosePlaylistAll()
                         else -> forgetPlaylist()
                     }
                 }
@@ -853,6 +880,13 @@ class MainActivity : AppCompatActivity() {
             return
         }
         choosePlaylistAll()
+    }
+
+    private fun pickMadeToEdit(made: List<String>) {
+        AlertDialog.Builder(this)
+            .setTitle(R.string.ed_edit_playlist)
+            .setItems(made.map { "📝 $it" }.toTypedArray()) { _, i -> openEditor(made[i]) }
+            .show()
     }
 
     /** Retirer une playlist de « Mes playlists » (seulement si l'utilisateur le demande). */
@@ -869,7 +903,7 @@ class MainActivity : AppCompatActivity() {
     private fun choosePlaylistAll() {
         val labels = Playlists.presets.map { it.label } +
             getString(R.string.custom_url) + getString(R.string.by_country) + getString(R.string.xtream) + getString(R.string.open_file) + getString(R.string.dedication) +
-            getString(R.string.restore_deleted, prefs.hidden.size) + getString(if (prefs.syncBox.isEmpty()) R.string.sync_title else R.string.sync_on)
+            getString(R.string.restore_deleted, prefs.hidden.size) + getString(if (prefs.syncBox.isEmpty()) R.string.sync_title else R.string.sync_on) + getString(R.string.ed_create)
         AlertDialog.Builder(this)
             .setTitle(R.string.playlist)
             .setItems(labels.toTypedArray()) { _, which ->
@@ -881,7 +915,8 @@ class MainActivity : AppCompatActivity() {
                     which == Playlists.presets.size + 3 -> openFile.launch(arrayOf("*/*"))
                     which == Playlists.presets.size + 4 -> askDedication()
                     which == Playlists.presets.size + 5 -> restoreDeleted()
-                    else -> syncMenu()
+                    which == Playlists.presets.size + 6 -> syncMenu()
+                    else -> openEditor()
                 }
             }
             .show()
@@ -978,7 +1013,8 @@ class MainActivity : AppCompatActivity() {
 
     /** Affiche un code de jumelage (une seule fois) ; ensuite tout se synchronise tout seul. */
     private fun syncSend() {
-        val own = if (Playlists.find(prefs.playlistUrl) == null) channels else emptyList()
+        // Fichiers de ce téléphone (content://) : illisibles sur la télé, on ne les envoie pas.
+        val own = if (Playlists.find(prefs.playlistUrl) == null) channels.filterNot { it.url.startsWith("content://") } else emptyList()
         val local = localBundle()
         status.text = getString(R.string.loading)
         lifecycleScope.launch {
