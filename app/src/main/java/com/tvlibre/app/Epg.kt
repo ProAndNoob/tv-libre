@@ -227,7 +227,8 @@ object Epg {
                 idStem(id).takeIf { it.isNotEmpty() }?.let { add("n:$it") }
             }.distinct().filter { it in wanted }
             // Une chaîne déjà remplie par un autre guide (ou une autre entrée) n'est pas mélangée.
-            val me = "$source|$id"
+            // (Dans un même guide, plusieurs entrées d'une même chaîne se complètent.)
+            val me = source
             cand.filter { k -> owners.getOrPut(k) { me } == me }
         }
 
@@ -302,7 +303,8 @@ object Epg {
         fun find(buf: StringBuilder, pos: Int): Int {
             if (idx >= pos) return idx
             idx = buf.indexOf(tag, maxOf(pos, scanned - tag.length))
-            scanned = buf.length
+            // Rien trouvé : la prochaine recherche reprend seulement sur la suite lue.
+            scanned = if (idx < 0) buf.length else 0
             return idx
         }
         fun shift(n: Int) {

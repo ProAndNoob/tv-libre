@@ -146,7 +146,7 @@ object M3uParser {
 
     /** Liens du guide des programmes (EPG) donnés en tête de la playlist : url-tvg, x-tvg-url, tvg-url. */
     fun epgUrls(text: String): List<String> {
-        val head = text.lineSequence().take(5).firstOrNull { it.trimStart().startsWith("#EXTM3U", ignoreCase = true) } ?: return emptyList()
+        val head = text.removePrefix("\uFEFF").lineSequence().take(5).firstOrNull { it.trimStart().startsWith("#EXTM3U", ignoreCase = true) } ?: return emptyList()
         return attrRegex.findAll(head)
             .filter { it.groupValues[1].lowercase() in setOf("url-tvg", "x-tvg-url", "tvg-url") }
             .flatMap { it.groupValues[2].split(',', ' ') }

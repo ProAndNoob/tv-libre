@@ -1,0 +1,20 @@
+name: tmp-epg-live
+on:
+  push:
+    branches: [claude/project-thread-l5isa5]
+jobs:
+  live:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: 17 }
+      - name: run
+        run: |
+          curl -sL -o kc.zip https://github.com/JetBrains/kotlin/releases/download/v2.0.21/kotlin-compiler-2.0.21.zip && unzip -q kc.zip
+          M=app/src/main/java/com/tvlibre/app
+          mkdir -p stub && printf 'package com.tvlibre.app\nobject BuildConfig { const val WITH_PRESETS = true }\n' > stub/B.kt
+          printf 'package org.json\nclass JSONObject(s: String = "") { fun put(k: String, v: Any?): JSONObject = this; fun optString(k: String): String = "" }\n' > stub/J.kt
+          kotlinc/bin/kotlinc -nowarn $M/Archive.kt $M/Countries.kt $M/Epg.kt $M/JsonPlaylist.kt $M/M3uParser.kt $M/Playlists.kt $M/StreamCheck.kt $M/Sync.kt $M/Xtream.kt $M/Catchup.kt stub/*.kt tools-tmp/LiveEpg.kt -d out
+          for f in FR1 ALJAZEERA1 AE1 SA2 BE2 CH1 CA2 UK1; do curl -sL -m 180 -o $f.gz https://epgshare01.online/epgshare01/epg_ripper_$f.xml.gz; done
+          java -Xmx256m -cp out:kotlinc/lib/kotlin-stdlib.jar LiveEpgKt FR1.gz ALJAZEERA1.gz AE1.gz SA2.gz BE2.gz CH1.gz CA2.gz UK1.gz
