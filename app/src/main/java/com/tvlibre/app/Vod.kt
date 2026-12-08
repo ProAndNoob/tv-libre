@@ -108,14 +108,17 @@ object Vod {
         }.sortedWith(compareBy({ it.season }, { it.number }))
     }
 
-    /** Films et séries trouvés dans une liste M3U (adresses …/movie/… et …/series/…, ou catégories Films / Séries). */
-    fun fromChannels(list: List<Channel>): List<Item> = list.mapNotNull { ch ->
+    /**
+     * Films et séries trouvés dans une liste M3U (adresses …/movie/… et …/series/…, ou catégories Films / Séries).
+     * [fallback] : pour un serveur ajouté exprès dans une rubrique, les autres lignes comptent aussi.
+     */
+    fun fromChannels(list: List<Channel>, fallback: Kind? = null): List<Item> = list.mapNotNull { ch ->
         val u = ch.url.lowercase().substringBefore('|')
         val g = ch.group.lowercase()
         val kind = when {
             "/series/" in u || Regex("""s[ée]rie|series|مسلسل""").containsMatchIn(g) -> Kind.SERIES
-            "/movie/" in u || "/movies/" in u || Regex("""film|movie|cinema|vod|أفلام|فيلم""").containsMatchIn(g) -> Kind.MOVIE
-            else -> return@mapNotNull null
+            "/movie/" in u || "/movies/" in u || Regex("""film|movie|cinema|vod|docu|أفلام|فيلم|وثائقي""").containsMatchIn(g) -> Kind.MOVIE
+            else -> fallback ?: return@mapNotNull null
         }
         if (Playlists.isAdult(ch)) return@mapNotNull null
         // Dans une liste M3U chaque ligne est déjà un film ou un épisode : lu directement.
