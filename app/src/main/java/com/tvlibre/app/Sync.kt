@@ -136,7 +136,14 @@ object Sync {
     fun publishPair(code: String, topic: String) = post(pairTopic(code), topic)
 
     /** Appareil qui tape le code : retrouve le canal commun ; null si code inconnu. */
-    fun readPair(code: String): String? = poll(pairTopic(code), "30m").map { it.trim() }.lastOrNull(::isTopic)
+    fun readPair(code: String): String? {
+        // ntfy.sh range les messages en mémoire avec ~1 s de retard : on réessaie un peu.
+        repeat(4) { i ->
+            poll(pairTopic(code), "30m").map { it.trim() }.lastOrNull(::isTopic)?.let { return it }
+            if (i < 3) Thread.sleep(1500)
+        }
+        return null
+    }
 
     /** Dépose tout ce qu'on a sur le canal. */
     fun publish(topic: String, b: Bundle) = toParts(encode(b)).forEach { post(topic, it) }

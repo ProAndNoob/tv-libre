@@ -60,6 +60,7 @@ class SyncTest {
         val code = Sync.newPairCode()
         Sync.publishPair(code, topic)
         Sync.publish(topic, phone)
+        Thread.sleep(3000)
         // Box : tape le code.
         assertEquals(topic, Sync.readPair(code))
         assertNull(Sync.readPair("000001"))
@@ -68,6 +69,7 @@ class SyncTest {
         // Box ajoute une chaîne : le téléphone la reçoit.
         val boxNow = Sync.merge(tv.copy(channels = tv.channels + Channel("Box3", "https://a.example.com/3.m3u8")), gotOnBox)
         Sync.publish(topic, boxNow)
+        Thread.sleep(3000)
         val gotOnPhone = Sync.read(topic)
         assertTrue(gotOnPhone.channels.any { it.name == "Box3" })
         assertEquals(setOf("f1", "f2"), gotOnPhone.favorites)
