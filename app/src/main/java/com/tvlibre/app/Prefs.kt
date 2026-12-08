@@ -73,7 +73,7 @@ class Prefs(context: Context) {
      */
     var userPlaylists: List<String>
         get() = sp.getString("userPlaylists", "").orEmpty().split('\n').filter { it.isNotBlank() }
-        set(v) = sp.edit().putString("userPlaylists", v.distinct().take(20).joinToString("\n")).apply()
+        set(v) = sp.edit().putString("userPlaylists", v.distinct().take(500).joinToString("\n")).apply()
 
     /**
      * Chaînes seules (un lien = une chaîne) ajoutées par l'utilisateur, au format M3U.

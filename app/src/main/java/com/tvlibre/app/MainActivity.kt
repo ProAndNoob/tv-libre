@@ -87,6 +87,8 @@ class MainActivity : AppCompatActivity() {
         private const val RELEASE = "https://github.com/ProAndNoob/tv-libre/releases/download/latest"
         const val UPDATE_VERSION_URL = "$RELEASE/version.txt"
         const val UPDATE_APK_URL = "$RELEASE/TVLibre.apk"
+        /** Toutes mes playlists réunies en une liste, rangée par catégorie. */
+        const val ALL_MINE = "mes-playlists-toutes"
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -94,7 +96,7 @@ class MainActivity : AppCompatActivity() {
         setContentView(R.layout.activity_main)
         // Animation d'ouverture (télés, foot, « TV Libre »), seulement au lancement ; une touche la passe.
         if (savedInstanceState == null) {
-            splash = SplashView(this) { splash?.let { (it.parent as? android.view.ViewGroup)?.removeView(it) }; splash = null }
+            splash = SplashView(this) { splash?.let { (it.parent as? android.view.ViewGroup)?.removeView(it) }; splash = null; home?.focusFirst() }
             addContentView(splash, android.view.ViewGroup.LayoutParams(-1, -1))
         }
         // Android 15+ : l'appli s'affiche sous les barres système, on garde une marge.
@@ -161,7 +163,7 @@ class MainActivity : AppCompatActivity() {
 
         // Affiche tout de suite la playlist en cache, puis la met à jour depuis Internet.
         // Ancienne playlist retirée (ex. Xumo) : retour à « Mes chaînes ».
-        if (!prefs.playlistUrl.startsWith("http") && !prefs.playlistUrl.startsWith("content") && !prefs.playlistUrl.startsWith(MadePlaylists.KEY) && Playlists.find(prefs.playlistUrl) == null && prefs.playlistUrl.isNotEmpty()) {
+        if (!prefs.playlistUrl.startsWith("http") && !prefs.playlistUrl.startsWith("content") && !prefs.playlistUrl.startsWith(MadePlaylists.KEY) && prefs.playlistUrl != ALL_MINE && Playlists.find(prefs.playlistUrl) == null && prefs.playlistUrl.isNotEmpty()) {
             prefs.playlistUrl = Playlists.default
             prefs.cachedPlaylist = null
         }
@@ -174,9 +176,70 @@ class MainActivity : AppCompatActivity() {
             if (i >= 0) play(visible[i]) else playSingle(last.name, last.url)
         }
         val key = prefs.playlistUrl
-        if (key.startsWith("http") || Playlists.find(key) != null) load(key)
+        if (key.startsWith("http") || key == ALL_MINE || Playlists.find(key) != null) load(key)
         else if (prefs.cachedPlaylist == null) status.text = getString(R.string.empty_hint)
+        // Écran d'accueil en tuiles (TV en direct, Guide, Favoris…) à l'ouverture.
+        onBackPressedDispatcher.addCallback(this, backToHome)
+        if (savedInstanceState == null || savedInstanceState.getBoolean("home")) showHome()
         checkForUpdate()
+    }
+
+    // ---------- Écran d'accueil ----------
+
+    private var home: HomeView? = null
+
+    /** Retour depuis la liste des chaînes : on revient à l'accueil. */
+    private val backToHome = object : androidx.activity.OnBackPressedCallback(false) {
+        override fun handleOnBackPressed() = showHome()
+    }
+
+    private fun playlistTitle(): String {
+        val key = prefs.playlistUrl
+        return Playlists.find(key)?.label ?: when {
+            key == ALL_MINE -> getString(R.string.all_mine_short)
+            key.startsWith(MadePlaylists.KEY) -> "📝 " + key.removePrefix(MadePlaylists.KEY)
+            key.startsWith("http") -> PlaylistNames.info(key).let { "${it.family.substringBefore(' ')} ${it.label}" }
+            else -> ""
+        }
+    }
+
+    private fun showHome() {
+        if (home != null) return
+        stopPreview()
+        fun leave(then: () -> Unit): () -> Unit = { hideHome(); then() }
+        val tiles = listOf(
+            Triple("📺", getString(R.string.home_live), leave { if (categories.size > 0) showCategory(0) }),
+            Triple("📅", getString(R.string.home_guide)) { openGuide() },
+            Triple("⭐", getString(R.string.home_favs), leave { if (categories.size > 1) showCategory(1) }),
+            Triple("🕘", getString(R.string.home_recents), leave { if (categories.size > 2) showCategory(2) }),
+            Triple("🌍", getString(R.string.home_countries), leave { pickCountry() }),
+            Triple("🗂", getString(R.string.home_categories), leave { pickCategory() }),
+            Triple("📁", getString(R.string.home_playlists), leave { choosePlaylist() }),
+            Triple("🔍", getString(R.string.home_search), leave {
+                search.requestFocus()
+                (getSystemService(INPUT_METHOD_SERVICE) as android.view.inputmethod.InputMethodManager)
+                    .showSoftInput(search, android.view.inputmethod.InputMethodManager.SHOW_IMPLICIT)
+            }),
+            Triple("⚙", getString(R.string.home_settings)) { settings() },
+        )
+        val v = HomeView(this, playlistTitle(), tiles)
+        home = v
+        // Sous l'animation d'ouverture (si elle est encore là).
+        val content = findViewById<android.view.ViewGroup>(android.R.id.content)
+        content.addView(v, minOf(1, content.childCount), android.view.ViewGroup.LayoutParams(-1, -1))
+        backToHome.isEnabled = false
+        v.focusFirst()
+    }
+
+    override fun onSaveInstanceState(outState: Bundle) {
+        super.onSaveInstanceState(outState)
+        outState.putBoolean("home", home != null)
+    }
+
+    private fun hideHome() {
+        home?.let { (it.parent as? android.view.ViewGroup)?.removeView(it) }
+        home = null
+        backToHome.isEnabled = true
     }
 
     /** Au démarrage : si une version plus récente est en ligne, propose de la télécharger. */
@@ -285,7 +348,7 @@ class MainActivity : AppCompatActivity() {
     private fun load(key: String) {
         if (key.startsWith(MadePlaylists.KEY)) { showMade(key.removePrefix(MadePlaylists.KEY)); return }
         val preset = Playlists.find(key)
-        val sources = preset?.sources ?: listOf(Source(key))
+        val sources = preset?.sources ?: if (key == ALL_MINE) prefs.userPlaylists.filter { it.startsWith("http") }.map { Source(it) } else listOf(Source(key))
         status.text = getString(R.string.loading)
         lifecycleScope.launch {
             val errors = mutableListOf<String>()
@@ -312,7 +375,10 @@ class MainActivity : AppCompatActivity() {
                                 if (head.startsWith("<!doctype") || head.startsWith("<html")) throw Exception(getString(R.string.not_playlist))
                             }
                             M3uParser.parse(text)
-                        })
+                        }).let {
+                            // Toutes mes playlists ensemble : les listes iptv-org gardent le tri des langues.
+                            if (key == ALL_MINE && ("/iptv/" in src.url || "iptv-org" in src.url)) onlyAllowedLanguages(it, downloaded) else it
+                        }
                     } catch (e: IsStream) {
                         singleStream = true
                         emptyList()
@@ -339,7 +405,7 @@ class MainActivity : AppCompatActivity() {
                 return@launch
             }
             prefs.playlistUrl = preset?.id ?: key
-            if (preset == null) prefs.rememberPlaylist(key)
+            if (preset == null && key != ALL_MINE) prefs.rememberPlaylist(key)
             prefs.epgHeader = headerEpg
             prefs.cachedPlaylist = M3uParser.write(result)
             useChannels(result)
@@ -671,6 +737,7 @@ class MainActivity : AppCompatActivity() {
 
     override fun dispatchKeyEvent(event: android.view.KeyEvent): Boolean {
         splash?.let { if (event.action == android.view.KeyEvent.ACTION_DOWN) it.finish(); return true }
+        if (home != null) return super.dispatchKeyEvent(event)
         if (event.action == android.view.KeyEvent.ACTION_DOWN && currentFocus !is EditText) {
             when (event.keyCode) {
                 android.view.KeyEvent.KEYCODE_MENU, android.view.KeyEvent.KEYCODE_DPAD_LEFT -> {
@@ -1027,47 +1094,46 @@ class MainActivity : AppCompatActivity() {
         applyFilter()
     }
 
+    /**
+     * « Mes playlists » rangées comme dans les applis IPTV : par pays et par catégorie
+     * (Sport, Infos, Films…), avec des noms simples, sans les noms des serveurs.
+     */
     private fun choosePlaylist() {
         val mine = prefs.userPlaylists
         val made = MadePlaylists(filesDir).names()
-        if (mine.isNotEmpty() || made.isNotEmpty()) {
-            // Playlists créées (📝), puis vos playlists et serveurs, puis les playlists proposées.
-            val labels = made.map { "📝 $it" } + mine.map { "📁 " + StreamUrl.label(it) } +
-                getString(R.string.ed_create) + (if (made.isNotEmpty()) listOf(getString(R.string.ed_edit_playlist)) else emptyList()) +
-                getString(R.string.settings) + getString(R.string.other_playlists) + (if (mine.isNotEmpty()) listOf(getString(R.string.forget_playlist)) else emptyList())
-            AlertDialog.Builder(this)
-                .setTitle(R.string.my_playlists)
-                .setItems(labels.toTypedArray()) { _, which ->
-                    val k = which - made.size - mine.size
-                    when {
-                        which < made.size -> showMade(made[which])
-                        which < made.size + mine.size -> load(mine[which - made.size])
-                        k == 0 -> openEditor()
-                        made.isNotEmpty() && k == 1 -> pickMadeToEdit(made)
-                        labels[which] == getString(R.string.settings) -> settings()
-                        labels[which] == getString(R.string.other_playlists) -> choosePlaylistAll()
-                        else -> forgetPlaylist()
-                    }
-                }
-                .show()
-            return
+        if (mine.isEmpty() && made.isEmpty()) { choosePlaylistAll(); return }
+        val groups = PlaylistNames.grouped(mine)
+        val actions = mutableListOf<Pair<String, () -> Unit>>()
+        made.forEach { name -> actions += "📝 $name" to { showMade(name) } }
+        groups.forEach { (family, items) ->
+            actions += "$family (${items.size})" to {
+                if (items.size == 1) load(items[0].second) else chooseInFamily(family, items)
+            }
         }
-        choosePlaylistAll()
-    }
-
-    private fun pickMadeToEdit(made: List<String>) {
+        if (mine.size > 1) actions += getString(R.string.all_mine, mine.size) to { load(ALL_MINE) }
+        actions += getString(R.string.ed_create) to { openEditor() }
+        if (made.isNotEmpty()) actions += getString(R.string.ed_edit_playlist) to { pickMadeToEdit(made) }
+        actions += getString(R.string.settings) to { settings() }
+        actions += getString(R.string.other_playlists) to { choosePlaylistAll() }
+        if (mine.isNotEmpty()) actions += getString(R.string.forget_playlist) to { forgetPlaylist() }
         AlertDialog.Builder(this)
-            .setTitle(R.string.ed_edit_playlist)
-            .setItems(made.map { "📝 $it" }.toTypedArray()) { _, i -> openEditor(made[i]) }
+            .setTitle(R.string.my_playlists)
+            .setItems(actions.map { it.first }.toTypedArray()) { _, i -> actions[i].second() }
             .show()
     }
 
-    /** Retirer une playlist de « Mes playlists » (seulement si l'utilisateur le demande). */
+    private fun chooseInFamily(family: String, items: List<Pair<String, String>>) {
+        AlertDialog.Builder(this)
+            .setTitle(family)
+            .setItems(items.map { it.first }.toTypedArray()) { _, i -> load(items[i].second) }
+            .show()
+    }
+
     private fun forgetPlaylist() {
         val mine = prefs.userPlaylists
         AlertDialog.Builder(this)
             .setTitle(R.string.forget_playlist)
-            .setItems(mine.map { StreamUrl.label(it) }.toTypedArray()) { _, i ->
+            .setItems(mine.map { PlaylistNames.info(it).let { inf -> "${inf.family.substringBefore(' ')} ${inf.label}" } }.toTypedArray()) { _, i ->
                 prefs.userPlaylists = mine.filterIndexed { j, _ -> j != i }
             }
             .show()

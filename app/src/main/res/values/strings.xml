@@ -191,4 +191,18 @@
     <string name="code_ok">✅ TV Libre est activé</string>
     <string name="code_bad">Code incorrect, vérifiez les 10 chiffres</string>
     <string name="code_quit">Quitter</string>
+    <string name="all_mine">📺 Toutes mes playlists ensemble (%1$d), rangées par catégorie</string>
+
+    <!-- Écran d'accueil -->
+    <string name="home_title">📺 TV Libre</string>
+    <string name="home_live">TV en direct</string>
+    <string name="home_guide">Guide TV</string>
+    <string name="home_favs">Favoris</string>
+    <string name="home_recents">Récents</string>
+    <string name="home_countries">Par pays</string>
+    <string name="home_categories">Catégories</string>
+    <string name="home_playlists">Mes playlists</string>
+    <string name="home_search">Recherche</string>
+    <string name="home_settings">Réglages</string>
+    <string name="all_mine_short">📺 Toutes mes playlists</string>
 </resources>
