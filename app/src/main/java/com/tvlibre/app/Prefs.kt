@@ -83,6 +83,21 @@ class Prefs(context: Context) {
         get() = M3uParser.parse(sp.getString("userChannels", "").orEmpty())
         set(v) = sp.edit().putString("userChannels", M3uParser.write(v.distinctBy { it.url })).apply()
 
+    /** Boîte de la synchro auto téléphone <-> télé ("" = pas jumelé). */
+    var syncBox: String
+        get() = sp.getString("syncBox", "") ?: ""
+        set(v) = sp.edit().putString("syncBox", v).apply()
+
+    private var syncListener: android.content.SharedPreferences.OnSharedPreferenceChangeListener? = null
+
+    /** Appelé quand mes chaînes, mes playlists ou mes favoris changent (pour la synchro auto). */
+    fun onSyncedChange(cb: () -> Unit) {
+        syncListener?.let { sp.unregisterOnSharedPreferenceChangeListener(it) }
+        syncListener = android.content.SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
+            if (key == "userChannels" || key == "userPlaylists" || key == "favorites") cb()
+        }.also { sp.registerOnSharedPreferenceChangeListener(it) }
+    }
+
     fun rememberPlaylist(url: String) { userPlaylists = listOf(url) + userPlaylists.filter { it != url } }
 
 
