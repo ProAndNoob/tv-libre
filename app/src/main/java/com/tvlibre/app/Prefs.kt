@@ -83,10 +83,15 @@ class Prefs(context: Context) {
         get() = M3uParser.parse(sp.getString("userChannels", "").orEmpty())
         set(v) = sp.edit().putString("userChannels", M3uParser.write(v.distinctBy { it.url })).apply()
 
-    /** Boîte de la synchro auto téléphone <-> télé ("" = pas jumelé). */
-    var syncBox: String
-        get() = sp.getString("syncBox", "") ?: ""
-        set(v) = sp.edit().putString("syncBox", v).apply()
+    /** Canal secret de la synchro auto téléphone <-> télé ("" = pas jumelé). */
+    var syncTopic: String
+        get() = sp.getString("syncTopic", "") ?: ""
+        set(v) = sp.edit().putString("syncTopic", v).putLong("syncSent", 0).apply()
+
+    /** Dernier dépôt de nos chaînes sur le canal (ms). */
+    var syncSent: Long
+        get() = sp.getLong("syncSent", 0)
+        set(v) = sp.edit().putLong("syncSent", v).apply()
 
     private var syncListener: android.content.SharedPreferences.OnSharedPreferenceChangeListener? = null
 
