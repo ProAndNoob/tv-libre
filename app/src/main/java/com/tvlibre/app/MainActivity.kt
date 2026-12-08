@@ -233,7 +233,7 @@ class MainActivity : AppCompatActivity() {
 
     override fun onSaveInstanceState(outState: Bundle) {
         super.onSaveInstanceState(outState)
-        outState.putBoolean("home", home != null)
+        outState.putBoolean("home", home != null || !activated())
     }
 
     private fun hideHome() {
