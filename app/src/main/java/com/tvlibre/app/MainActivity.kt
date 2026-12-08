@@ -58,6 +58,7 @@ class MainActivity : AppCompatActivity() {
         }
         if (text != null) {
             prefs.cachedPlaylist = text
+            prefs.epgHeader = M3uParser.epgUrls(text)
             prefs.playlistUrl = uri.toString()
             useText(text)
         }
@@ -134,6 +135,10 @@ class MainActivity : AppCompatActivity() {
         }
         findViewById<View>(R.id.playlistButton).setOnClickListener { choosePlaylist() }
         findViewById<View>(R.id.categoryButton).setOnClickListener { pickCategory() }
+        findViewById<View>(R.id.guideButton).setOnClickListener { openGuide() }
+        // Guide des programmes : affiché tout de suite (enregistré), mis à jour en arrière-plan.
+        EpgStore.listeners += onEpg
+        lifecycleScope.launch { EpgStore.loadSaved(this@MainActivity) }
         // Astuce télécommande, montrée aux 3 premiers lancements sur télé.
         val tips = getSharedPreferences("tips", MODE_PRIVATE)
         val shown = tips.getInt("category", 0)
@@ -161,6 +166,11 @@ class MainActivity : AppCompatActivity() {
             prefs.cachedPlaylist = null
         }
         prefs.cachedPlaylist?.let { useText(it) }
+        // Réglage « reprendre la dernière chaîne » : le lecteur s'ouvre directement.
+        if (savedInstanceState == null && prefs.autoPlayLast) prefs.lastChannel?.let { last ->
+            val i = visible.indexOfFirst { it.url == last.url }
+            if (i >= 0) play(visible[i]) else playSingle(last.name, last.url)
+        }
         val key = prefs.playlistUrl
         if (key.startsWith("http") || Playlists.find(key) != null) load(key)
         else if (prefs.cachedPlaylist == null) status.text = getString(R.string.empty_hint)
@@ -277,6 +287,7 @@ class MainActivity : AppCompatActivity() {
         status.text = getString(R.string.loading)
         lifecycleScope.launch {
             val errors = mutableListOf<String>()
+            val headerEpg = mutableListOf<String>()
             var singleStream = false
             val result = withContext(Dispatchers.IO) {
                 val downloaded = mutableMapOf<String, List<Channel>>() // une seule fois par URL
@@ -291,6 +302,7 @@ class MainActivity : AppCompatActivity() {
                                 return@getOrPut m3u.ifEmpty { Xtream.liveChannels(code) { download(it) } }
                             }
                             val text = download(src.url)
+                            if (preset == null) headerEpg += M3uParser.epgUrls(text)
                             if (preset == null) {
                                 val head = text.trimStart().take(300).lowercase()
                                 // Lien d'une seule chaîne (.m3u8 HLS) : on la lit directement.
@@ -326,6 +338,7 @@ class MainActivity : AppCompatActivity() {
             }
             prefs.playlistUrl = preset?.id ?: key
             if (preset == null) prefs.rememberPlaylist(key)
+            prefs.epgHeader = headerEpg
             prefs.cachedPlaylist = M3uParser.write(result)
             useChannels(result)
             if (preset != null) removeDeadChannels(result)
@@ -468,6 +481,7 @@ class MainActivity : AppCompatActivity() {
             when (i) {
                 0 -> "$g (${inCountry.size})"
                 1 -> "★ $g (${inCountry.count { it.url in favs }})"
+                2 -> "$g (${prefs.recents.let { r -> inCountry.count { it.url in r } }})"
                 else -> "${Countries.genre(g)} (${counts[g] ?: 0})"
             }
         }
@@ -506,11 +520,11 @@ class MainActivity : AppCompatActivity() {
 
     /** Catégorie précédente / suivante (télécommande ⏪ ⏩, Page haut/bas, Chaîne +/-). */
     private fun jumpCategory(delta: Int) {
-        if (categories.size <= 2) return
+        if (categories.size <= 3) return
         val pos = category.selectedItemPosition.coerceAtLeast(0)
-        // Les vraies catégories commencent à 2 (0 = toutes, 1 = favoris).
-        val next = if (pos < 2) (if (delta > 0) 2 else categories.size - 1)
-        else 2 + ((pos - 2 + delta + (categories.size - 2)) % (categories.size - 2))
+        // Les vraies catégories commencent à 3 (0 = toutes, 1 = favoris, 2 = récents).
+        val next = if (pos < 3) (if (delta > 0) 3 else categories.size - 1)
+        else 3 + ((pos - 3 + delta + (categories.size - 3)) % (categories.size - 3))
         showCategory(next)
         Toast.makeText(this, categories[next], Toast.LENGTH_SHORT).show()
     }
@@ -577,6 +591,7 @@ class MainActivity : AppCompatActivity() {
         previewed = c
         findViewById<TextView>(R.id.previewName).text = c.name
         findViewById<TextView>(R.id.previewGroup).text = c.group + (Countries.of(c).let { if (it.isEmpty()) "" else "  ·  " + Countries.name(it) })
+        showPreviewEpg(c)
         updateFavButton()
         val view = findViewById<androidx.media3.ui.PlayerView>(R.id.preview)
         val hint = findViewById<TextView>(R.id.previewHint)
@@ -672,6 +687,124 @@ class MainActivity : AppCompatActivity() {
         return super.dispatchKeyEvent(event)
     }
 
+    // ---------- Guide des programmes (EPG) ----------
+
+    private val onEpg: () -> Unit = {
+        adapter.refreshEpg()
+        previewed?.let { showPreviewEpg(it) }
+    }
+
+    override fun onDestroy() {
+        EpgStore.listeners -= onEpg
+        super.onDestroy()
+    }
+
+    /** Met le guide à jour pour la liste affichée (en arrière-plan, sans rien bloquer). */
+    private fun refreshEpg(force: Boolean = false) {
+        val list = channels
+        val sources = EpgStore.sources(prefs, prefs.playlistUrl, list)
+        lifecycleScope.launch {
+            val n = runCatching { EpgStore.refresh(applicationContext, list, sources, force) }.getOrDefault(0)
+            if (force) Toast.makeText(this@MainActivity, getString(R.string.guide_updated, n, list.size), Toast.LENGTH_LONG).show()
+        }
+    }
+
+    private fun showPreviewEpg(c: Channel) {
+        if (!wide) return
+        val (now, next) = Epg.nowNext(c)
+        val text = findViewById<TextView>(R.id.previewEpg)
+        val bar = findViewById<android.widget.ProgressBar>(R.id.previewProgress)
+        if (now == null && next == null) { text.visibility = View.GONE; bar.visibility = View.GONE; return }
+        text.visibility = View.VISIBLE
+        text.text = listOfNotNull(
+            now?.let { "▶ ${EpgText.span(it)}  ${Epg.title(it)}" + if (it.desc.isNotBlank() && !it.adult) "\n${it.desc}" else "" },
+            next?.let { getString(R.string.next_prog, EpgText.hm(it.start), Epg.title(it)) },
+        ).joinToString("\n")
+        bar.visibility = if (now != null) View.VISIBLE else View.GONE
+        now?.let { bar.progress = Epg.progress(it) }
+    }
+
+    /** Ouvre le guide TV sur la catégorie affichée (et la chaîne [url] si donnée). */
+    private fun openGuide(url: String? = null) {
+        stopPreview()
+        val cat = when (val pos = category.selectedItemPosition.coerceAtLeast(0)) {
+            0 -> GuideActivity.ALL
+            1 -> GuideActivity.FAVS
+            2 -> GuideActivity.RECENTS
+            else -> categories.getOrNull(pos) ?: GuideActivity.ALL
+        }
+        GuideActivity.open(this, cat, url ?: previewed?.url)
+    }
+
+    /** Réglages : guide TV, reprise de la dernière chaîne, ordre des chaînes. */
+    private fun settings() {
+        fun onOff(b: Boolean) = getString(if (b) R.string.on else R.string.off)
+        val items = listOf(
+            getString(R.string.set_epg_links, prefs.epgUrls.size),
+            getString(R.string.set_epg_builtin, onOff(prefs.epgBuiltIn)),
+            getString(R.string.set_epg_shift, (if (prefs.epgShiftHours > 0) "+" else "") + prefs.epgShiftHours),
+            getString(R.string.set_epg_update),
+            getString(R.string.set_autoplay, onOff(prefs.autoPlayLast)),
+            getString(R.string.set_sort, getString(if (prefs.sortAz) R.string.sort_az else R.string.sort_list)),
+        )
+        AlertDialog.Builder(this)
+            .setTitle(R.string.settings)
+            .setItems(items.toTypedArray()) { _, i ->
+                when (i) {
+                    0 -> epgLinks()
+                    1 -> { prefs.epgBuiltIn = !prefs.epgBuiltIn; refreshEpg(force = true); settings() }
+                    2 -> epgShift()
+                    3 -> refreshEpg(force = true)
+                    4 -> { prefs.autoPlayLast = !prefs.autoPlayLast; settings() }
+                    else -> { prefs.sortAz = !prefs.sortAz; applyFilter(); settings() }
+                }
+            }
+            .setNegativeButton(R.string.ok, null)
+            .show()
+    }
+
+    /** Liens de guides XMLTV ajoutés à la main (fournisseur, site…) : ajout et retrait. */
+    private fun epgLinks() {
+        val links = prefs.epgUrls
+        val labels = links.map { "🗑 " + StreamUrl.label(it) } + getString(R.string.epg_add)
+        AlertDialog.Builder(this)
+            .setTitle(R.string.epg_links_title)
+            .setItems(labels.toTypedArray()) { _, i ->
+                if (i < links.size) {
+                    AlertDialog.Builder(this)
+                        .setMessage(getString(R.string.epg_remove, links[i]))
+                        .setPositiveButton(R.string.ok) { _, _ -> prefs.epgUrls = links - links[i]; refreshEpg(force = true) }
+                        .setNegativeButton(R.string.cancel, null)
+                        .show()
+                } else {
+                    val input = EditText(this).apply { hint = getString(R.string.epg_hint); setSingleLine() }
+                    AlertDialog.Builder(this)
+                        .setTitle(R.string.epg_add)
+                        .setView(input)
+                        .setPositiveButton(R.string.ok) { _, _ ->
+                            val url = StreamUrl.withScheme(StreamUrl.clean(input.text.toString()))
+                            if (url.startsWith("http")) { prefs.epgUrls = links + url; refreshEpg(force = true) }
+                        }
+                        .setNegativeButton(R.string.cancel, null)
+                        .show()
+                }
+            }
+            .show()
+    }
+
+    private fun epgShift() {
+        val values = (-12..12).toList()
+        AlertDialog.Builder(this)
+            .setTitle(R.string.epg_shift_title)
+            .setSingleChoiceItems(values.map { (if (it > 0) "+" else "") + "$it h" }.toTypedArray(), values.indexOf(prefs.epgShiftHours)) { d, i ->
+                d.dismiss()
+                prefs.epgShiftHours = values[i]
+                Epg.shiftMs = values[i] * 3_600_000L
+                onEpg()
+            }
+            .show()
+    }
+
     private fun useText(text: String) = useChannels(Playlists.noAdult(M3uParser.parse(text)))
 
     private fun useChannels(all: List<Channel>) {
@@ -683,7 +816,9 @@ class MainActivity : AppCompatActivity() {
         val sort = Playlists.find(prefs.playlistUrl)?.sortGroups ?: true
         val groups = channels.map { it.group }.distinct()
             .let { if (sort) it.sortedWith(String.CASE_INSENSITIVE_ORDER) else it }
-        categories = listOf(getString(R.string.all_categories), getString(R.string.favorites)) + groups
+        categories = listOf(getString(R.string.all_categories), getString(R.string.favorites), getString(R.string.recents)) + groups
+        Current.channels = channels
+        refreshEpg()
         category.adapter = ArrayAdapter(this, android.R.layout.simple_spinner_dropdown_item, categories)
         applyFilter()
     }
@@ -697,14 +832,23 @@ class MainActivity : AppCompatActivity() {
         // Pays sans aucune chaîne dans cette liste : on ne filtre pas (jamais une liste vide à cause du pays).
         if (countryFilter != null && kept.none { Countries.of(it) == countryFilter }) countryFilter = null
         val country = countryFilter
+        val recents = prefs.recents
         visible = kept.filter { c ->
-            (q.isEmpty() || c.name.contains(q, ignoreCase = true)) &&
+            // Recherche : nom de la chaîne, ou émission en cours / suivante (guide).
+            (q.isEmpty() || c.name.contains(q, ignoreCase = true) || (q.length >= 3 && Epg.matches(c, q))) &&
                 (country == null || Countries.of(c) == country) &&
                 when (pos) {
                     0 -> true
                     1 -> c.url in favs
+                    2 -> c.url in recents
                     else -> c.group == categories.getOrNull(pos)
                 }
+        }.let { list ->
+            when {
+                pos == 2 -> list.sortedBy { recents.indexOf(it.url) } // la plus récente d'abord
+                prefs.sortAz -> list.sortedWith(compareBy(String.CASE_INSENSITIVE_ORDER) { it.name })
+                else -> list
+            }
         }
         status.text = getString(R.string.count, visible.size, kept.size) +
             (country?.let { "  ·  " + Countries.name(it) } ?: "")
@@ -713,7 +857,7 @@ class MainActivity : AppCompatActivity() {
             val inCountry = kept.filter { country == null || Countries.of(it) == country }
             val counts = inCountry.groupingBy { it.group }.eachCount()
             catAdapter.submit(categories.mapIndexed { i, label ->
-                label to when (i) { 0 -> inCountry.size; 1 -> inCountry.count { it.url in favs }; else -> counts[label] ?: 0 }
+                label to when (i) { 0 -> inCountry.size; 1 -> inCountry.count { it.url in favs }; 2 -> inCountry.count { it.url in recents }; else -> counts[label] ?: 0 }
             }, pos)
         }
     }
@@ -729,13 +873,7 @@ class MainActivity : AppCompatActivity() {
             }
             return
         }
-        val playable = visible.filterNot { StreamUrl.isWeb(it.url) }
-        startActivity(
-            Intent(this, PlayerActivity::class.java)
-                .putExtra(PlayerActivity.EXTRA_URLS, ArrayList(playable.map { it.url }))
-                .putExtra(PlayerActivity.EXTRA_NAMES, ArrayList(playable.map { it.name }))
-                .putExtra(PlayerActivity.EXTRA_INDEX, playable.indexOf(c))
-        )
+        startActivity(PlayerActivity.intent(this, visible, visible.indexOf(c)))
     }
 
     /**
@@ -784,6 +922,7 @@ class MainActivity : AppCompatActivity() {
             getString(R.string.menu_delete),
             getString(R.string.menu_delete_many),
             getString(R.string.menu_delete_group, c.group),
+            getString(R.string.guide_button),
         )
         AlertDialog.Builder(this)
             .setTitle(c.name)
@@ -796,7 +935,8 @@ class MainActivity : AppCompatActivity() {
                         applyFilter()
                     }
                     2 -> deleteMany(c)
-                    else -> confirmDeleteGroup(c.group)
+                    3 -> confirmDeleteGroup(c.group)
+                    else -> openGuide(c.url)
                 }
             }
             .show()
@@ -862,7 +1002,7 @@ class MainActivity : AppCompatActivity() {
             // Playlists créées (📝), puis vos playlists et serveurs, puis les playlists proposées.
             val labels = made.map { "📝 $it" } + mine.map { "📁 " + StreamUrl.label(it) } +
                 getString(R.string.ed_create) + (if (made.isNotEmpty()) listOf(getString(R.string.ed_edit_playlist)) else emptyList()) +
-                getString(R.string.other_playlists) + (if (mine.isNotEmpty()) listOf(getString(R.string.forget_playlist)) else emptyList())
+                getString(R.string.settings) + getString(R.string.other_playlists) + (if (mine.isNotEmpty()) listOf(getString(R.string.forget_playlist)) else emptyList())
             AlertDialog.Builder(this)
                 .setTitle(R.string.my_playlists)
                 .setItems(labels.toTypedArray()) { _, which ->
@@ -872,6 +1012,7 @@ class MainActivity : AppCompatActivity() {
                         which < made.size + mine.size -> load(mine[which - made.size])
                         k == 0 -> openEditor()
                         made.isNotEmpty() && k == 1 -> pickMadeToEdit(made)
+                        labels[which] == getString(R.string.settings) -> settings()
                         labels[which] == getString(R.string.other_playlists) -> choosePlaylistAll()
                         else -> forgetPlaylist()
                     }
@@ -903,7 +1044,7 @@ class MainActivity : AppCompatActivity() {
     private fun choosePlaylistAll() {
         val labels = Playlists.presets.map { it.label } +
             getString(R.string.custom_url) + getString(R.string.by_country) + getString(R.string.xtream) + getString(R.string.open_file) + getString(R.string.dedication) +
-            getString(R.string.restore_deleted, prefs.hidden.size) + getString(if (prefs.syncBox.isEmpty()) R.string.sync_title else R.string.sync_on) + getString(R.string.ed_create)
+            getString(R.string.restore_deleted, prefs.hidden.size) + getString(if (prefs.syncBox.isEmpty()) R.string.sync_title else R.string.sync_on) + getString(R.string.ed_create) + getString(R.string.settings)
         AlertDialog.Builder(this)
             .setTitle(R.string.playlist)
             .setItems(labels.toTypedArray()) { _, which ->
@@ -916,7 +1057,8 @@ class MainActivity : AppCompatActivity() {
                     which == Playlists.presets.size + 4 -> askDedication()
                     which == Playlists.presets.size + 5 -> restoreDeleted()
                     which == Playlists.presets.size + 6 -> syncMenu()
-                    else -> openEditor()
+                    which == Playlists.presets.size + 7 -> openEditor()
+                    else -> settings()
                 }
             }
             .show()
@@ -1132,6 +1274,8 @@ class MainActivity : AppCompatActivity() {
         showSignatures(this, prefs.dedication, prefs.dedicationAr)
         // Synchro auto téléphone <-> télé (si jumelé) : maintenant puis toutes les 5 min.
         startSyncLoop()
+        // Récents et émissions en cours ont pu changer pendant la lecture.
+        if (channels.isNotEmpty()) applyFilter()
     }
 
     override fun onPause() {

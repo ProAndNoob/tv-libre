@@ -6,4 +6,6 @@
     <dimen name="safe_v">36dp</dimen>
     <!-- Dédicace à droite : bien à l'écart du bord pour que la première lettre ne soit jamais coupée. -->
     <dimen name="dedication_end">96dp</dimen>
+    <!-- Bandeau d'information du lecteur : au-dessus des boutons de lecture. -->
+    <dimen name="info_bottom">72dp</dimen>
 </resources>

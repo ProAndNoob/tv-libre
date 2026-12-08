@@ -13,6 +13,56 @@ import java.util.concurrent.TimeUnit
  *  - se présente comme un navigateur, car certains hébergeurs refusent les autres clients.
  */
 class TvLibreApp : Application(), ImageLoaderFactory {
+
+    private var resumed: android.app.Activity? = null
+    private val handler = android.os.Handler(android.os.Looper.getMainLooper())
+
+    override fun onCreate() {
+        super.onCreate()
+        // Rappels d'émissions : vérifiés toutes les 30 s tant que l'appli est ouverte.
+        registerActivityLifecycleCallbacks(object : ActivityLifecycleCallbacks {
+            override fun onActivityResumed(a: android.app.Activity) { resumed = a; checkReminders() }
+            override fun onActivityPaused(a: android.app.Activity) { if (resumed === a) resumed = null }
+            override fun onActivityCreated(a: android.app.Activity, b: android.os.Bundle?) {}
+            override fun onActivityStarted(a: android.app.Activity) {}
+            override fun onActivityStopped(a: android.app.Activity) {}
+            override fun onActivitySaveInstanceState(a: android.app.Activity, b: android.os.Bundle) {}
+            override fun onActivityDestroyed(a: android.app.Activity) {}
+        })
+        handler.post(tick)
+    }
+
+    private val tick = object : Runnable {
+        override fun run() {
+            checkReminders()
+            handler.postDelayed(this, 30_000)
+        }
+    }
+
+    private fun checkReminders() {
+        val a = resumed ?: return
+        val prefs = Prefs(this)
+        val all = prefs.reminders
+        if (all.isEmpty()) return
+        val (due, keep) = Reminders.split(all, System.currentTimeMillis())
+        if (keep.size != all.size) prefs.reminders = keep
+        val r = due.firstOrNull() ?: return
+        // L'émission commence : on propose de la regarder.
+        androidx.appcompat.app.AlertDialog.Builder(a)
+            .setTitle("🔔 " + r.title)
+            .setMessage(getString(R.string.reminder_now, r.channel, EpgText.hm(r.start)))
+            .setPositiveButton(R.string.watch_live) { _, _ ->
+                val list = Current.channels
+                val i = list.indexOfFirst { it.url == r.url }
+                a.startActivity(
+                    if (i >= 0) PlayerActivity.intent(a, list, i)
+                    else PlayerActivity.intent(a, listOf(Channel(r.channel, r.url, tvgId = r.tvgId)), 0),
+                )
+            }
+            .setNegativeButton(R.string.cancel, null)
+            .show()
+    }
+
     override fun newImageLoader(): ImageLoader {
         val client = OkHttpClient.Builder()
             .connectTimeout(8, TimeUnit.SECONDS)

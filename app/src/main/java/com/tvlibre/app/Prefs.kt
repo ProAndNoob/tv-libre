@@ -98,6 +98,57 @@ class Prefs(context: Context) {
         }.also { sp.registerOnSharedPreferenceChangeListener(it) }
     }
 
+    // ---------- Guide des programmes (EPG) ----------
+
+    /** Liens de guides XMLTV ajoutés par l'utilisateur (jamais effacés). */
+    var epgUrls: List<String>
+        get() = sp.getString("epgUrls", "").orEmpty().split('\n').filter { it.isNotBlank() }
+        set(v) = sp.edit().putString("epgUrls", v.map { it.trim() }.filter { it.isNotEmpty() }.distinct().joinToString("\n")).apply()
+
+    /** Guides annoncés en tête de la playlist chargée (url-tvg). */
+    var epgHeader: List<String>
+        get() = sp.getString("epgHeader", "").orEmpty().split('\n').filter { it.isNotBlank() }
+        set(v) = sp.edit().putString("epgHeader", v.distinct().joinToString("\n")).apply()
+
+    /** Guides gratuits intégrés (France, arabe, Belgique, Suisse, Canada) : activés par défaut. */
+    var epgBuiltIn: Boolean
+        get() = sp.getBoolean("epgBuiltIn", true)
+        set(v) = sp.edit().putBoolean("epgBuiltIn", v).apply()
+
+    /** Décalage du guide en heures (-12 à +12). */
+    var epgShiftHours: Int
+        get() = sp.getInt("epgShift", 0)
+        set(v) = sp.edit().putInt("epgShift", v.coerceIn(-12, 12)).apply()
+
+    // ---------- Confort ----------
+
+    /** Chaînes regardées récemment (adresses), la plus récente d'abord. */
+    var recents: List<String>
+        get() = sp.getString("recents", "").orEmpty().split('\n').filter { it.isNotBlank() }
+        set(v) = sp.edit().putString("recents", v.distinct().take(30).joinToString("\n")).apply()
+
+    fun addRecent(url: String) { recents = listOf(url) + recents.filter { it != url } }
+
+    /** Au lancement, reprendre directement la dernière chaîne regardée. */
+    var autoPlayLast: Boolean
+        get() = sp.getBoolean("autoPlayLast", false)
+        set(v) = sp.edit().putBoolean("autoPlayLast", v).apply()
+
+    /** Dernière chaîne regardée (format M3U d'une ligne, pour la reprendre). */
+    var lastChannel: Channel?
+        get() = M3uParser.parse(sp.getString("lastChannel", "").orEmpty()).firstOrNull()
+        set(v) = sp.edit().putString("lastChannel", v?.let { M3uParser.write(listOf(it)) } ?: "").apply()
+
+    /** Rappels d'émissions à venir. */
+    var reminders: List<Reminder>
+        get() = Reminders.decode(sp.getString("reminders", "").orEmpty())
+        set(v) = sp.edit().putString("reminders", Reminders.encode(v)).apply()
+
+    /** Ordre des chaînes : celui de la playlist (false) ou alphabétique (true). */
+    var sortAz: Boolean
+        get() = sp.getBoolean("sortAz", false)
+        set(v) = sp.edit().putBoolean("sortAz", v).apply()
+
     fun rememberPlaylist(url: String) { userPlaylists = listOf(url) + userPlaylists.filter { it != url } }
 
 

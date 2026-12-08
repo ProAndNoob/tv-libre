@@ -39,6 +39,26 @@
             android:maxLines="1"
             android:textColor="@color/muted"
             android:textSize="12sp" />
+
+        <!-- Guide : émission en cours et barre d'avancement (cachées sans guide). -->
+        <TextView
+            android:id="@+id/epg"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:ellipsize="end"
+            android:maxLines="1"
+            android:textColor="@color/epg_now"
+            android:textSize="12sp"
+            android:visibility="gone" />
+
+        <ProgressBar
+            android:id="@+id/epgProgress"
+            style="?android:attr/progressBarStyleHorizontal"
+            android:layout_width="match_parent"
+            android:layout_height="3dp"
+            android:layout_marginTop="2dp"
+            android:max="100"
+            android:visibility="gone" />
     </LinearLayout>
 
     <TextView

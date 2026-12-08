@@ -92,6 +92,9 @@ object Xtream {
         return "$scheme://$host"
     }
 
+    /** Guide des programmes du serveur (xmltv.php). */
+    fun epgUrl(c: Code): String = "${c.server}/xmltv.php?username=${enc(c.user)}&password=${enc(c.pass)}"
+
     fun m3uUrl(c: Code): String = StreamUrl.xtream(c.server, c.user, c.pass)!!
 
     private fun enc(v: String) = java.net.URLEncoder.encode(v.trim(), "UTF-8")
@@ -130,6 +133,12 @@ object Xtream {
                 logo = s["stream_icon"]?.toString().orEmpty(),
                 group = cats[s["category_id"].toString().substringBefore('.')]?.takeIf { it.isNotBlank() } ?: "Autres",
                 tvgId = s["epg_channel_id"]?.toString().orEmpty().takeIf { it != "null" }.orEmpty(),
-            )
+            ).let { ch ->
+                // Replay du fournisseur (tv_archive) : adresse « timeshift » des serveurs Xtream.
+                val days = s["tv_archive_duration"]?.toString()?.substringBefore('.')?.toIntOrNull() ?: 0
+                if (s["tv_archive"].toString().substringBefore('.') == "1" && days > 0)
+                    ch.copy(catchup = "xc", catchupDays = days, catchupSource = "${c.server}/timeshift/${enc(c.user)}/${enc(c.pass)}/{duration:60}/{local:Y-m-d:H-M}/$id.ts")
+                else ch
+            }
         }.let(Playlists::noAdult)
 }
