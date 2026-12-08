@@ -1,0 +1,14 @@
+name: sync-probe
+on:
+  push:
+    branches: [claude/synchro-fix-1796755715]
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    steps:
+      - run: |
+          echo == jsonblob; curl -s -i -m 20 -X POST -H "Content-Type: application/json" -H "Accept: application/json" -H "User-Agent: TVLibre" -d '{"tvlibre":"hello"}' https://jsonblob.com/api/jsonBlob | head -30 || true
+          echo == pasters; curl -s -i -m 20 -X POST -H "Content-Type: text/plain; charset=utf-8" --data-binary 'hello' https://paste.rs/ | head -20 || true
+          echo == npoint; curl -s -i -m 20 -X POST -H "Content-Type: application/json" -d '{"tvlibre":"hello"}' https://api.npoint.io/ | head -20 || true
+          echo == ntfy; curl -s -i -m 20 -d 'hello' https://ntfy.sh/tvlibre-probe-x81k2 | head -12 || true
+          echo == kvdb; curl -s -i -m 20 -X POST https://kvdb.io/ | head -12 || true
