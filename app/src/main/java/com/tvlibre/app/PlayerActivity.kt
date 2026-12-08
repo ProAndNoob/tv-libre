@@ -36,6 +36,24 @@ class PlayerActivity : AppCompatActivity() {
         const val EXTRA_URLS = "urls"
         const val EXTRA_NAMES = "names"
         const val EXTRA_INDEX = "index"
+        const val EXTRA_IDS = "ids"
+        const val EXTRA_LOGOS = "logos"
+        const val EXTRA_GROUPS = "groups"
+        const val EXTRA_REPLAY = "replay"
+
+        /** Ouvre le lecteur sur [list] à la chaîne [index] (YouTube et liens web retirés). */
+        fun intent(ctx: android.content.Context, list: List<Channel>, index: Int, replay: Boolean = false): android.content.Intent {
+            val target = list.getOrNull(index)
+            val playable = list.filterNot { StreamUrl.isWeb(it.url) }
+            return android.content.Intent(ctx, PlayerActivity::class.java)
+                .putExtra(EXTRA_URLS, ArrayList(playable.map { it.url }))
+                .putExtra(EXTRA_NAMES, ArrayList(playable.map { it.name }))
+                .putExtra(EXTRA_IDS, ArrayList(playable.map { it.tvgId }))
+                .putExtra(EXTRA_LOGOS, ArrayList(playable.map { it.logo }))
+                .putExtra(EXTRA_GROUPS, ArrayList(playable.map { it.group }))
+                .putExtra(EXTRA_INDEX, playable.indexOf(target).coerceAtLeast(0))
+                .putExtra(EXTRA_REPLAY, replay)
+        }
     }
 
     private var player: ExoPlayer? = null
@@ -46,6 +64,12 @@ class PlayerActivity : AppCompatActivity() {
     private lateinit var urls: List<String>
     private lateinit var names: List<String>
     private var index = 0
+    private var ids: List<String> = emptyList()
+    private var logos: List<String> = emptyList()
+    private var groups: List<String> = emptyList()
+    private var replay = false
+    private var previous = -1 // chaîne regardée avant (touche « chaîne précédente »)
+    private lateinit var prefs: Prefs
     private lateinit var list: ListView
     private lateinit var zapControls: View
     private val handler = Handler(Looper.getMainLooper())
@@ -56,7 +80,8 @@ class PlayerActivity : AppCompatActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         setContentView(R.layout.activity_player)
-        Prefs(this).let { showSignatures(this, it.dedication, it.dedicationAr) }
+        prefs = Prefs(this)
+        showSignatures(this, prefs.dedication, prefs.dedicationAr)
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
 
         playerView = findViewById(R.id.playerView)
@@ -67,14 +92,30 @@ class PlayerActivity : AppCompatActivity() {
         names = intent.getStringArrayListExtra(EXTRA_NAMES).orEmpty()
         index = savedInstanceState?.getInt(EXTRA_INDEX) ?: intent.getIntExtra(EXTRA_INDEX, 0)
         if (urls.isEmpty()) finish()
+        ids = intent.getStringArrayListExtra(EXTRA_IDS).orEmpty()
+        logos = intent.getStringArrayListExtra(EXTRA_LOGOS).orEmpty()
+        groups = intent.getStringArrayListExtra(EXTRA_GROUPS).orEmpty()
+        replay = intent.getBooleanExtra(EXTRA_REPLAY, false)
+        previous = savedInstanceState?.getInt("previous", -1) ?: -1
 
         zapControls = findViewById(R.id.zapControls)
         list = findViewById(R.id.channelList)
         list.adapter = object : ArrayAdapter<String>(this, android.R.layout.simple_list_item_activated_1, names) {
             override fun getView(position: Int, convertView: View?, parent: ViewGroup): View =
-                (super.getView(position, convertView, parent) as TextView).apply { setTextColor(0xFFFFFFFF.toInt()) }
+                (super.getView(position, convertView, parent) as TextView).apply {
+                    setTextColor(0xFFFFFFFF.toInt())
+                    // « 12  France 2 » + émission en cours en petit.
+                    val now = Epg.nowNext(names[position], ids.getOrElse(position) { "" }).first
+                    text = if (now == null) "${position + 1}  ${names[position]}"
+                    else android.text.SpannableString("${position + 1}  ${names[position]}\n${Epg.title(now)}").also { sp ->
+                        val from = sp.indexOf('\n') + 1
+                        sp.setSpan(android.text.style.RelativeSizeSpan(0.75f), from, sp.length, 0)
+                        sp.setSpan(android.text.style.ForegroundColorSpan(0xFF8FC1FF.toInt()), from, sp.length, 0)
+                    }
+                }
         }
         list.setOnItemClickListener { _, _, pos, _ ->
+            if (pos != index) previous = index
             index = pos
             playCurrent()
             hideList()
@@ -86,10 +127,16 @@ class PlayerActivity : AppCompatActivity() {
         findViewById<View>(R.id.prevChannel).setOnClickListener { zap(-1) }
         findViewById<View>(R.id.nextChannel).setOnClickListener { zap(1) }
         findViewById<View>(R.id.nextLink).setOnClickListener { nextLink() }
+        findViewById<View>(R.id.guideButton).setOnClickListener { openGuide() }
+        findViewById<View>(R.id.lastButton).setOnClickListener { lastChannel() }
+        findViewById<View>(R.id.sleepButton).setOnClickListener { chooseSleep() }
+        infoBar = findViewById(R.id.infoBar)
+        typedView = findViewById(R.id.typedNumber)
+        if (replay) { findViewById<View>(R.id.lastButton).visibility = View.GONE; findViewById<View>(R.id.guideButton).visibility = View.GONE }
 
         playerView.setControllerVisibilityListener(PlayerView.ControllerVisibilityListener { v ->
             title.visibility = v
-            if (v == View.VISIBLE) showControls()
+            if (v == View.VISIBLE) { showControls(); showInfo() }
         })
         showControls()
     }
@@ -126,7 +173,9 @@ class PlayerActivity : AppCompatActivity() {
             .setEnableDecoderFallback(true)
         // Serveurs lents (chaînes algériennes…) : on réessaie chaque morceau plusieurs fois avant l'erreur.
         val retries = androidx.media3.exoplayer.upstream.DefaultLoadErrorHandlingPolicy(8)
-        defaultSources = DefaultMediaSourceFactory(http, extractors()).setLoadErrorHandlingPolicy(retries)
+        // Fichiers de l'appareil (content://, file://) lus aussi, pas seulement Internet.
+        val any = androidx.media3.datasource.DefaultDataSource.Factory(this, http)
+        defaultSources = DefaultMediaSourceFactory(any, extractors()).setLoadErrorHandlingPolicy(retries)
         // HLS : on lit les vrais formats du flux au lieu de croire la playlist. Certaines chaînes
         // annoncent de l'AAC mais envoient du MP2 : sinon l'image passe sans le son.
         hlsSources = androidx.media3.exoplayer.hls.HlsMediaSource.Factory(http)
@@ -223,6 +272,8 @@ class PlayerActivity : AppCompatActivity() {
         error.visibility = View.GONE
         error.setText(R.string.stream_error)
         title.text = names.getOrElse(index) { "" }
+        remember()
+        showInfo()
         applyQuality(p, title.text.toString())
         alt = 0
         asFile = false
@@ -420,6 +471,7 @@ class PlayerActivity : AppCompatActivity() {
 
     private fun zap(delta: Int) {
         if (urls.isEmpty()) return
+        previous = index
         index = (index + delta + urls.size) % urls.size
         playCurrent()
         title.visibility = View.VISIBLE
@@ -448,7 +500,17 @@ class PlayerActivity : AppCompatActivity() {
     }
 
     override fun onKeyDown(keyCode: Int, event: KeyEvent?): Boolean {
-        if (keyCode == KeyEvent.KEYCODE_MENU || keyCode == KeyEvent.KEYCODE_GUIDE) { toggleList(); return true }
+        if (keyCode == KeyEvent.KEYCODE_MENU) { toggleList(); return true }
+        if (keyCode == KeyEvent.KEYCODE_GUIDE || keyCode == KeyEvent.KEYCODE_TV_DATA_SERVICE) { openGuide(); return true }
+        if (keyCode == KeyEvent.KEYCODE_INFO) { showInfo(force = true); return true }
+        if (keyCode == KeyEvent.KEYCODE_LAST_CHANNEL) { lastChannel(); return true }
+        // Chiffres de la télécommande : numéro de chaîne.
+        val digit = when (keyCode) {
+            in KeyEvent.KEYCODE_0..KeyEvent.KEYCODE_9 -> keyCode - KeyEvent.KEYCODE_0
+            in KeyEvent.KEYCODE_NUMPAD_0..KeyEvent.KEYCODE_NUMPAD_9 -> keyCode - KeyEvent.KEYCODE_NUMPAD_0
+            else -> -1
+        }
+        if (digit >= 0 && list.visibility != View.VISIBLE && !replay) { typeDigit(digit); return true }
         // Liste ouverte : les flèches de la télécommande servent à choisir dans la liste.
         if (list.visibility == View.VISIBLE) return super.onKeyDown(keyCode, event)
         when (keyCode) {
@@ -464,6 +526,134 @@ class PlayerActivity : AppCompatActivity() {
     override fun onSaveInstanceState(outState: Bundle) {
         super.onSaveInstanceState(outState)
         outState.putInt(EXTRA_INDEX, index)
+        outState.putInt("previous", previous)
+    }
+
+    // ---------- Confort : bandeau info, numéros, chaîne précédente, minuterie, guide ----------
+
+    private lateinit var infoBar: View
+    private lateinit var typedView: TextView
+    private val hideInfo = Runnable { infoBar.visibility = View.GONE }
+
+    /** Chaîne regardée : ajoutée aux récents et gardée pour la reprise au lancement. */
+    private fun remember() {
+        if (replay) return
+        val url = urls.getOrNull(index) ?: return
+        if (url.startsWith("content://")) return
+        prefs.addRecent(url)
+        prefs.lastChannel = Channel(names.getOrElse(index) { "" }, url, logos.getOrElse(index) { "" }, groups.getOrElse(index) { "Autres" }, ids.getOrElse(index) { "" })
+    }
+
+    /** Bandeau du bas : numéro, chaîne, émission en cours (avancement) et suivante, minuterie. */
+    private fun showInfo(force: Boolean = false) {
+        if (!::infoBar.isInitialized || urls.isEmpty()) return
+        val name = names.getOrElse(index) { "" }
+        val (now, next) = Epg.nowNext(name, ids.getOrElse(index) { "" })
+        // Le guide annonce une émission pour adultes : on coupe.
+        if (now?.adult == true) { cutAdult(); return }
+        val sleep = sleepAt.takeIf { it > 0 }?.let { "   ⏾ " + ((it - System.currentTimeMillis()) / 60_000 + 1) + " min" }.orEmpty()
+        findViewById<TextView>(R.id.infoChannel).text = (if (replay) name else "${index + 1}   $name") + sleep
+        val nowView = findViewById<TextView>(R.id.infoNow)
+        val bar = findViewById<android.widget.ProgressBar>(R.id.infoProgress)
+        val nextView = findViewById<TextView>(R.id.infoNext)
+        if (now != null) {
+            nowView.text = "${EpgText.span(now)}   ${Epg.title(now)}" + if (now.desc.isNotBlank() && force) "\n${now.desc}" else ""
+            nowView.maxLines = if (force) 4 else 2
+            bar.progress = Epg.progress(now)
+            bar.visibility = View.VISIBLE
+        } else {
+            nowView.text = if (replay) "" else getString(R.string.guide_no_prog)
+            bar.visibility = View.GONE
+        }
+        nextView.text = next?.let { getString(R.string.next_prog, EpgText.hm(it.start), Epg.title(it)) }.orEmpty()
+        nextView.visibility = if (next != null) View.VISIBLE else View.GONE
+        infoBar.visibility = View.VISIBLE
+        handler.removeCallbacks(hideInfo)
+        handler.postDelayed(hideInfo, if (force) 10_000 else 5_000)
+        handler.removeCallbacks(infoTick)
+        handler.postDelayed(infoTick, 60_000)
+    }
+
+    /** Chaque minute : vérifie que l'émission en cours n'est pas pour adultes (guide). */
+    private val infoTick = object : Runnable {
+        override fun run() {
+            if (Epg.nowNext(names.getOrElse(index) { "" }, ids.getOrElse(index) { "" }).first?.adult == true) { cutAdult(); return }
+            handler.postDelayed(this, 60_000)
+        }
+    }
+
+    private var typed = ""
+    private val goTyped = Runnable {
+        val n = typed.toIntOrNull()
+        typed = ""
+        typedView.visibility = View.GONE
+        if (n != null && n in 1..urls.size && n - 1 != index) {
+            previous = index
+            index = n - 1
+            playCurrent()
+        } else if (n != null && n !in 1..urls.size) {
+            android.widget.Toast.makeText(this, getString(R.string.no_such_number, n, urls.size), android.widget.Toast.LENGTH_SHORT).show()
+        }
+    }
+
+    private fun typeDigit(d: Int) {
+        if (typed.length >= 4) typed = ""
+        typed += d
+        typedView.text = typed
+        typedView.visibility = View.VISIBLE
+        handler.removeCallbacks(goTyped)
+        handler.postDelayed(goTyped, 1_800)
+    }
+
+    /** Retour à la chaîne regardée juste avant (va-et-vient entre deux chaînes). */
+    private fun lastChannel() {
+        if (previous !in urls.indices || previous == index) {
+            android.widget.Toast.makeText(this, R.string.no_last_channel, android.widget.Toast.LENGTH_SHORT).show()
+            return
+        }
+        val p = previous
+        previous = index
+        index = p
+        playCurrent()
+        showControls()
+    }
+
+    private var sleepAt = 0L
+    private val sleepNow = Runnable {
+        android.widget.Toast.makeText(this, R.string.sleep_done, android.widget.Toast.LENGTH_LONG).show()
+        finish()
+    }
+
+    /** Minuterie de mise en veille : le lecteur s'arrête tout seul. */
+    private fun chooseSleep() {
+        val mins = listOf(0, 15, 30, 45, 60, 90, 120, 180)
+        val labels = mins.map { if (it == 0) getString(R.string.sleep_off) else getString(R.string.sleep_in, it) }
+        AlertDialog.Builder(this)
+            .setTitle(R.string.sleep_timer)
+            .setItems(labels.toTypedArray()) { _, i ->
+                sleepHandler.removeCallbacks(sleepNow)
+                sleepAt = 0
+                if (mins[i] > 0) {
+                    sleepAt = System.currentTimeMillis() + mins[i] * 60_000L
+                    sleepHandler.postDelayed(sleepNow, mins[i] * 60_000L)
+                }
+                android.widget.Toast.makeText(this, labels[i], android.widget.Toast.LENGTH_SHORT).show()
+                showInfo()
+            }
+            .show()
+    }
+
+    private val sleepHandler = Handler(Looper.getMainLooper())
+
+    override fun onDestroy() {
+        sleepHandler.removeCallbacks(sleepNow)
+        handler.removeCallbacks(goTyped)
+        super.onDestroy()
+    }
+
+    private fun openGuide() {
+        if (replay) return
+        GuideActivity.open(this, GuideActivity.ALL, urls.getOrNull(index))
     }
 
     // ---------- Moteur VLC (secours) ----------
@@ -630,6 +820,7 @@ class PlayerActivity : AppCompatActivity() {
         watchdog.removeCallbacksAndMessages(null)
         retryHandler.removeCallbacksAndMessages(null)
         handler.removeCallbacks(hideControls)
+        handler.removeCallbacks(infoTick)
         player?.release()
         player = null
     }

@@ -11,11 +11,15 @@ android {
         applicationId = "com.tvlibre.app"
         minSdk = 21
         targetSdk = 36
-        versionCode = 34
-        versionName = "1.33"
+        versionCode = 35
+        versionName = "2.0"
         // Moteur VLC en version ARM 32 bits seulement (APK ~2 fois plus léger) : elle tourne aussi
         // sur presque tous les appareils 64 bits (Fire TV, box, téléphones).
         ndk { abiFilters += listOf("armeabi-v7a") }
+        // Secret des codes d'activation : secret GitHub TVLIBRE_CODE_SECRET, jamais dans le dépôt.
+        // Absent (compilation ailleurs) : aucun code n'est demandé.
+        val codeSecret = (System.getenv("TVLIBRE_CODE_SECRET") ?: "").filter { it.isLetterOrDigit() }
+        buildConfigField("String", "CODE_SECRET", "\"$codeSecret\"")
     }
 
     buildFeatures {

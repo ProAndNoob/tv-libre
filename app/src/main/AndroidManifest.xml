@@ -35,6 +35,17 @@
             android:screenOrientation="sensorLandscape"
             android:theme="@style/Theme.TVLibre.Fullscreen" />
 
+        <!-- Créer une playlist comme dans VLC (fichiers, dossiers, liens ; enregistrer en .m3u). -->
+        <activity
+            android:name=".PlaylistEditorActivity"
+            android:exported="false" />
+
+        <!-- Guide TV en grille (programmes, replay, rappels). -->
+        <activity
+            android:name=".GuideActivity"
+            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboardHidden"
+            android:exported="false" />
+
         <!-- Fichier de mise à jour (APK) donné à l'installateur d'Android. -->
         <provider
             android:name="androidx.core.content.FileProvider"

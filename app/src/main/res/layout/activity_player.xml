@@ -42,85 +42,143 @@
         android:layout_gravity="bottom|end"
         android:layout_marginEnd="@dimen/safe_h"
         android:layout_marginBottom="64dp"
-        android:orientation="vertical">
+        android:orientation="horizontal">
 
-        <TextView
-            android:id="@+id/channelsButton"
-            android:layout_width="44dp"
-            android:layout_height="44dp"
-            android:layout_marginBottom="10dp"
-            android:background="@drawable/zap_button_bg"
-            android:contentDescription="@string/channel_list"
-            android:focusable="false"
-            android:gravity="center"
-            android:text="☰"
-            android:textColor="#FFFFFFFF"
-            android:textSize="18sp" />
+        <LinearLayout
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_gravity="bottom"
+            android:layout_marginStart="10dp"
+            android:orientation="vertical">
 
-        <TextView
-            android:id="@+id/castButton"
-            android:layout_width="44dp"
-            android:layout_height="44dp"
-            android:layout_marginBottom="10dp"
-            android:background="@drawable/zap_button_bg"
-            android:contentDescription="@string/cast"
-            android:focusable="false"
-            android:gravity="center"
-            android:text="📺"
-            android:textColor="#FFFFFFFF"
-            android:textSize="18sp" />
+            <TextView
+                android:id="@+id/guideButton"
+                android:layout_width="44dp"
+                android:layout_height="44dp"
+                android:layout_marginBottom="10dp"
+                android:background="@drawable/zap_button_bg"
+                android:contentDescription="@string/guide_button"
+                android:focusable="false"
+                android:gravity="center"
+                android:text="📅"
+                android:textColor="#FFFFFFFF"
+                android:textSize="18sp" />
 
-        <TextView
-            android:id="@+id/langButton"
-            android:layout_width="44dp"
-            android:layout_height="44dp"
-            android:layout_marginBottom="10dp"
-            android:background="@drawable/zap_button_bg"
-            android:contentDescription="@string/lang_button"
-            android:focusable="false"
-            android:gravity="center"
-            android:text="CC"
-            android:textColor="#FFFFFFFF"
-            android:textSize="14sp"
-            android:textStyle="bold" />
+            <TextView
+                android:id="@+id/lastButton"
+                android:layout_width="44dp"
+                android:layout_height="44dp"
+                android:layout_marginBottom="10dp"
+                android:background="@drawable/zap_button_bg"
+                android:contentDescription="@string/last_channel"
+                android:focusable="false"
+                android:gravity="center"
+                android:text="↺"
+                android:textColor="#FFFFFFFF"
+                android:textSize="18sp" />
 
-        <TextView
-            android:id="@+id/nextLink"
-            android:layout_width="44dp"
-            android:layout_height="44dp"
-            android:layout_marginBottom="10dp"
-            android:background="@drawable/zap_button_bg"
-            android:contentDescription="@string/next_link"
-            android:focusable="false"
-            android:gravity="center"
-            android:text="⇄"
-            android:textColor="#FFFFFFFF"
-            android:textSize="18sp" />
+            <TextView
+                android:id="@+id/sleepButton"
+                android:layout_width="44dp"
+                android:layout_height="44dp"
+                android:layout_marginBottom="10dp"
+                android:background="@drawable/zap_button_bg"
+                android:contentDescription="@string/sleep_timer"
+                android:focusable="false"
+                android:gravity="center"
+                android:text="⏾"
+                android:textColor="#FFFFFFFF"
+                android:textSize="18sp" />
 
-        <TextView
-            android:id="@+id/prevChannel"
-            android:layout_width="44dp"
-            android:layout_height="44dp"
-            android:layout_marginBottom="10dp"
-            android:background="@drawable/zap_button_bg"
-            android:contentDescription="@string/prev_channel"
-            android:focusable="false"
-            android:gravity="center"
-            android:text="▲"
-            android:textColor="#FFFFFFFF"
-            android:textSize="18sp" />
+            <TextView
+                android:id="@+id/castButton"
+                android:layout_width="44dp"
+                android:layout_height="44dp"
+                android:layout_marginBottom="10dp"
+                android:background="@drawable/zap_button_bg"
+                android:contentDescription="@string/cast"
+                android:focusable="false"
+                android:gravity="center"
+                android:text="📺"
+                android:textColor="#FFFFFFFF"
+                android:textSize="18sp" />
 
-        <TextView
-            android:id="@+id/nextChannel"
-            android:layout_width="44dp"
-            android:layout_height="44dp"
-            android:background="@drawable/zap_button_bg"
-            android:contentDescription="@string/next_channel"
-            android:focusable="false"
-            android:gravity="center"
-            android:text="▼"
-            android:textColor="#FFFFFFFF"
-            android:textSize="18sp" />
+        </LinearLayout>
+
+        <LinearLayout
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_gravity="bottom"
+            android:layout_marginStart="10dp"
+            android:orientation="vertical">
+
+            <TextView
+                android:id="@+id/channelsButton"
+                android:layout_width="44dp"
+                android:layout_height="44dp"
+                android:layout_marginBottom="10dp"
+                android:background="@drawable/zap_button_bg"
+                android:contentDescription="@string/channel_list"
+                android:focusable="false"
+                android:gravity="center"
+                android:text="☰"
+                android:textColor="#FFFFFFFF"
+                android:textSize="18sp" />
+
+            <TextView
+                android:id="@+id/langButton"
+                android:layout_width="44dp"
+                android:layout_height="44dp"
+                android:layout_marginBottom="10dp"
+                android:background="@drawable/zap_button_bg"
+                android:contentDescription="@string/lang_button"
+                android:focusable="false"
+                android:gravity="center"
+                android:text="CC"
+                android:textColor="#FFFFFFFF"
+                android:textSize="14sp"
+                android:textStyle="bold" />
+
+            <TextView
+                android:id="@+id/nextLink"
+                android:layout_width="44dp"
+                android:layout_height="44dp"
+                android:layout_marginBottom="10dp"
+                android:background="@drawable/zap_button_bg"
+                android:contentDescription="@string/next_link"
+                android:focusable="false"
+                android:gravity="center"
+                android:text="⇄"
+                android:textColor="#FFFFFFFF"
+                android:textSize="18sp" />
+
+            <TextView
+                android:id="@+id/prevChannel"
+                android:layout_width="44dp"
+                android:layout_height="44dp"
+                android:layout_marginBottom="10dp"
+                android:background="@drawable/zap_button_bg"
+                android:contentDescription="@string/prev_channel"
+                android:focusable="false"
+                android:gravity="center"
+                android:text="▲"
+                android:textColor="#FFFFFFFF"
+                android:textSize="18sp" />
+
+            <TextView
+                android:id="@+id/nextChannel"
+                android:layout_width="44dp"
+                android:layout_height="44dp"
+                android:layout_marginBottom="10dp"
+                android:background="@drawable/zap_button_bg"
+                android:contentDescription="@string/next_channel"
+                android:focusable="false"
+                android:gravity="center"
+                android:text="▼"
+                android:textColor="#FFFFFFFF"
+                android:textSize="18sp" />
+
+        </LinearLayout>
     </LinearLayout>
 
     <!-- Signature, discrète en bas à droite (sous les petits boutons). -->
@@ -165,6 +223,73 @@
         android:singleLine="true"
         android:textColor="#FFFFFFFF"
         android:textSize="13sp"
+        android:textStyle="bold"
+        android:visibility="gone" />
+
+    <!-- Bandeau d'information (comme un décodeur) : numéro, chaîne, émission en cours et suivante. -->
+    <LinearLayout
+        android:id="@+id/infoBar"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_gravity="bottom"
+        android:layout_marginStart="@dimen/safe_h"
+        android:layout_marginEnd="180dp"
+        android:layout_marginBottom="@dimen/info_bottom"
+        android:background="#CC0F1115"
+        android:orientation="vertical"
+        android:padding="12dp"
+        android:visibility="gone">
+
+        <TextView
+            android:id="@+id/infoChannel"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:ellipsize="end"
+            android:maxLines="1"
+            android:textColor="#FFFFFFFF"
+            android:textSize="18sp"
+            android:textStyle="bold" />
+
+        <TextView
+            android:id="@+id/infoNow"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:ellipsize="end"
+            android:maxLines="2"
+            android:textColor="#FFE8EAF0"
+            android:textSize="15sp" />
+
+        <ProgressBar
+            android:id="@+id/infoProgress"
+            style="?android:attr/progressBarStyleHorizontal"
+            android:layout_width="match_parent"
+            android:layout_height="4dp"
+            android:layout_marginVertical="4dp"
+            android:max="100" />
+
+        <TextView
+            android:id="@+id/infoNext"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:ellipsize="end"
+            android:maxLines="1"
+            android:textColor="#FF9AA1B2"
+            android:textSize="13sp" />
+    </LinearLayout>
+
+    <!-- Numéro tapé sur la télécommande (ex. « 12 ») : la chaîne s'ouvre après un court instant. -->
+    <TextView
+        android:id="@+id/typedNumber"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_gravity="top|end"
+        android:layout_marginTop="@dimen/safe_v"
+        android:layout_marginEnd="@dimen/safe_h"
+        android:background="#CC0F1115"
+        android:paddingHorizontal="18dp"
+        android:paddingVertical="8dp"
+        android:textColor="#FFFFFFFF"
+        android:textSize="36sp"
         android:textStyle="bold"
         android:visibility="gone" />
 

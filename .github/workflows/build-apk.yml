@@ -31,6 +31,7 @@ jobs:
         env:
           KEYSTORE_BASE64: ${{ secrets.TVLIBRE_KEYSTORE_BASE64 }}
           TVLIBRE_KEYSTORE_PASSWORD: ${{ secrets.TVLIBRE_KEYSTORE_PASSWORD }}
+          TVLIBRE_CODE_SECRET: ${{ secrets.TVLIBRE_CODE_SECRET }}
         run: |
           if [ -n "$KEYSTORE_BASE64" ] && [ -n "$TVLIBRE_KEYSTORE_PASSWORD" ]; then
             echo "$KEYSTORE_BASE64" | base64 -d > "$RUNNER_TEMP/upload.jks"
@@ -38,6 +39,7 @@ jobs:
           else
             echo "::warning::Secrets de signature absents : APK signé avec une clé de test (pas de mise à jour possible)."
           fi
+          if [ -z "$TVLIBRE_CODE_SECRET" ]; then echo "::warning::Secret TVLIBRE_CODE_SECRET absent : l'APK ne demandera pas de code d'activation."; fi
           ./gradlew assembleDirectRelease
           rm -f "$RUNNER_TEMP/upload.jks"
 

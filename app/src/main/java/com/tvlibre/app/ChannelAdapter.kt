@@ -29,7 +29,12 @@ class ChannelAdapter(
         val name: TextView = v.findViewById(R.id.name)
         val group: TextView = v.findViewById(R.id.group)
         val star: TextView = v.findViewById(R.id.star)
+        val epg: TextView = v.findViewById(R.id.epg)
+        val progress: android.widget.ProgressBar = v.findViewById(R.id.epgProgress)
     }
+
+    /** Le guide a changé (téléchargé, mis à jour) : on rafraîchit les lignes. */
+    fun refreshEpg() = notifyItemRangeChanged(0, items.size)
 
     override fun onCreateViewHolder(parent: ViewGroup, viewType: Int) =
         VH(LayoutInflater.from(parent.context).inflate(R.layout.item_channel, parent, false))
@@ -42,6 +47,17 @@ class ChannelAdapter(
         h.name.text = "${position + 1}   ${c.name}"
         h.group.text = if (c.lang.isNotEmpty()) "${c.group}  ·  🔊 ${c.lang}" else c.group
         h.star.text = if (c.url in favorites) "★" else "☆"
+        // Guide : « ▶ 20:00 Journal » + avancement ; ligne cachée sans programme.
+        val (now, next) = Epg.nowNext(c)
+        if (now != null || next != null) {
+            h.epg.visibility = View.VISIBLE
+            h.epg.text = EpgText.line(now, next)
+            h.progress.visibility = if (now != null) View.VISIBLE else View.GONE
+            now?.let { h.progress.progress = Epg.progress(it) }
+        } else {
+            h.epg.visibility = View.GONE
+            h.progress.visibility = View.GONE
+        }
         h.logo.load(c.logo.ifBlank { null }) {
             crossfade(true)
             placeholder(R.drawable.ic_launcher)
