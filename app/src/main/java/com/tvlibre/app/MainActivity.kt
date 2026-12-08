@@ -862,7 +862,7 @@ class MainActivity : AppCompatActivity() {
     private fun choosePlaylistAll() {
         val labels = Playlists.presets.map { it.label } +
             getString(R.string.custom_url) + getString(R.string.by_country) + getString(R.string.xtream) + getString(R.string.open_file) + getString(R.string.dedication) +
-            getString(R.string.restore_deleted, prefs.hidden.size) + getString(if (prefs.syncBox.isEmpty()) R.string.sync_title else R.string.sync_on)
+            getString(R.string.restore_deleted, prefs.hidden.size) + getString(if (prefs.syncTopic.isEmpty()) R.string.sync_title else R.string.sync_on)
         AlertDialog.Builder(this)
             .setTitle(R.string.playlist)
             .setItems(labels.toTypedArray()) { _, which ->
@@ -906,33 +906,35 @@ class MainActivity : AppCompatActivity() {
     private var syncLoop: kotlinx.coroutines.Job? = null
     private var syncSoon: kotlinx.coroutines.Job? = null
 
-    /** Synchro auto : lit la boîte, ajoute ce qui manque ici, puis y écrit tout ce qu'on a. */
+    /**
+     * Synchro auto : lit le canal commun, ajoute ici ce qui manque, puis y dépose tout ce qu'on a
+     * si l'autre appareil ne l'a pas encore (ou toutes les 6 h, car ntfy.sh garde 12 h).
+     */
     private fun autoSync(manual: Boolean = false) {
-        val box = prefs.syncBox
-        if (box.isEmpty() || syncing) return
+        val topic = prefs.syncTopic
+        if (topic.isEmpty() || syncing) return
         syncing = true
         lifecycleScope.launch {
-            val local = localBundle()
             val res = withContext(Dispatchers.IO) {
                 runCatching {
-                    val remote = Sync.decode(Sync.readBox(box)) ?: Sync.Bundle(emptyList(), emptyList(), emptySet())
-                    val all = Sync.merge(local, remote)
-                    if (!Sync.same(all, remote)) Sync.writeBox(box, Sync.encode(all.copy(box = null)))
-                    remote
+                    val remote = Sync.read(topic)
+                    val local = withContext(Dispatchers.Main) { applyBundle(remote) to localBundle() }
+                    val stale = System.currentTimeMillis() - prefs.syncSent > 6 * 3600_000L
+                    if (manual || stale || !Sync.covers(remote, local.second)) {
+                        Sync.publish(topic, local.second)
+                        prefs.syncSent = System.currentTimeMillis()
+                    }
+                    local.first
                 }
             }
             syncing = false
-            res.onSuccess { remote ->
-                val n = applyBundle(remote)
+            res.onSuccess { n ->
                 if (n > 0) {
                     Toast.makeText(this@MainActivity, getString(R.string.sync_auto_got, n), Toast.LENGTH_LONG).show()
                     if (prefs.playlistUrl == Playlists.MINE_ID) load(Playlists.MINE_ID)
                 } else if (manual) Toast.makeText(this@MainActivity, R.string.sync_auto_ok, Toast.LENGTH_SHORT).show()
             }.onFailure {
-                if (it is Sync.BoxGone) {
-                    prefs.syncBox = ""
-                    Toast.makeText(this@MainActivity, R.string.sync_auto_gone, Toast.LENGTH_LONG).show()
-                } else if (manual) Toast.makeText(this@MainActivity, getString(R.string.load_error, it.message ?: ""), Toast.LENGTH_LONG).show()
+                if (manual) Toast.makeText(this@MainActivity, getString(R.string.sync_net_error, it.message ?: ""), Toast.LENGTH_LONG).show()
             }
         }
     }
@@ -953,7 +955,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun syncMenu() {
-        val paired = prefs.syncBox.isNotEmpty()
+        val paired = prefs.syncTopic.isNotEmpty()
         val items = if (paired) listOf(R.string.sync_now, R.string.sync_show_code, R.string.sync_type_code, R.string.sync_stop)
         else listOf(R.string.sync_show_code, R.string.sync_type_code)
         AlertDialog.Builder(this)
@@ -963,70 +965,72 @@ class MainActivity : AppCompatActivity() {
                     R.string.sync_now -> autoSync(manual = true)
                     R.string.sync_show_code -> syncSend()
                     R.string.sync_type_code -> syncReceive()
-                    else -> { prefs.syncBox = ""; Toast.makeText(this, R.string.sync_stopped, Toast.LENGTH_SHORT).show() }
+                    else -> { prefs.syncTopic = ""; Toast.makeText(this, R.string.sync_stopped, Toast.LENGTH_SHORT).show() }
                 }
             }
             .show()
     }
 
-    /** Affiche un code de jumelage (une seule fois) ; ensuite tout se synchronise tout seul. */
+    /** Affiche un code à 6 chiffres (valable 30 min) ; une fois tapé ailleurs, tout se synchronise seul. */
     private fun syncSend() {
-        val own = if (Playlists.find(prefs.playlistUrl) == null) channels else emptyList()
+        val topic = prefs.syncTopic.ifEmpty { Sync.newTopic() }
+        val code = Sync.newPairCode()
         val local = localBundle()
         status.text = getString(R.string.loading)
         lifecycleScope.launch {
             val res = withContext(Dispatchers.IO) {
                 runCatching {
-                    // Boîte partagée créée au premier jumelage ; si le service est injoignable,
-                    // le code sert quand même à un envoi simple (comme avant).
-                    val box = prefs.syncBox.ifEmpty { runCatching { Sync.createBox(Sync.encode(local)) }.getOrDefault("") }
-                    val b = local.copy(channels = (local.channels + own).distinctBy { it.url }, box = box.ifEmpty { null })
-                    Triple(Sync.upload(Sync.encode(b)), b, box)
+                    Sync.publishPair(code, topic)
+                    Sync.publish(topic, local)
                 }
             }
             status.text = ""
-            res.onSuccess { (code, b, box) ->
-                if (box.isNotEmpty() && prefs.syncBox.isEmpty()) { prefs.syncBox = box; startSyncLoop() }
-                AlertDialog.Builder(this@MainActivity)
+            res.onSuccess {
+                if (prefs.syncTopic != topic) prefs.syncTopic = topic
+                prefs.syncSent = System.currentTimeMillis()
+                startSyncLoop()
+                val dialog = AlertDialog.Builder(this@MainActivity)
                     .setTitle(R.string.sync_title)
-                    .setMessage(getString(if (box.isNotEmpty()) R.string.sync_code_auto else R.string.sync_code, code, b.channels.size, b.playlists.size))
+                    .setMessage(getString(R.string.sync_code_auto, code.chunked(3).joinToString(" "), local.channels.size, local.playlists.size))
                     .setPositiveButton(R.string.ok, null)
                     .show()
-            }.onFailure { Toast.makeText(this@MainActivity, getString(R.string.load_error, it.message ?: ""), Toast.LENGTH_LONG).show() }
+                // Pendant que le code est affiché, on regarde souvent si l'autre appareil a envoyé ses chaînes.
+                lifecycleScope.launch {
+                    repeat(40) {
+                        kotlinx.coroutines.delay(15_000)
+                        if (!dialog.isShowing) return@launch
+                        autoSync()
+                    }
+                }
+            }.onFailure { Toast.makeText(this@MainActivity, getString(R.string.sync_net_error, it.message ?: ""), Toast.LENGTH_LONG).show() }
         }
     }
 
-    /** Tape le code de l'autre appareil : ajoute ce qui manque, n'efface rien, puis synchro auto. */
+    /** Tape le code de l'autre appareil : jumelage, ajoute ce qui manque, n'efface rien. */
     private fun syncReceive() {
         val input = EditText(this).apply {
             hint = getString(R.string.sync_hint)
-            inputType = android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_VARIATION_VISIBLE_PASSWORD
+            inputType = android.text.InputType.TYPE_CLASS_NUMBER
             setSingleLine()
         }
         AlertDialog.Builder(this)
             .setTitle(R.string.sync_type_code)
             .setView(input)
             .setPositiveButton(R.string.ok) { _, _ ->
-                val code = input.text.toString()
+                val code = input.text.toString().filter { it.isDigit() }
                 status.text = getString(R.string.loading)
                 lifecycleScope.launch {
-                    val got = withContext(Dispatchers.IO) { runCatching { Sync.decode(Sync.download(code)) } }
+                    val got = withContext(Dispatchers.IO) { runCatching { Sync.readPair(code) } }
                     status.text = ""
-                    val b = got.getOrNull()
-                    if (b == null) {
-                        Toast.makeText(this@MainActivity, getString(R.string.sync_bad, got.exceptionOrNull()?.message ?: code), Toast.LENGTH_LONG).show()
+                    val topic = got.getOrNull()
+                    if (topic == null) {
+                        val why = got.exceptionOrNull()?.let { getString(R.string.sync_net_error, it.message ?: "") } ?: getString(R.string.sync_bad, code)
+                        Toast.makeText(this@MainActivity, why, Toast.LENGTH_LONG).show()
                         return@launch
                     }
-                    val before = prefs.userChannels.size
-                    val listsBefore = prefs.userPlaylists.size
-                    applyBundle(b)
-                    val msg = getString(R.string.sync_done, prefs.userChannels.size - before, prefs.userPlaylists.size - listsBefore)
-                    if (b.box != null) {
-                        prefs.syncBox = b.box
-                        startSyncLoop()
-                        Toast.makeText(this@MainActivity, msg + "\n" + getString(R.string.sync_paired), Toast.LENGTH_LONG).show()
-                    } else Toast.makeText(this@MainActivity, msg, Toast.LENGTH_LONG).show()
-                    load(Playlists.MINE_ID.takeIf { Playlists.find(it) != null } ?: prefs.playlistUrl)
+                    prefs.syncTopic = topic
+                    Toast.makeText(this@MainActivity, R.string.sync_paired, Toast.LENGTH_LONG).show()
+                    startSyncLoop() // lit tout de suite l'autre appareil et lui envoie nos chaînes
                 }
             }
             .setNegativeButton(R.string.cancel, null)
