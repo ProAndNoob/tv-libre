@@ -165,6 +165,8 @@ class MainActivity : AppCompatActivity() {
             prefs.playlistUrl = Playlists.default
             prefs.cachedPlaylist = null
         }
+        // Code d'activation : demandé une fois par appareil, avant tout chargement.
+        if (!activated()) { askActivation(); return }
         prefs.cachedPlaylist?.let { useText(it) }
         // Réglage « reprendre la dernière chaîne » : le lecteur s'ouvre directement.
         if (savedInstanceState == null && prefs.autoPlayLast) prefs.lastChannel?.let { last ->
@@ -685,6 +687,36 @@ class MainActivity : AppCompatActivity() {
             }
         }
         return super.dispatchKeyEvent(event)
+    }
+
+    // ---------- Code d'activation ----------
+
+    private fun activated() = !Activation.needed(BuildConfig.CODE_SECRET) || Activation.valid(BuildConfig.CODE_SECRET, prefs.activationCode)
+
+    private fun askActivation() {
+        val input = EditText(this).apply {
+            hint = getString(R.string.code_hint)
+            inputType = android.text.InputType.TYPE_CLASS_PHONE
+            setSingleLine()
+        }
+        AlertDialog.Builder(this)
+            .setTitle(R.string.code_title)
+            .setMessage(R.string.code_message)
+            .setView(input)
+            .setCancelable(false)
+            .setPositiveButton(R.string.ok) { _, _ ->
+                val code = input.text.toString()
+                if (Activation.valid(BuildConfig.CODE_SECRET, code)) {
+                    prefs.activationCode = Activation.digits(code)
+                    Toast.makeText(this, R.string.code_ok, Toast.LENGTH_LONG).show()
+                    recreate()
+                } else {
+                    Toast.makeText(this, R.string.code_bad, Toast.LENGTH_LONG).show()
+                    askActivation()
+                }
+            }
+            .setNegativeButton(R.string.code_quit) { _, _ -> finish() }
+            .show()
     }
 
     // ---------- Guide des programmes (EPG) ----------

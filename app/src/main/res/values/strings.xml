@@ -183,4 +183,12 @@
     <string name="epg_hint">https://…/epg.xml.gz</string>
     <string name="epg_remove">Retirer ce guide ?\n%1$s</string>
     <string name="epg_shift_title">Le guide est en avance ou en retard ?</string>
+
+    <!-- Code d'activation -->
+    <string name="code_title">🔑 Code d\'activation</string>
+    <string name="code_message">Tapez le code de 10 chiffres reçu avec TV Libre.</string>
+    <string name="code_hint">0000-000000</string>
+    <string name="code_ok">✅ TV Libre est activé</string>
+    <string name="code_bad">Code incorrect, vérifiez les 10 chiffres</string>
+    <string name="code_quit">Quitter</string>
 </resources>

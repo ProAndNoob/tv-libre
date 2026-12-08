@@ -149,6 +149,11 @@ class Prefs(context: Context) {
         get() = sp.getBoolean("sortAz", false)
         set(v) = sp.edit().putBoolean("sortAz", v).apply()
 
+    /** Code d'activation tapé (gardé après les mises à jour). */
+    var activationCode: String
+        get() = sp.getString("activationCode", "") ?: ""
+        set(v) = sp.edit().putString("activationCode", v).apply()
+
     fun rememberPlaylist(url: String) { userPlaylists = listOf(url) + userPlaylists.filter { it != url } }
 
 
