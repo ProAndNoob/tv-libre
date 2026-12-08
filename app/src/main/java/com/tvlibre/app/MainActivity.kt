@@ -210,6 +210,8 @@ class MainActivity : AppCompatActivity() {
         val tiles = listOf(
             Triple("📺", getString(R.string.home_live), leave { if (categories.size > 0) showCategory(0) }),
             Triple("📅", getString(R.string.home_guide)) { openGuide() },
+            Triple("🎬", getString(R.string.vod_movies_tile)) { VodActivity.open(this, Vod.Kind.MOVIE) },
+            Triple("🎞", getString(R.string.vod_series_tile)) { VodActivity.open(this, Vod.Kind.SERIES) },
             Triple("⭐", getString(R.string.home_favs), leave { if (categories.size > 1) showCategory(1) }),
             Triple("🕘", getString(R.string.home_recents), leave { if (categories.size > 2) showCategory(2) }),
             Triple("🌍", getString(R.string.home_countries), leave { pickCountry() }),
