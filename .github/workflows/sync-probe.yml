@@ -12,6 +12,12 @@ jobs:
           distribution: temurin
           java-version: 17
       - uses: gradle/actions/setup-gradle@v4
+      - name: curl ntfy
+        run: |
+          curl -s -d 'tvlibre-abcdefghijkmnpqrstuvwxyz' -H "Title: TV Libre" https://ntfy.sh/tvlibre-pair-424242; echo
+          curl -s -i "https://ntfy.sh/tvlibre-pair-424242/raw?poll=1&since=30m"; echo
+          curl -s "https://ntfy.sh/tvlibre-pair-424242/json?poll=1&since=30m"; echo
+          curl -s "https://ntfy.sh/tvlibre-pair-424242/raw?poll=1&since=all"; echo
       - name: Vrai test synchro ntfy.sh
         env:
           SYNC_NET: "1"
