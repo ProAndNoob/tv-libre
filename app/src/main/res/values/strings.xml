@@ -87,15 +87,13 @@
     <string name="sync_now">🔄 Synchroniser maintenant</string>
     <string name="sync_stop">⛔ Arrêter la synchro auto</string>
     <string name="sync_stopped">Synchro auto arrêtée (rien n\'a été effacé)</string>
-    <string name="sync_code_auto">Sur l\'autre appareil : Playlist → 🔗 Synchro → « Taper le code », puis :\n\n%1$s\n\nUne seule fois. Ensuite tout se synchronise tout seul, dans les deux sens.\n(%2$d chaînes, %3$d playlists)</string>
-    <string name="sync_code">Sur la télé : Playlist → 🔗 Synchro → « Taper le code », puis :\n\n%1$s\n\n(%2$d chaînes, %3$d playlists)</string>
-    <string name="sync_hint">Code affiché sur l\'autre appareil</string>
-    <string name="sync_bad">Code non reconnu : %1$s</string>
-    <string name="sync_done">%1$d chaînes et %2$d playlists ajoutées (rien n\'a été effacé)</string>
+    <string name="sync_code_auto">Sur l\'autre appareil (télé, box ou téléphone) : Playlist → 🔗 Synchro → « Taper le code », puis :\n\n%1$s\n\nCode valable 30 min, une seule fois. Ensuite tout se synchronise tout seul, dans les deux sens.\n(%2$d chaînes, %3$d playlists envoyées)</string>
+    <string name="sync_hint">Code à 6 chiffres</string>
+    <string name="sync_bad">Code %1$s inconnu ou expiré (30 min). Affichez un nouveau code sur l\'autre appareil.</string>
+    <string name="sync_net_error">Synchro impossible (Internet ?) : %1$s</string>
     <string name="sync_paired">🔗 Jumelé : synchro automatique activée.</string>
     <string name="sync_auto_got">🔗 Synchro : %1$d nouveautés reçues de l\'autre appareil</string>
     <string name="sync_auto_ok">🔗 Déjà à jour</string>
-    <string name="sync_auto_gone">Synchro auto expirée : refaites le jumelage (Playlist → 🔗 Synchro).</string>
     <string name="preview_hint">Choisissez une chaîne : elle s\'affiche ici en direct.\nOK = plein écran · ◀ ▶ = catégories / chaînes</string>
     <string name="preview_full">▶ Plein écran</string>
     <string name="preview_search">🔍 Rechercher</string>
