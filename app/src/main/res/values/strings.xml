@@ -203,4 +203,16 @@
     <string name="home_search">Recherche</string>
     <string name="home_settings">Réglages</string>
     <string name="all_mine_short">📺 Toutes mes playlists</string>
+
+    <!-- Films et séries -->
+    <string name="vod_movies">🎬 Films</string>
+    <string name="vod_series">🎞 Séries</string>
+    <string name="vod_movies_tile">Films</string>
+    <string name="vod_series_tile">Séries</string>
+    <string name="vod_search">Rechercher un titre…</string>
+    <string name="vod_loading">Chargement des films et séries de vos abonnements…</string>
+    <string name="vod_none">Aucun titre. Ajoutez votre abonnement : Mes playlists → ➕ Autres playlists → 🔑 Code Smarters / Xtream, ou une liste de films.</string>
+    <string name="vod_found">%1$d titre(s) trouvé(s)</string>
+    <string name="vod_all_categories">Toutes les catégories</string>
+    <string name="vod_no_episode">Pas d\'épisode trouvé pour cette série</string>
 </resources>
