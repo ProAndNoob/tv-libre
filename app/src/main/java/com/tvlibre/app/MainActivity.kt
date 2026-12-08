@@ -1129,6 +1129,14 @@ class MainActivity : AppCompatActivity() {
             .show()
     }
 
+    private fun pickMadeToEdit(made: List<String>) {
+        AlertDialog.Builder(this)
+            .setTitle(R.string.ed_edit_playlist)
+            .setItems(made.map { "📝 $it" }.toTypedArray()) { _, i -> openEditor(made[i]) }
+            .show()
+    }
+
+    /** Retirer une playlist de « Mes playlists » (seulement si l'utilisateur le demande). */
     private fun forgetPlaylist() {
         val mine = prefs.userPlaylists
         AlertDialog.Builder(this)
