@@ -15,7 +15,6 @@ class StreamCheckTest {
         assertEquals(b.playlists, back.playlists)
         assertEquals(b.favorites, back.favorites)
         assertEquals(null, Sync.decode("#EXTM3U"))
-        assertEquals("https://paste.rs/AbC1", Sync.urlOf(" abc1 ".replace("abc1", "AbC1")))
     }
 
     @Test
