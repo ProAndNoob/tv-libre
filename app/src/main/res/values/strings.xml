@@ -21,7 +21,10 @@
     <string name="my_playlists">Mes playlists</string>
     <string name="other_playlists">➕ Autres playlists, lien, serveur…</string>
     <string name="forget_playlist">✖ Retirer une de mes playlists</string>
-    <string name="xtream">🔑 Serveur Kodi / Xtream (identifiant + mot de passe)</string>
+    <string name="xtream">🔑 Code Smarters Pro / Xtream / Kodi (identifiant + mot de passe)</string>
+    <string name="xtream_paste">Coller ici le code reçu (message, lien get.php, player_api…)</string>
+    <string name="xtream_paste_btn">📋 Coller</string>
+    <string name="xtream_found">Code lu : %1$s</string>
     <string name="xtream_server">Adresse du serveur (ex. http://serveur:8080)</string>
     <string name="xtream_user">Identifiant</string>
     <string name="xtream_pass">Mot de passe</string>
