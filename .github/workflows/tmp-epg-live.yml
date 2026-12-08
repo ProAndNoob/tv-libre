@@ -18,3 +18,4 @@ jobs:
           kotlinc/bin/kotlinc -nowarn $M/Archive.kt $M/Countries.kt $M/Epg.kt $M/JsonPlaylist.kt $M/M3uParser.kt $M/Playlists.kt $M/StreamCheck.kt $M/Sync.kt $M/Xtream.kt $M/Catchup.kt stub/*.kt tools-tmp/LiveEpg.kt -d out
           for f in FR1 ALJAZEERA1 AE1 SA2 BE2 CH1 CA2 UK1; do curl -sL -m 180 -o $f.gz https://epgshare01.online/epgshare01/epg_ripper_$f.xml.gz; done
           java -Xmx256m -cp out:kotlinc/lib/kotlin-stdlib.jar LiveEpgKt FR1.gz ALJAZEERA1.gz AE1.gz SA2.gz BE2.gz CH1.gz CA2.gz UK1.gz
+          for f in ALJAZEERA1 UK1 CH1; do echo "::notice title=diag $f::$(ls -la $f.gz | awk '{print $5}') $(zcat $f.gz | head -c 300 | tr '\n' ' ') FIRST $(zcat $f.gz | grep -o 'start="[^"]*"' | head -1) LAST $(zcat $f.gz | grep -o 'start="[^"]*"' | tail -1)"; done
