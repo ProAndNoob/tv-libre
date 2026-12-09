@@ -229,7 +229,8 @@ class SabegUiTest {
             input.setText(testCode)
             d.getButton(android.content.DialogInterface.BUTTON_POSITIVE).performClick()
             var waited = 0
-            while (!ProStore(ctx).activated && waited < 15_000) { Thread.sleep(100); waited += 100; idle(50) }
+            val file = java.io.File(ProStore(ctx).dir, "activation")
+            while ((!ProStore(ctx).activated || !file.exists()) && waited < 15_000) { Thread.sleep(100); waited += 100; idle(50) }
             idle()
             assertTrue("Activation enregistrée", ProStore(ctx).activated)
             assertTrue("Activation aussi dans un fichier", java.io.File(ProStore(ctx).dir, "activation").readText().trim() == h)

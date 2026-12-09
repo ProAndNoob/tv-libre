@@ -166,8 +166,9 @@ class ProStore(private val ctx: Context) {
         get() = sp.getString("codeHash", "").orEmpty().takeIf { SabegCodes.knownHash(it) }
             ?: runCatching { activationFile.readText().trim() }.getOrDefault("")
         set(v) {
-            sp.edit().putString("codeHash", v).commit()
+            // Fichier d'abord : dès que l'appli se voit activée, les deux copies existent.
             runCatching { if (v.isEmpty()) activationFile.delete() else activationFile.writeText(v) }
+            sp.edit().putString("codeHash", v).commit()
         }
 
     val activated: Boolean get() = SabegCodes.knownHash(codeHash)
