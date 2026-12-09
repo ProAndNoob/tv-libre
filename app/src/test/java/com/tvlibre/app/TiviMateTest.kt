@@ -37,4 +37,16 @@ class TiviMateTest {
         TiviMate.serve(TiviMate.write(chans.take(1), emptyList()))
         assertEquals(1, M3uParser.parse(URL(TiviMate.localUrl()).readText()).size)
     }
+
+    @Test fun guideUsesSameIdsAsPlaylist() {
+        val p = Prog(1_765_270_800_000L, 1_765_274_400_000L, "Journal & météo", "Infos")
+        val sb = StringBuilder()
+        TiviMate.xmltv(chans, { if (it.name == "Canal Algérie") listOf(p) else emptyList() }, sb)
+        val xml = sb.toString()
+        assertTrue("<channel id=\"CanalAlgerie.dz\">" in xml)
+        assertTrue("channel=\"CanalAlgerie.dz\"" in xml)
+        assertTrue("Journal &amp; météo" in xml)
+        assertTrue("monlien.tvlibre" !in xml) // sans programme : pas dans le guide
+        assertTrue("tvg-id=\"monlien.tvlibre\"" in TiviMate.write(chans, emptyList()))
+    }
 }

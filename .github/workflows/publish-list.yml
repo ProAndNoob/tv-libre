@@ -33,7 +33,7 @@ jobs:
       - name: Préparer la liste (chaînes gratuites, guide TV)
         env:
           TVLIBRE_PUBLISH_DIR: ${{ runner.temp }}/liste
-        run: ./gradlew testDirectDebugUnitTest --tests 'com.tvlibre.app.PublishListTest' --rerun -i | grep -E "Liste TiviMate|PublishListTest" || true
+        run: ./gradlew testDirectDebugUnitTest --tests 'com.tvlibre.app.PublishListTest' --rerun -i | grep -E "Liste TiviMate|Guide|PublishListTest" || true
 
       - name: Publier
         if: github.event_name != 'pull_request'
@@ -44,4 +44,5 @@ jobs:
           test -s "$f"
           echo "::notice title=Liste TiviMate::$(grep -c '^#EXTINF' "$f") chaînes"
           gh release view chaines >/dev/null 2>&1 || gh release create chaines --latest=false --title "Liste pour TiviMate" --notes "Adresse à mettre dans TiviMate : https://github.com/${{ github.repository }}/releases/download/chaines/tvlibre.m3u (mise à jour chaque jour)."
-          gh release upload chaines "$f" --clobber
+          test -s "$RUNNER_TEMP/liste/tvlibre-epg.xml.gz"
+          gh release upload chaines "$f" "$RUNNER_TEMP/liste/tvlibre-epg.xml.gz" --clobber

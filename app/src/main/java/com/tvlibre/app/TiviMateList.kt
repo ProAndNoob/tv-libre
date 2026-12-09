@@ -76,7 +76,7 @@ object TiviMateList {
             .filterNot { it.url !in linkUrls && Playlists.channelKey(it) in hidden }
             .distinctBy { it.url }
         val header = epgFile(ctx).takeIf { it.exists() }?.readLines().orEmpty()
-        val epg = (prefs.epgUrls + header + prefs.userPlaylists.mapNotNull { Xtream.fromUrl(it)?.let(Xtream::epgUrl) } +
+        val epg = (listOf(TiviMate.ONLINE_EPG) + prefs.epgUrls + header + prefs.userPlaylists.mapNotNull { Xtream.fromUrl(it)?.let(Xtream::epgUrl) } +
             EpgGuides.builtIn(all)).map { it.trim() }.filter { it.startsWith("http") }.distinct()
         return all to epg
     }

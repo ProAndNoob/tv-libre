@@ -21,6 +21,12 @@ object TiviMate {
 
     /** « Mes chaînes » publiée en ligne chaque jour : TiviMate la charge seul, sans TV Libre. */
     const val ONLINE = "https://github.com/ProAndNoob/tv-libre/releases/download/chaines/tvlibre.m3u"
+
+    /** Guide TV fait pour cette liste (mêmes identifiants que les chaînes) : rempli dans TiviMate. */
+    const val ONLINE_EPG = "https://github.com/ProAndNoob/tv-libre/releases/download/chaines/tvlibre-epg.xml.gz"
+
+    /** Identifiant de guide de la chaîne (tvg-id, sinon tiré du nom) : le même dans la liste et le guide. */
+    fun epgId(c: Channel): String = c.tvgId.trim().ifEmpty { Epg.norm(c.name).ifEmpty { "chaine" } + ".tvlibre" }
     private const val FIRST_PORT = 8089
 
     @Volatile private var body: () -> String = { "#EXTM3U\n" }
@@ -37,7 +43,7 @@ object TiviMate {
         for (c in channels) {
             val (url, headers) = StreamUrl.split(c.url)
             append("#EXTINF:-1")
-            if (c.tvgId.isNotEmpty()) append(" tvg-id=\"${q(c.tvgId)}\"")
+            append(" tvg-id=\"${q(epgId(c))}\"")
             append(" tvg-name=\"${q(c.name)}\"")
             if (c.logo.isNotEmpty()) append(" tvg-logo=\"${q(c.logo)}\"")
             append(" group-title=\"${q(c.group)}\"")
@@ -57,6 +63,32 @@ object TiviMate {
             // Autres en-têtes (Origin, Cookie…) : gardés à la façon « adresse|Nom=valeur ».
             append(if (other) c.url else url).append('\n')
         }
+    }
+
+    /** Guide XMLTV des chaînes : pour chaque chaîne, ses programmes trouvés dans les guides gratuits. */
+    fun xmltv(channels: List<Channel>, progsOf: (Channel) -> List<Prog>, out: Appendable) {
+        fun x(v: String) = v.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;").replace("\"", "&quot;")
+        val fmt = java.text.SimpleDateFormat("yyyyMMddHHmmss Z", java.util.Locale.US).apply { timeZone = java.util.TimeZone.getTimeZone("UTC") }
+        out.append("<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<tv generator-info-name=\"TV Libre\">\n")
+        val withProgs = channels.groupBy { epgId(it) }.mapNotNull { (id, list) ->
+            list.firstNotNullOfOrNull { c -> progsOf(c).takeIf { it.isNotEmpty() } }?.let { Triple(id, list.first(), it) }
+        }
+        for ((id, c, _) in withProgs) {
+            out.append("<channel id=\"${x(id)}\"><display-name>${x(c.name)}</display-name>")
+            if (c.logo.isNotEmpty()) out.append("<icon src=\"${x(c.logo)}\"/>")
+            out.append("</channel>\n")
+        }
+        for ((id, _, progs) in withProgs) {
+            for (p in progs) {
+                // Programme adulte : jamais montré.
+                val title = if (p.adult) "—" else p.title
+                out.append("<programme start=\"${fmt.format(java.util.Date(p.start))}\" stop=\"${fmt.format(java.util.Date(p.stop))}\" channel=\"${x(id)}\">")
+                out.append("<title lang=\"fr\">${x(title)}</title>")
+                if (!p.adult && p.desc.isNotBlank()) out.append("<desc lang=\"fr\">${x(p.desc)}</desc>")
+                out.append("</programme>\n")
+            }
+        }
+        out.append("</tv>\n")
     }
 
     /** Met la playlist à disposition ; renvoie le port utilisé. */
