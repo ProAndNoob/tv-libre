@@ -49,4 +49,11 @@ class TiviMateTest {
         assertTrue("monlien.tvlibre" !in xml) // sans programme : pas dans le guide
         assertTrue("tvg-id=\"monlien.tvlibre\"" in TiviMate.write(chans, emptyList()))
     }
+
+    @Test fun youtubeGoesThroughTvLibre() {
+        val m3u = TiviMate.write(listOf(Channel("France 24", "https://www.youtube.com/c/FRANCE24/live", group = "YouTube en direct")), emptyList())
+        assertTrue("\nhttp://127.0.0.1:8089/yt?u=https%3A%2F%2Fwww.youtube.com%2Fc%2FFRANCE24%2Flive\n" in m3u)
+        assertTrue(TiviMate.isYoutube("https://youtu.be/abc"))
+        assertTrue(!TiviMate.isYoutube("https://example.com/youtube.m3u8"))
+    }
 }

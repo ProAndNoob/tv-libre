@@ -40,7 +40,9 @@ object TiviMate {
         append("#EXTM3U")
         if (epg.isNotEmpty()) append(" url-tvg=\"${q(epg.joinToString(","))}\"")
         append('\n')
-        for (c in channels) {
+        for (c0 in channels) {
+            // Direct YouTube : TiviMate ne lit pas une page YouTube ; TV Libre sur la box donne le flux.
+            val c = if (isYoutube(c0.url)) c0.copy(url = youtubeLocal(c0.url)) else c0
             val (url, headers) = StreamUrl.split(c.url)
             append("#EXTINF:-1")
             append(" tvg-id=\"${q(epgId(c))}\"")
@@ -115,6 +117,47 @@ object TiviMate {
         return port
     }
 
+    fun isYoutube(url: String): Boolean {
+        val h = url.substringAfter("://").substringBefore('/').lowercase()
+        return h == "youtu.be" || h == "youtube.com" || h.endsWith(".youtube.com")
+    }
+
+    fun youtubeLocal(url: String) = "http://127.0.0.1:$FIRST_PORT/yt?u=" + java.net.URLEncoder.encode(url.substringBefore('|'), "UTF-8")
+
+    private val ytCache = java.util.concurrent.ConcurrentHashMap<String, Pair<Long, String>>()
+
+    /** Flux HLS du direct d'une page YouTube (lu depuis la box, donc valable pour elle). */
+    fun youtubeHls(page: String): String? {
+        ytCache[page]?.takeIf { System.currentTimeMillis() - it.first < 30 * 60_000L }?.let { return it.second }
+        var current = java.net.URL(page)
+        repeat(5) {
+            val con = (current.openConnection() as java.net.HttpURLConnection).apply {
+                connectTimeout = 15_000
+                readTimeout = 20_000
+                instanceFollowRedirects = false
+                setRequestProperty("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0 Safari/537.36")
+                setRequestProperty("Accept-Language", "fr-FR,fr;q=0.9")
+                setRequestProperty("Cookie", "CONSENT=YES+cb; SOCS=CAI")
+            }
+            try {
+                when (con.responseCode) {
+                    in 300..399 -> { current = java.net.URL(current, con.getHeaderField("Location")); return@repeat }
+                    in 200..299 -> {
+                        val html = con.inputStream.bufferedReader().readText()
+                        val m = Regex(""""hlsManifestUrl"\s*:\s*"([^"]+)"""").find(html) ?: return null
+                        val hls = m.groupValues[1].replace("\\u0026", "&").replace("\\/", "/")
+                        ytCache[page] = System.currentTimeMillis() to hls
+                        return hls
+                    }
+                    else -> return null
+                }
+            } finally {
+                con.disconnect()
+            }
+        }
+        return null
+    }
+
     private fun answer(sock: Socket) = runCatching {
         sock.use { s ->
             s.soTimeout = 15_000
@@ -122,6 +165,16 @@ object TiviMate {
             val first = reader.readLine().orEmpty()
             while (true) { val l = reader.readLine() ?: break; if (l.isEmpty()) break }
             val head = first.startsWith("HEAD ")
+            val path = first.substringAfter(' ').substringBefore(' ')
+            if (path.startsWith("/yt?u=")) {
+                val page = java.net.URLDecoder.decode(path.removePrefix("/yt?u=").substringBefore('&'), "UTF-8")
+                val hls = if (isYoutube(page)) runCatching { youtubeHls(page) }.getOrNull() else null
+                val out = s.getOutputStream()
+                out.write((if (hls != null) "HTTP/1.1 302 Found\r\nLocation: $hls\r\n" else "HTTP/1.1 404 Not Found\r\n").toByteArray())
+                out.write("Content-Length: 0\r\nConnection: close\r\n\r\n".toByteArray())
+                out.flush()
+                return@use
+            }
             val data = runCatching { body() }.getOrElse { "#EXTM3U\n" }.toByteArray(Charsets.UTF_8)
             val out = s.getOutputStream()
             out.write(("HTTP/1.1 200 OK\r\nContent-Type: audio/x-mpegurl; charset=utf-8\r\n" +

@@ -48,5 +48,9 @@ class PublishListTest {
             TiviMate.xmltv(all, { Epg.progs(it) }, w)
         }
         assertTrue("guide presque vide ($filled)", filled >= 20)
+
+        // Directs YouTube (lus par TiviMate via TV Libre sur la box) : vérification du flux.
+        val yt = all.filter { TiviMate.isYoutube(it.url) }.take(3)
+        yt.forEach { c -> println("YouTube ${c.name} : " + (runCatching { TiviMate.youtubeHls(c.url) }.getOrNull()?.take(60) ?: "pas de flux")) }
     }
 }

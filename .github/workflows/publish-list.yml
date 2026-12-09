@@ -33,7 +33,7 @@ jobs:
       - name: Préparer la liste (chaînes gratuites, guide TV)
         env:
           TVLIBRE_PUBLISH_DIR: ${{ runner.temp }}/liste
-        run: ./gradlew testDirectDebugUnitTest --tests 'com.tvlibre.app.PublishListTest' --rerun -i | grep -E "Liste TiviMate|Guide|PublishListTest" || true
+        run: ./gradlew testDirectDebugUnitTest --tests 'com.tvlibre.app.PublishListTest' --rerun -i | grep -E "Liste TiviMate|Guide|YouTube|PublishListTest" || true
 
       - name: Publier
         if: github.event_name != 'pull_request'
