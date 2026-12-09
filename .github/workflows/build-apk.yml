@@ -67,7 +67,7 @@ jobs:
             echo "::warning::Secrets de signature absents : APK signé avec une clé de test (pas de mise à jour possible)."
           fi
           if [ -z "$TVLIBRE_CODE_SECRET" ]; then echo "::warning::Secret TVLIBRE_CODE_SECRET absent : l'APK ne demandera pas de code d'activation."; fi
-          ./gradlew assembleDirectRelease assembleProRelease
+          ./gradlew assembleDirectRelease assembleProRelease assembleProDebug
           rm -f "$RUNNER_TEMP/upload.jks"
 
       - name: Taille de l'APK
@@ -87,6 +87,7 @@ jobs:
           path: |
             app/build/outputs/apk/direct/release/*.apk
             app/build/outputs/apk/pro/release/*.apk
+            app/build/outputs/apk/pro/debug/*.apk
 
 
 
@@ -153,6 +154,50 @@ jobs:
             adb shell am force-stop "$3"
             ouvrir "$3" "$4 (2e ouverture)" || fail=1
           done
+          # M'toussa TV, parcours complet (version d'essai, code fictif) : intro, activation,
+          # liste, lecture d'une chaîne, fermeture puis réouverture sans code.
+          tap() { # tape au centre de l'élément dont le texte est $1
+            adb shell uiautomator dump /sdcard/ui.xml >/dev/null 2>&1
+            b=$(adb shell cat /sdcard/ui.xml | grep -o "text=\"$1\"[^>]*bounds=\"[^\"]*\"" | grep -o '\[[0-9,]*\]\[[0-9,]*\]' | head -1)
+            [ -z "$b" ] && return 1
+            set -- $(echo "$b" | tr '[],' '   ')
+            adb shell input tap $(( ($1 + $3) / 2 )) $(( ($2 + $4) / 2 ))
+          }
+          vivant() { # $1 = étape
+            adb logcat -d -b crash > crash.txt 2>/dev/null || true
+            pid=$(adb shell pidof com.tvlibre.player | tr -d '\r')
+            if [ -s crash.txt ] || [ -z "$pid" ]; then
+              echo "::error title=M'toussa parcours : plantage ($1)::pid=$pid"; cat crash.txt
+              adb logcat -d | grep -E "AndroidRuntime|FATAL|tvlibre" | tail -80
+              return 1
+            fi
+            echo "::notice title=M'toussa parcours::$1 OK"
+          }
+          dbg=$(ls apk/pro/debug/*.apk | head -1)
+          adb uninstall com.tvlibre.player >/dev/null 2>&1
+          adb install "$dbg" || { echo "::error::installation version d'essai"; exit 1; }
+          adb logcat -b all -c
+          adb shell monkey -p com.tvlibre.player -c android.intent.category.LAUNCHER 1 >/dev/null 2>&1
+          sleep 24
+          vivant "intro" || fail=1
+          adb shell input text 000000000000
+          sleep 1
+          tap "Activer" || { tap "ACTIVER" || echo "::warning::bouton Activer introuvable"; }
+          sleep 20
+          vivant "après activation" || fail=1
+          adb shell input keyevent KEYCODE_DPAD_CENTER
+          sleep 30
+          vivant "lecture d'une chaîne" || fail=1
+          adb shell input keyevent KEYCODE_CHANNEL_UP
+          sleep 15
+          vivant "chaîne suivante" || fail=1
+          adb shell am force-stop com.tvlibre.player
+          adb logcat -b all -c
+          adb shell monkey -p com.tvlibre.player -c android.intent.category.LAUNCHER 1 >/dev/null 2>&1
+          sleep 26
+          vivant "réouverture" || fail=1
+          adb shell uiautomator dump /sdcard/ui.xml >/dev/null 2>&1
+          if adb shell cat /sdcard/ui.xml | grep -q "Code d'activation"; then echo "::error title=M'toussa parcours::code redemandé à la réouverture"; fail=1; else echo "::notice title=M'toussa parcours::code retenu"; fi
           exit $fail
           SH
 
