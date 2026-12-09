@@ -1,0 +1,26 @@
+# Listes gratuites proposées dans M'toussa TV (Playlists > Chercher de nouvelles listes).
+# Une ligne = Nom|lien. Les lignes ajoutées ici arrivent dans l'appli sans mise à jour.
+TV Libre en ligne (mes chaînes publiées)|https://github.com/ProAndNoob/tv-libre/releases/download/chaines/tvlibre.m3u
+Algérie|https://iptv-org.github.io/iptv/countries/dz.m3u
+France|https://iptv-org.github.io/iptv/countries/fr.m3u
+Maroc|https://iptv-org.github.io/iptv/countries/ma.m3u
+Tunisie|https://iptv-org.github.io/iptv/countries/tn.m3u
+Arabie saoudite|https://iptv-org.github.io/iptv/countries/sa.m3u
+Émirats|https://iptv-org.github.io/iptv/countries/ae.m3u
+Qatar|https://iptv-org.github.io/iptv/countries/qa.m3u
+Égypte|https://iptv-org.github.io/iptv/countries/eg.m3u
+Liban|https://iptv-org.github.io/iptv/countries/lb.m3u
+Belgique|https://iptv-org.github.io/iptv/countries/be.m3u
+Suisse|https://iptv-org.github.io/iptv/countries/ch.m3u
+Canada|https://iptv-org.github.io/iptv/countries/ca.m3u
+Royaume-Uni|https://iptv-org.github.io/iptv/countries/uk.m3u
+Chaînes en arabe|https://iptv-org.github.io/iptv/languages/ara.m3u
+Chaînes en français|https://iptv-org.github.io/iptv/languages/fra.m3u
+Chaînes en anglais|https://iptv-org.github.io/iptv/languages/eng.m3u
+Sport|https://iptv-org.github.io/iptv/categories/sports.m3u
+Info|https://iptv-org.github.io/iptv/categories/news.m3u
+Films|https://iptv-org.github.io/iptv/categories/movies.m3u
+Enfants|https://iptv-org.github.io/iptv/categories/kids.m3u
+Documentaires|https://iptv-org.github.io/iptv/categories/documentary.m3u
+Religion|https://iptv-org.github.io/iptv/categories/religious.m3u
+Musique|https://iptv-org.github.io/iptv/categories/music.m3u

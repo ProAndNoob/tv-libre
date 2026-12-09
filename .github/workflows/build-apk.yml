@@ -25,6 +25,33 @@ jobs:
       - name: Tests du parseur M3U
         run: ./gradlew testDirectDebugUnitTest testPlayDebugUnitTest
 
+      # M'toussa TV : chaque écran et chaque bouton essayés (Android simulé).
+      - name: Tests M'toussa TV
+        run: |
+          set +e
+          ./gradlew testProDebugUnitTest --info > pro-tests.log 2>&1
+          code=$?
+          grep -E "^e: |Boutons essayés|FAILED" pro-tests.log | head -60
+          grep -A12 "What went wrong" pro-tests.log | head -40
+          exit $code
+
+      - name: Échecs des tests (détail)
+        if: always()
+        run: |
+          python3 - <<'PY'
+          import glob, xml.etree.ElementTree as ET
+          n = 0
+          for f in glob.glob('app/build/test-results/**/*.xml', recursive=True):
+              for tc in ET.parse(f).getroot().iter('testcase'):
+                  for fail in list(tc.findall('failure')) + list(tc.findall('error')):
+                      n += 1
+                      if n > 10: break
+                      msg = (fail.get('message') or '')[:300] + ' | ' + (fail.text or '')[:1500]
+                      msg = msg.replace('%', '%25').replace('\r', '').replace('\n', '%0A')
+                      print(f"::error title={tc.get('classname')}.{tc.get('name')}::{msg}")
+          if n: raise SystemExit(1)
+          PY
+
       # Toujours la même clé de signature (secrets GitHub) : chaque nouvelle
       # version s'installe par-dessus l'ancienne, sans la désinstaller.
       - name: Compiler l'APK
@@ -40,7 +67,7 @@ jobs:
             echo "::warning::Secrets de signature absents : APK signé avec une clé de test (pas de mise à jour possible)."
           fi
           if [ -z "$TVLIBRE_CODE_SECRET" ]; then echo "::warning::Secret TVLIBRE_CODE_SECRET absent : l'APK ne demandera pas de code d'activation."; fi
-          ./gradlew assembleDirectRelease
+          ./gradlew assembleDirectRelease assembleProRelease
           rm -f "$RUNNER_TEMP/upload.jks"
 
       - name: Taille de l'APK
@@ -55,7 +82,9 @@ jobs:
       - uses: actions/upload-artifact@v4
         with:
           name: TVLibre-apk
-          path: app/build/outputs/apk/direct/release/*.apk
+          path: |
+            app/build/outputs/apk/direct/release/*.apk
+            app/build/outputs/apk/pro/release/*.apk
 
       # Publie l'APK dans « Releases » : lien direct à ouvrir sur le téléphone.
       - name: Publier l'APK
@@ -66,5 +95,17 @@ jobs:
           grep -oP 'versionCode = \K[0-9]+' app/build.gradle.kts > version.txt
           gh release delete latest --yes --cleanup-tag || true
           gh release create latest TVLibre.apk version.txt --title "TV Libre (dernière version)" --notes "Télécharge TVLibre.apk et ouvre-le sur ton téléphone Android."
+        env:
+          GH_TOKEN: ${{ github.token }}
+
+      # M'toussa TV : publiée à part (release « lecteur »), lien fixe pour Downloader.
+      - name: Publier M'toussa TV
+        if: github.event_name != 'pull_request'
+        run: |
+          mkdir -p lecteur
+          cp app/build/outputs/apk/pro/release/app-pro-release.apk lecteur/Lecteur.apk
+          awk '/create\("pro"\)/{p=1} p && /versionCode =/{print $3; exit}' app/build.gradle.kts > lecteur/version.txt
+          gh release delete lecteur --yes --cleanup-tag || true
+          gh release create lecteur lecteur/Lecteur.apk lecteur/version.txt --title "M'toussa TV (dernière version)" --notes "Télécharge Lecteur.apk et ouvre-le sur ta box ou ton téléphone Android."
         env:
           GH_TOKEN: ${{ github.token }}

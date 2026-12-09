@@ -1,0 +1,1600 @@
+package com.tvlibre.app
+
+import android.content.Intent
+import android.graphics.Color
+import android.graphics.drawable.GradientDrawable
+import android.net.Uri
+import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
+import android.text.InputType
+import android.view.Gravity
+import android.view.KeyEvent
+import android.view.View
+import android.view.ViewGroup
+import android.view.WindowManager
+import android.widget.EditText
+import android.widget.FrameLayout
+import android.widget.ImageView
+import android.widget.LinearLayout
+import android.widget.ListView
+import android.widget.ProgressBar
+import android.widget.TextView
+import android.widget.Toast
+import androidx.activity.OnBackPressedCallback
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.appcompat.app.AlertDialog
+import androidx.appcompat.app.AppCompatActivity
+import androidx.lifecycle.lifecycleScope
+import androidx.media3.ui.AspectRatioFrameLayout
+import androidx.media3.ui.PlayerView
+import coil.load
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import java.io.File
+
+/**
+ * M'toussa TV : écran principal façon box IPTV. La chaîne passe en plein écran ; OK ouvre la
+ * liste (groupes à gauche, chaînes avec l'émission en cours), Retour ouvre le menu
+ * (TV, Guide, Films et séries, Enregistrements, Multi-écran, Recherche, Playlists, Réglages).
+ */
+class ProActivity : AppCompatActivity() {
+
+    companion object {
+        const val EXTRA_OPEN = "open"
+        const val FAVS = "\u0001favoris"
+        const val RECENTS = "\u0001recents"
+        const val ALL = "\u0001toutes"
+        private const val RELEASE = "https://github.com/ProAndNoob/tv-libre/releases/download/lecteur"
+        const val UPDATE_VERSION_URL = "$RELEASE/version.txt"
+        const val UPDATE_APK_URL = "$RELEASE/Lecteur.apk"
+        const val CATALOGUE_URL = "https://raw.githubusercontent.com/ProAndNoob/tv-libre/main/playlists/catalogue.txt"
+        /** Sans Internet vers GitHub : quelques listes de base. */
+        private const val CATALOGUE_FALLBACK = "Algérie|https://iptv-org.github.io/iptv/countries/dz.m3u\n" +
+            "France|https://iptv-org.github.io/iptv/countries/fr.m3u\n" +
+            "Chaînes en arabe|https://iptv-org.github.io/iptv/languages/ara.m3u\n" +
+            "Sport|https://iptv-org.github.io/iptv/categories/sports.m3u"
+    }
+
+    private lateinit var store: ProStore
+    private lateinit var prefs: Prefs
+    private lateinit var engine: ProEngine
+    private val handler = Handler(Looper.getMainLooper())
+
+    // Chaînes : toutes (rangées et numérotées) et celles du groupe affiché.
+    internal var all: List<Channel> = emptyList()
+    private var numbers: Map<String, Int> = emptyMap()
+    internal var groups: List<String> = emptyList()
+    private var group: String = ALL
+    internal var playing: Channel? = null
+    private var previous: Channel? = null
+    private var unlocked = false
+    private var loading = false
+
+    // Vues
+    private lateinit var root: FrameLayout
+    private lateinit var playerView: PlayerView
+    internal lateinit var listPanel: LinearLayout
+    private lateinit var groupList: ListView
+    private lateinit var channelList: ListView
+    private lateinit var groupTitle: TextView
+    private lateinit var clock: TextView
+    private lateinit var detailTitle: TextView
+    private lateinit var detailTime: TextView
+    private lateinit var detailDesc: TextView
+    internal lateinit var menuPanel: LinearLayout
+    private lateinit var menuList: ListView
+    private lateinit var infoBar: LinearLayout
+    private lateinit var infoNum: TextView
+    private lateinit var infoLogo: ImageView
+    private lateinit var infoName: TextView
+    private lateinit var infoNow: TextView
+    private lateinit var infoNext: TextView
+    private lateinit var infoBarProgress: ProgressBar
+    private lateinit var message: TextView
+    private lateinit var numberBox: TextView
+    private lateinit var splash: View
+    private val groupAdapter by lazy { ProUi.SimpleAdapter(this) }
+    private val menuAdapter by lazy { ProUi.SimpleAdapter(this) }
+    private val channelAdapter by lazy {
+        ProUi.ChannelAdapter(this, { numbers[it.url] ?: 0 }, { store.showNumbers }) { c ->
+            (if (c.url in favs) "★ " else "") + (if (c.group in store.lockedGroups) "🔒 " else "") + (if (Catchup.has(c)) "⏪ " else "")
+        }
+    }
+
+    private val onEpg: () -> Unit = { channelAdapter.notifyDataSetChanged(); updateDetails(); updateInfo() }
+
+    // ---------- Démarrage ----------
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        store = ProStore(this)
+        prefs = Prefs(this)
+        Quality.mode = prefs.quality
+        buildUi()
+        engine = ProEngine(this, onGiveUp = ::openAdvanced, onAdult = ::cutAdult, onPlaying = { message.visibility = View.GONE })
+        playerView.player = engine.player
+
+        onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
+            override fun handleOnBackPressed() = back()
+        })
+        EpgStore.listeners += onEpg
+
+        // Chaînes gardées sur l'appareil : affichées tout de suite, même sans Internet.
+        group = store.lastGroup.ifEmpty { ALL }
+        loadSaved()
+        lifecycleScope.launch { EpgStore.loadSaved(applicationContext) }
+        Recorder.armAll(this)
+        // Guide TV : « Enregistrer cette émission » dans le menu d'un programme.
+        GuideHooks.extra = { act, c, p ->
+            val now = System.currentTimeMillis()
+            if (p == null || p.stop <= now || p.adult || Playlists.isAdult(c)) emptyList()
+            else listOf("⏺ Enregistrer cette émission" to {
+                Recorder.schedule(act, Recorder.Job("r" + System.nanoTime().toString(36), c.name, c.url, Epg.title(p), p.start.coerceAtLeast(now), p.stop + 2 * 60_000L))
+                Toast.makeText(act, "⏰ Enregistrement : ${EpgText.day(p.start)} ${EpgText.hm(p.start)} – ${EpgText.hm(p.stop)}", Toast.LENGTH_LONG).show()
+            })
+        }
+
+        // Fin assurée même si l'animation n'est pas dessinée (écran éteint…).
+        handler.postDelayed({ (splash as IntroView).skip() }, IntroView.DURATION + 500)
+        handler.postDelayed(autoRefresh, 30 * 60_000L)
+        handler.post(tick)
+        checkForUpdate()
+    }
+
+    private var introFinished = false
+
+    private fun introDone() {
+        if (introFinished || isFinishing) return
+        introFinished = true
+        splash.animate().alpha(0f).setDuration(400).withEndAction { splash.visibility = View.GONE }.start()
+        if (store.activated) start() else askActivation()
+    }
+
+    /** Après l'ouverture (et l'activation) : dernière chaîne, ou la liste. */
+    private fun start() {
+        val last = prefs.lastChannel?.let { l -> all.firstOrNull { it.url == l.url } }
+        when {
+            intent.getStringExtra(EXTRA_OPEN) == "recordings" -> recordings()
+            store.startOnLast && last != null -> play(last)
+            else -> showList()
+        }
+    }
+
+    /** L'appli ne marche qu'avec un code donné par son auteur (12 chiffres). */
+    private fun askActivation() {
+        if (isFinishing) return
+        val input = EditText(this).apply {
+            inputType = InputType.TYPE_CLASS_NUMBER
+            hint = "1234-5678-9012"
+            setSingleLine()
+            textSize = 24f
+            gravity = Gravity.CENTER
+            addTextChangedListener(object : android.text.TextWatcher {
+                private var busy = false
+                override fun beforeTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
+                override fun onTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
+                override fun afterTextChanged(e: android.text.Editable?) {
+                    if (busy || e == null) return
+                    val f = SabegCodes.format(e.toString())
+                    if (f != e.toString()) { busy = true; e.replace(0, e.length, f); busy = false }
+                }
+            })
+        }
+        val d = AlertDialog.Builder(this)
+            .setTitle("🔑 Code d'activation")
+            .setMessage("Tape le code reçu pour activer ${getString(R.string.app_name)}.")
+            .setView(input)
+            .setCancelable(false)
+            .setPositiveButton("Activer", null)
+            .setNegativeButton("Quitter") { _, _ -> finishAffinity() }
+            .create()
+        d.setOnShowListener {
+            d.getButton(android.content.DialogInterface.BUTTON_POSITIVE).setOnClickListener {
+                val code = input.text.toString()
+                lifecycleScope.launch {
+                    val ok = withContext(Dispatchers.Default) { SabegCodes.valid(code) }
+                    if (ok) {
+                        store.codeHash = withContext(Dispatchers.Default) { SabegCodes.hash(code) }
+                        d.dismiss()
+                        Toast.makeText(this@ProActivity, "✅ Activée", Toast.LENGTH_LONG).show()
+                        start()
+                    } else input.error = "Code faux"
+                }
+            }
+        }
+        d.show()
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        if (intent.getStringExtra(EXTRA_OPEN) == "recordings") recordings()
+    }
+
+    override fun onDestroy() {
+        EpgStore.listeners -= onEpg
+        handler.removeCallbacksAndMessages(null)
+        engine.release()
+        super.onDestroy()
+    }
+
+    override fun onStop() {
+        super.onStop()
+        engine.player.pause()
+    }
+
+    override fun onStart() {
+        super.onStart()
+        if (engine.channel != null) engine.player.play()
+    }
+
+    private var resumedOnce = false
+    /** Retour d'un autre écran (guide, films…) : la chaîne reprend. Pas après le lecteur avancé (sinon boucle). */
+    private var resumeOnReturn = false
+    override fun onResume() {
+        super.onResume()
+        // Retour du lecteur avancé, du guide ou des films : on reprend la chaîne.
+        if (resumedOnce && engine.channel == null && resumeOnReturn) playing?.let { if (!isLockedFor(it) && !isAdultNow(it)) engine.play(it) }
+        resumeOnReturn = false
+        resumedOnce = true
+        if (updateAfterPermission) { updateAfterPermission = false; installUpdate() }
+    }
+
+    /** Toutes les 30 min : playlists à mettre à jour (selon le réglage de chacune). */
+    private val autoRefresh = object : Runnable {
+        override fun run() { refreshPlaylists(force = false); handler.postDelayed(this, 30 * 60_000L) }
+    }
+
+    /** Horloge, avancement des émissions, contrôle adulte (toutes les 20 s). */
+    private val tick = object : Runnable {
+        override fun run() {
+            clock.text = EpgText.hm(System.currentTimeMillis())
+            checkAdultNow()
+            if (listPanel.visibility == View.VISIBLE) channelAdapter.notifyDataSetChanged()
+            handler.postDelayed(this, 20_000)
+        }
+    }
+
+    // ---------- Écran ----------
+
+    private fun dp(v: Int) = ProUi.dp(this, v)
+
+    private fun buildUi() {
+        root = FrameLayout(this).apply { setBackgroundColor(Color.BLACK) }
+        playerView = PlayerView(this).apply {
+            useController = false
+            resizeMode = AspectRatioFrameLayout.RESIZE_MODE_FIT
+            setShutterBackgroundColor(Color.BLACK)
+            setOnClickListener { if (listPanel.visibility == View.VISIBLE) hideList() else showList() }
+            setOnLongClickListener { playing?.let { channelMenu(it) }; true }
+        }
+        root.addView(playerView, ProUi.full())
+
+        // Message au centre (chargement, erreur).
+        message = ProUi.text(this, 18f, lines = 4).apply {
+            gravity = Gravity.CENTER
+            setPadding(dp(16), dp(12), dp(16), dp(12))
+            background = ProUi.rounded(0xCC000000.toInt(), dp(10).toFloat())
+            visibility = View.GONE
+        }
+        root.addView(message, FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.CENTER))
+
+        // Numéro tapé (télécommande).
+        numberBox = ProUi.text(this, 34f, ProUi.GOLD, bold = true).apply {
+            setPadding(dp(18), dp(8), dp(18), dp(8))
+            background = ProUi.rounded(0xCC000000.toInt(), dp(10).toFloat())
+            visibility = View.GONE
+        }
+        root.addView(numberBox, FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.TOP or Gravity.END).apply { setMargins(dp(40), dp(30), dp(40), 0) })
+
+        buildInfoBar()
+        buildListPanel()
+        buildMenu()
+
+        // Ouverture animée : téléviseurs et drapeau algérien qui se rejoignent (18 s, une touche pour passer).
+        splash = IntroView(this, getString(R.string.app_name)) { introDone() }.apply {
+            isClickable = true
+            setOnClickListener { (it as IntroView).skip() }
+        }
+        root.addView(splash, ProUi.full())
+        setContentView(root)
+        if (isTv(this)) root.setPadding(dp(24), dp(14), dp(24), dp(14))
+    }
+
+    private fun buildInfoBar() {
+        infoBar = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(18), dp(12), dp(18), dp(12))
+            background = GradientDrawable(GradientDrawable.Orientation.BOTTOM_TOP, intArrayOf(0xF00A0E14.toInt(), 0xC00A0E14.toInt()))
+            visibility = View.GONE
+        }
+        infoNum = ProUi.text(this, 26f, ProUi.GOLD, bold = true).apply { setPadding(0, 0, dp(14), 0) }
+        infoLogo = ImageView(this).apply { scaleType = ImageView.ScaleType.FIT_CENTER }
+        val col = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(16), 0, 0, 0) }
+        infoName = ProUi.text(this, 20f, bold = true)
+        infoNow = ProUi.text(this, 16f, ProUi.TEXT)
+        infoBarProgress = ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal).apply {
+            max = 100; progressTintList = android.content.res.ColorStateList.valueOf(ProUi.ACCENT)
+        }
+        infoNext = ProUi.text(this, 14f, ProUi.MUTED)
+        col.addView(infoName); col.addView(infoNow)
+        col.addView(infoBarProgress, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(4)).apply { setMargins(0, dp(4), 0, dp(4)) })
+        col.addView(infoNext)
+        infoBar.addView(infoNum)
+        infoBar.addView(infoLogo, LinearLayout.LayoutParams(dp(96), dp(60)))
+        infoBar.addView(col, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        infoBar.setOnClickListener { showList() }
+        root.addView(infoBar, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM))
+    }
+
+    private fun buildListPanel() {
+        val wide = resources.configuration.screenWidthDp >= 600
+        listPanel = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            background = GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT, intArrayOf(ProUi.PANEL, ProUi.PANEL, 0xB00D1117.toInt()))
+            visibility = View.GONE
+            isClickable = true
+        }
+        // Colonne des groupes.
+        val left = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setBackgroundColor(0x40000000) }
+        val head = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(12), dp(10), dp(12), dp(10))
+        }
+        val menuBtn = ProUi.text(this, 22f, ProUi.ACCENT, bold = true).apply {
+            text = "☰"
+            setPadding(dp(4), 0, dp(12), 0)
+            isFocusable = true
+            background = ProUi.selector(this@ProActivity)
+            setOnClickListener { showMenu() }
+        }
+        clock = ProUi.text(this, 16f, ProUi.MUTED)
+        head.addView(menuBtn)
+        head.addView(ProUi.text(this, 18f, bold = true).apply { text = getString(R.string.app_name) }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        head.addView(clock)
+        left.addView(head)
+        groupList = ProUi.list(this).apply { adapter = groupAdapter }
+        left.addView(groupList, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
+
+        // Colonne des chaînes + détail de l'émission.
+        val right = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(6), 0, 0, 0) }
+        groupTitle = ProUi.text(this, 18f, ProUi.ACCENT, bold = true).apply { setPadding(dp(10), dp(12), dp(10), dp(8)) }
+        right.addView(groupTitle)
+        channelList = ProUi.list(this).apply { adapter = channelAdapter; isFastScrollEnabled = !isTv(this@ProActivity) }
+        right.addView(channelList, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
+        val detail = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(12), dp(8), dp(12), dp(10))
+            background = ProUi.rounded(ProUi.PANEL2, dp(8).toFloat())
+        }
+        detailTitle = ProUi.text(this, 16f, bold = true)
+        detailTime = ProUi.text(this, 13f, ProUi.ACCENT)
+        detailDesc = ProUi.text(this, 13f, ProUi.MUTED, lines = 3)
+        detail.addView(detailTitle); detail.addView(detailTime); detail.addView(detailDesc)
+        right.addView(detail, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { setMargins(dp(4), dp(6), dp(8), dp(8)) })
+
+        listPanel.addView(left, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, if (wide) 0.30f else 0.38f))
+        listPanel.addView(right, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, if (wide) 0.70f else 0.62f))
+        val width = if (wide) (resources.displayMetrics.widthPixels * 0.68f).toInt() else ViewGroup.LayoutParams.MATCH_PARENT
+        root.addView(listPanel, FrameLayout.LayoutParams(width, ViewGroup.LayoutParams.MATCH_PARENT, Gravity.START))
+
+        groupList.setOnItemSelectedListener(object : android.widget.AdapterView.OnItemSelectedListener {
+            override fun onItemSelected(p: android.widget.AdapterView<*>?, v: View?, pos: Int, id: Long) {
+                handler.removeCallbacks(pendingGroup)
+                pendingGroup = Runnable { selectGroup(groups.getOrNull(pos) ?: return@Runnable, focusChannels = false) }
+                handler.postDelayed(pendingGroup, 250)
+            }
+            override fun onNothingSelected(p: android.widget.AdapterView<*>?) {}
+        })
+        groupList.setOnItemClickListener { _, _, pos, _ -> groups.getOrNull(pos)?.let { selectGroup(it, focusChannels = true) } }
+        groupList.setOnItemLongClickListener { _, _, pos, _ -> groups.getOrNull(pos)?.let { groupMenu(it) }; true }
+        channelList.setOnItemSelectedListener(object : android.widget.AdapterView.OnItemSelectedListener {
+            override fun onItemSelected(p: android.widget.AdapterView<*>?, v: View?, pos: Int, id: Long) = updateDetails()
+            override fun onNothingSelected(p: android.widget.AdapterView<*>?) {}
+        })
+        channelList.setOnItemClickListener { _, _, pos, _ ->
+            val c = channelAdapter.rows.getOrNull(pos) ?: return@setOnItemClickListener
+            channelList.setSelection(pos)
+            if (c.url == playing?.url && engine.channel != null) hideList() else play(c)
+        }
+        channelList.setOnItemLongClickListener { _, _, pos, _ -> channelAdapter.rows.getOrNull(pos)?.let { channelMenu(it) }; true }
+    }
+
+    private var pendingGroup = Runnable {}
+
+    private fun buildMenu() {
+        menuPanel = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setBackgroundColor(ProUi.PANEL)
+            setPadding(0, dp(16), 0, dp(16))
+            visibility = View.GONE
+            isClickable = true
+        }
+        menuPanel.addView(LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(16), 0, dp(16), dp(14))
+            addView(ImageView(this@ProActivity).apply { setImageResource(R.drawable.sabeg_splash) }, LinearLayout.LayoutParams(dp(40), dp(40)))
+            addView(ProUi.text(this@ProActivity, 20f, bold = true).apply { text = getString(R.string.app_name); setPadding(dp(12), 0, 0, 0) })
+        })
+        menuList = ProUi.list(this).apply { adapter = menuAdapter }
+        menuPanel.addView(menuList, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
+        menuAdapter.rows = menuItems.map { ProUi.SimpleAdapter.Row(it.first, it.second) }
+        menuList.setOnItemClickListener { _, _, pos, _ -> hideMenu(); menuActions.getOrNull(pos)?.invoke() }
+        root.addView(menuPanel, FrameLayout.LayoutParams(dp(300), ViewGroup.LayoutParams.MATCH_PARENT, Gravity.START))
+    }
+
+    private val menuItems = listOf(
+        "📺" to "TV", "📅" to "Guide TV", "🎬" to "Films et séries", "⏺" to "Enregistrements", "▦" to "Multi-écran",
+        "🔍" to "Recherche", "☰" to "Playlists", "⚙" to "Réglages", "⏻" to "Quitter",
+    )
+    internal val menuActions: List<() -> Unit> = listOf(
+        { showList() }, { openGuide() }, { vod() }, { recordings() }, { multiView() },
+        { search() }, { playlistsMenu() }, { settings() }, { finishAffinity() },
+    )
+
+    // ---------- Panneaux ----------
+
+    private fun showList() {
+        menuPanel.visibility = View.GONE
+        infoBar.visibility = View.GONE
+        listPanel.visibility = View.VISIBLE
+        channelAdapter.playingUrl = playing?.url
+        channelAdapter.notifyDataSetChanged()
+        val i = channelAdapter.rows.indexOfFirst { it.url == playing?.url }
+        if (i >= 0) channelList.setSelection(i)
+        if (channelAdapter.rows.isEmpty()) groupList.requestFocus() else channelList.requestFocus()
+        updateDetails()
+        if (all.isEmpty()) showMessage(if (loading) "Chargement des chaînes…" else "Aucune chaîne.\nMenu ☰ > Playlists > ➕ pour ajouter un lien.")
+    }
+
+    private fun hideList() { listPanel.visibility = View.GONE; playerView.requestFocus() }
+
+    private fun showMenu() {
+        listPanel.visibility = View.GONE
+        infoBar.visibility = View.GONE
+        menuPanel.visibility = View.VISIBLE
+        menuList.requestFocus()
+        menuList.setSelection(0)
+    }
+
+    private fun hideMenu() { menuPanel.visibility = View.GONE }
+
+    internal fun back() {
+        when {
+            menuPanel.visibility == View.VISIBLE -> { hideMenu(); if (engine.channel == null) showList() }
+            listPanel.visibility == View.VISIBLE && groupList.hasFocus() -> showMenu()
+            listPanel.visibility == View.VISIBLE -> if (engine.channel != null) hideList() else showMenu()
+            infoBar.visibility == View.VISIBLE -> infoBar.visibility = View.GONE
+            else -> showMenu()
+        }
+    }
+
+    private fun showMessage(text: String, ms: Long = 0) {
+        message.text = text
+        message.visibility = View.VISIBLE
+        handler.removeCallbacks(hideMessage)
+        if (ms > 0) handler.postDelayed(hideMessage, ms)
+    }
+    private val hideMessage = Runnable { message.visibility = View.GONE }
+
+    // ---------- Télécommande ----------
+
+    private var typed = ""
+    private val goTyped = Runnable {
+        val n = typed.toIntOrNull(); typed = ""; numberBox.visibility = View.GONE
+        val c = n?.let { k -> all.firstOrNull { numbers[it.url] == k } }
+        if (c != null) play(c) else if (n != null) Toast.makeText(this, "Pas de chaîne $n", Toast.LENGTH_SHORT).show()
+    }
+
+    override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+        if (event.action != KeyEvent.ACTION_DOWN) return super.dispatchKeyEvent(event)
+        val k = event.keyCode
+        if (!introFinished) { (splash as IntroView).skip(); return true }
+        val overlay = listPanel.visibility == View.VISIBLE || menuPanel.visibility == View.VISIBLE
+        // Chiffres : aller au numéro de chaîne.
+        if (k in KeyEvent.KEYCODE_0..KeyEvent.KEYCODE_9 && menuPanel.visibility != View.VISIBLE) {
+            typed = (typed + (k - KeyEvent.KEYCODE_0)).takeLast(5)
+            numberBox.text = typed; numberBox.visibility = View.VISIBLE
+            handler.removeCallbacks(goTyped); handler.postDelayed(goTyped, 1500)
+            return true
+        }
+        when (k) {
+            KeyEvent.KEYCODE_CHANNEL_UP, KeyEvent.KEYCODE_PAGE_UP -> if (!overlay) { zap(+1); return true }
+            KeyEvent.KEYCODE_CHANNEL_DOWN, KeyEvent.KEYCODE_PAGE_DOWN -> if (!overlay) { zap(-1); return true }
+            KeyEvent.KEYCODE_LAST_CHANNEL -> { previous?.let { play(it) }; return true }
+            KeyEvent.KEYCODE_GUIDE -> { openGuide(); return true }
+            KeyEvent.KEYCODE_INFO -> { if (!overlay) { showInfo(8000); return true } }
+            KeyEvent.KEYCODE_MENU -> {
+                when {
+                    listPanel.visibility == View.VISIBLE && channelList.hasFocus() -> channelAdapter.rows.getOrNull(channelList.selectedItemPosition)?.let { channelMenu(it) }
+                    listPanel.visibility == View.VISIBLE && groupList.hasFocus() -> groups.getOrNull(groupList.selectedItemPosition)?.let { groupMenu(it) }
+                    menuPanel.visibility == View.VISIBLE -> hideMenu()
+                    else -> playing?.let { channelMenu(it) } ?: showMenu()
+                }
+                return true
+            }
+            KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE, KeyEvent.KEYCODE_MEDIA_PAUSE, KeyEvent.KEYCODE_MEDIA_PLAY -> {
+                engine.player.playWhenReady = !engine.player.playWhenReady
+                showMessage(if (engine.player.playWhenReady) "▶" else "⏸", 1200)
+                return true
+            }
+            KeyEvent.KEYCODE_MEDIA_RECORD, KeyEvent.KEYCODE_PROG_RED -> { (currentSelected() ?: playing)?.let { recordMenu(it) }; return true }
+        }
+        if (!overlay) {
+            when (k) {
+                KeyEvent.KEYCODE_DPAD_UP -> { zap(if (store.upIsNext) +1 else -1); return true }
+                KeyEvent.KEYCODE_DPAD_DOWN -> { zap(if (store.upIsNext) -1 else +1); return true }
+                KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER, KeyEvent.KEYCODE_NUMPAD_ENTER -> { showList(); return true }
+                KeyEvent.KEYCODE_DPAD_LEFT -> { showList(); groupList.requestFocus(); return true }
+                KeyEvent.KEYCODE_DPAD_RIGHT -> { showInfo(6000); return true }
+            }
+        } else if (listPanel.visibility == View.VISIBLE) {
+            if (k == KeyEvent.KEYCODE_DPAD_LEFT && channelList.hasFocus()) {
+                groupList.requestFocus()
+                groupList.setSelection(groups.indexOf(group).coerceAtLeast(0))
+                return true
+            }
+            if (k == KeyEvent.KEYCODE_DPAD_RIGHT && groupList.hasFocus()) {
+                handler.removeCallbacks(pendingGroup)
+                val g = groups.getOrNull(groupList.selectedItemPosition)
+                if (g != null && g != group) selectGroup(g, focusChannels = true)
+                else if (channelAdapter.rows.isNotEmpty()) channelList.requestFocus()
+                return true
+            }
+            if (k == KeyEvent.KEYCODE_DPAD_RIGHT && channelList.hasFocus()) {
+                channelAdapter.rows.getOrNull(channelList.selectedItemPosition)?.let { channelMenu(it) }
+                return true
+            }
+        }
+        return super.dispatchKeyEvent(event)
+    }
+
+    private fun currentSelected(): Channel? =
+        if (listPanel.visibility == View.VISIBLE && channelList.hasFocus()) channelAdapter.rows.getOrNull(channelList.selectedItemPosition) else null
+
+    private fun zap(delta: Int) {
+        val list = channelsOf(group).ifEmpty { all }
+        if (list.isEmpty()) return
+        val i = list.indexOfFirst { it.url == playing?.url }
+        val next = list[((if (i < 0) 0 else i + delta) % list.size + list.size) % list.size]
+        play(next)
+    }
+
+    // ---------- Chaînes et groupes ----------
+
+    /** Chaînes de chaque playlist, en mémoire (copie de celles gardées sur l'appareil). */
+    private val lists = HashMap<String, List<Channel>>()
+    private var byGroup: Map<String, List<Channel>> = emptyMap()
+    private var byUrl: Map<String, Channel> = emptyMap()
+    private var favs: Set<String> = emptySet()
+    private var buildGen = 0
+
+    /** Résultat du rangement (calculé hors du fil principal pour les grandes listes). */
+    private class Built(val all: List<Channel>, val numbers: Map<String, Int>, val groups: List<String>, val byGroup: Map<String, List<Channel>>, val byUrl: Map<String, Channel>)
+
+    /** Lit les copies des playlists : tout de suite si elles sont petites, sinon en arrière-plan. */
+    private fun loadSaved() {
+        val pls = store.playlists
+        val small = pls.sumOf { store.cacheFile(it.id).length() } < 2_000_000
+        if (small) {
+            pls.forEach { lists[it.id] = store.cached(it.id) }
+            refreshAll { refreshPlaylists(force = false) }
+            return
+        }
+        showMessage("Chargement des chaînes…")
+        lifecycleScope.launch {
+            val m = withContext(Dispatchers.IO) { pls.associate { it.id to store.cached(it.id) } }
+            lists.putAll(m)
+            refreshAll {
+                if (message.text.startsWith("Chargement")) message.visibility = View.GONE
+                refreshPlaylists(force = false)
+            }
+        }
+    }
+
+    /** Rassemble les chaînes de toutes les playlists actives (doublons retirés, groupes rangés). */
+    private fun compute(input: List<List<Channel>>, hiddenCh: Set<String>, order: List<String>, hiddenG: Set<String>): Built {
+        val seen = HashSet<String>()
+        val merged = Playlists.noAdult(input.flatten().filter { seen.add(it.url) }) // interdit partout, même dans les listes ajoutées
+        val groupNames = merged.map { it.group }.distinct()
+        val orderSet = order.toHashSet()
+        val nameSet = groupNames.toHashSet()
+        val sorted = order.filter { it in nameSet } + groupNames.filter { it !in orderSet }
+        val visibleGroups = sorted.filter { it !in hiddenG }
+        val byG = merged.filter { Playlists.channelKey(it) !in hiddenCh }.groupBy { it.group }
+        val all = visibleGroups.flatMap { byG[it].orEmpty() }
+        val numbers = HashMap<String, Int>(all.size * 2)
+        val byU = HashMap<String, Channel>(all.size * 2)
+        all.forEachIndexed { i, c -> numbers.putIfAbsent(c.url, i + 1); byU.putIfAbsent(c.url, c) }
+        val groups = listOf(ALL, FAVS, RECENTS) + visibleGroups.filter { byG[it].orEmpty().isNotEmpty() }
+        return Built(all, numbers, groups, byG, byU)
+    }
+
+    private fun applyBuilt(b: Built) {
+        all = b.all; numbers = b.numbers; groups = b.groups; byGroup = b.byGroup; byUrl = b.byUrl
+        favs = prefs.favorites
+        Current.channels = all
+        playing = playing?.let { p -> byUrl[p.url] ?: p }
+        if (group !in groups || group in store.lockedGroups && !unlocked) group = ALL
+        showGroups()
+    }
+
+    /** Range à nouveau les chaînes (après un changement de playlist, de groupe, de favori…). */
+    internal fun refreshAll(after: () -> Unit = {}) {
+        val input = store.playlists.filter { it.enabled }.map { lists[it.id].orEmpty() }
+        val hiddenCh = prefs.hidden
+        val order = store.groupOrder
+        val hiddenG = store.hiddenGroups
+        val gen = ++buildGen
+        if (input.sumOf { it.size } < 3_000) { applyBuilt(compute(input, hiddenCh, order, hiddenG)); after(); return }
+        lifecycleScope.launch {
+            val b = withContext(Dispatchers.Default) { compute(input, hiddenCh, order, hiddenG) }
+            if (gen == buildGen && !isFinishing) { applyBuilt(b); after() }
+        }
+    }
+
+    private fun channelsOf(g: String): List<Channel> = when (g) {
+        ALL -> all
+        FAVS -> {
+            val order = store.favOrder.withIndex().associate { it.value to it.index }
+            favs.mapNotNull { byUrl[it] }.sortedWith(compareBy({ order[it.url] ?: Int.MAX_VALUE }, { numbers[it.url] ?: 0 }))
+        }
+        RECENTS -> prefs.recents.mapNotNull { byUrl[it] }
+        else -> byGroup[g].orEmpty()
+    }
+
+    private fun label(g: String) = when (g) {
+        ALL -> "Toutes les chaînes"; FAVS -> "Favoris"; RECENTS -> "Récents"; else -> g
+    }
+
+    private fun icon(g: String) = when (g) {
+        ALL -> "📺"; FAVS -> "★"; RECENTS -> "🕘"; else -> if (g in store.lockedGroups) "🔒" else if (Playlists.isSport(Channel(g, "", group = g))) "⚽" else "▸"
+    }
+
+    private fun showGroups() {
+        groupAdapter.rows = groups.map { g ->
+            ProUi.SimpleAdapter.Row(icon(g), label(g), channelsOf(g).size.toString(), accent = g == group)
+        }
+        selectGroup(group, focusChannels = false)
+    }
+
+    internal fun selectGroup(g: String, focusChannels: Boolean) {
+        if (g in store.lockedGroups && !unlocked) {
+            askPin { unlocked = true; selectGroup(g, focusChannels) }
+            return
+        }
+        group = g
+        store.lastGroup = g
+        val list = channelsOf(g)
+        groupTitle.text = "${label(g)}  ·  ${list.size}"
+        channelAdapter.playingUrl = playing?.url
+        channelAdapter.rows = list
+        groupAdapter.rows = groups.map { ProUi.SimpleAdapter.Row(icon(it), label(it), channelsOf(it).size.toString(), accent = it == g) }
+        val i = list.indexOfFirst { it.url == playing?.url }
+        channelList.setSelection(if (i >= 0) i else 0)
+        if (focusChannels && list.isNotEmpty()) channelList.requestFocus()
+        updateDetails()
+        if (list.isEmpty() && g == FAVS && listPanel.visibility == View.VISIBLE) showMessage("Pas encore de favoris.\nAppui long (ou Menu) sur une chaîne > ★", 3000)
+    }
+
+    private fun updateDetails() {
+        if (!::detailTitle.isInitialized) return
+        val c = channelAdapter.rows.getOrNull(channelList.selectedItemPosition.coerceAtLeast(0)) ?: run {
+            detailTitle.text = ""; detailTime.text = ""; detailDesc.text = ""; return
+        }
+        val (now, next) = Epg.nowNext(c)
+        detailTitle.text = if (now != null) Epg.title(now) else c.name
+        detailTime.text = buildString {
+            if (now != null) append(EpgText.span(now)).append("  ·  ").append(EpgText.left(now))
+            if (next != null) { if (isNotEmpty()) append("\n"); append("Ensuite ").append(EpgText.hm(next.start)).append("  ").append(Epg.title(next)) }
+            if (isEmpty()) append(c.group + if (c.lang.isNotEmpty()) "  ·  " + c.lang else "")
+        }
+        detailDesc.text = if (now != null && !now.adult) now.desc else ""
+    }
+
+    // ---------- Lecture ----------
+
+    private fun isLockedFor(c: Channel) = c.group in store.lockedGroups && !unlocked
+
+    fun play(c: Channel) {
+        if (!store.activated) { askActivation(); return }
+        if (Playlists.isAdult(c)) { cutAdult(); return }
+        if (isLockedFor(c)) { askPin { unlocked = true; play(c) }; return }
+        if (StreamUrl.isWeb(c.url)) {
+            try { startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(StreamUrl.split(c.url).first))) } catch (_: Exception) {}
+            return
+        }
+        if (playing?.url != c.url) previous = playing
+        playing = c
+        prefs.lastChannel = c
+        prefs.addRecent(c.url)
+        hideList(); hideMenu()
+        message.visibility = View.GONE
+        channelAdapter.playingUrl = c.url
+        if (isAdultNow(c)) { cutAdult(); return }
+        engine.play(c)
+        showInfo(5000)
+    }
+
+    /** ExoPlayer n'y arrive pas : le lecteur avancé (VLC, liens de secours) prend la chaîne. */
+    private fun openAdvanced(c: Channel) {
+        val list = channelsOf(group).ifEmpty { listOf(c) }
+        val i = list.indexOfFirst { it.url == c.url }
+        try {
+            startActivity(if (i >= 0) PlayerActivity.intent(this, list, i) else PlayerActivity.intent(this, listOf(c), 0))
+        } catch (e: Exception) {
+            showMessage("Chaîne indisponible pour le moment.", 4000)
+        }
+    }
+
+    private fun showInfo(ms: Long) {
+        val c = playing ?: return
+        if (listPanel.visibility == View.VISIBLE || menuPanel.visibility == View.VISIBLE) return
+        updateInfo()
+        infoBar.visibility = View.VISIBLE
+        handler.removeCallbacks(hideInfo)
+        handler.postDelayed(hideInfo, ms)
+        infoName.text = c.name
+    }
+    private val hideInfo = Runnable { infoBar.visibility = View.GONE }
+
+    private fun updateInfo() {
+        val c = playing ?: return
+        if (!::infoName.isInitialized) return
+        infoNum.text = numbers[c.url]?.toString().orEmpty()
+        infoName.text = c.name + if (c.lang.isNotEmpty()) "   ${c.lang}" else ""
+        if (c.logo.isNotBlank()) infoLogo.load(c.logo) { error(R.drawable.ic_launcher) } else infoLogo.setImageResource(R.drawable.ic_launcher)
+        val (now, next) = Epg.nowNext(c)
+        infoNow.text = now?.let { "${EpgText.span(it)}   ${Epg.title(it)}" } ?: c.group
+        infoBarProgress.visibility = if (now != null) View.VISIBLE else View.INVISIBLE
+        now?.let { infoBarProgress.progress = Epg.progress(it) }
+        infoNext.text = next?.let { "Ensuite  ${EpgText.hm(it.start)}  ${Epg.title(it)}" } ?: ""
+    }
+
+    // ---------- Blocage adulte (permanent, non réglable) ----------
+
+    /**
+     * Programme pour adultes en cours d'après le guide, ou, pour une chaîne qui en diffuse
+     * (vu dans son guide), la nuit de 22 h à 6 h quand le guide ne dit pas ce qui passe.
+     */
+    private fun isAdultNow(c: Channel, t: Long = System.currentTimeMillis()): Boolean {
+        val progs = Epg.progs(c)
+        val now = Epg.nowNext(c, t).first
+        if (now?.adult == true) return true
+        if (progs.none { it.adult }) return false
+        val h = java.util.Calendar.getInstance().apply { timeInMillis = t }.get(java.util.Calendar.HOUR_OF_DAY)
+        return now == null && (h >= 22 || h < 6)
+    }
+
+    private fun checkAdultNow() {
+        val c = engine.channel ?: return
+        if (isAdultNow(c)) cutAdult()
+    }
+
+    private fun cutAdult() {
+        engine.stop()
+        showMessage("⛔ Contenu pour adultes bloqué.", 5000)
+        showList()
+    }
+
+    // ---------- Chargement des playlists ----------
+
+    /** Met à jour les playlists dont le délai est passé ([force] : toutes). */
+    /** Demandes reçues pendant un chargement : faites juste après (rien n'est perdu). */
+    private val pending = mutableListOf<Pair<Boolean, String?>>()
+
+    private fun refreshPlaylists(force: Boolean, only: String? = null) {
+        if (loading) { pending += force to only; return }
+        val now = System.currentTimeMillis()
+        val due = store.playlists.filter { p ->
+            p.enabled && (only == null || p.id == only) &&
+                (force || store.loadedAt(p.id) == 0L || (p.autoHours > 0 && now - store.loadedAt(p.id) > p.autoHours * 3_600_000L))
+        }
+        if (due.isEmpty()) { refreshEpg(false); return }
+        loading = true
+        if (all.isEmpty()) showMessage("Chargement des chaînes…")
+        lifecycleScope.launch {
+            val errors = mutableListOf<String>()
+            for (p in due) {
+                val r = withContext(Dispatchers.IO) { runCatching { load(p).also { if (it.isNotEmpty()) store.saveCache(p.id, it) } } }
+                r.onSuccess { list ->
+                    if (list.isNotEmpty()) lists[p.id] = list
+                    else if (lists[p.id].isNullOrEmpty()) errors += "${p.name} : aucune chaîne"
+                }.onFailure { e ->
+                    // TV Libre pas ouverte sur la box : on garde la copie, sans alerte.
+                    if (p.url != ProStore.TV_LIBRE_LOCAL || lists[p.id].isNullOrEmpty() && force) errors += "${p.name} : ${e.message ?: e.javaClass.simpleName}"
+                }
+                if (isFinishing) return@launch
+            }
+            refreshAll {
+                loading = false
+                if (message.text.startsWith("Chargement") || message.text.startsWith("Aucune")) message.visibility = View.GONE
+                if (errors.isNotEmpty() && force) showMessage(errors.joinToString("\n").take(400), 6000)
+                else if (all.isEmpty() && listPanel.visibility == View.VISIBLE) showMessage("Aucune chaîne.\nMenu ☰ > Playlists > ➕ pour ajouter un lien.")
+                refreshEpg(force)
+                val next = pending.toList(); pending.clear()
+                if (next.isNotEmpty()) refreshPlaylists(next.any { it.first }, next.map { it.second }.distinct().singleOrNull())
+            }
+        }
+    }
+
+    /** Télécharge une playlist (hors du fil principal). */
+    private fun load(p: ProStore.Playlist): List<Channel> {
+        if (p.isFile) {
+            val text = Archive.text(File(p.url.removePrefix(ProStore.FILE)).readBytes())
+            store.setHeaderEpg(p.id, M3uParser.epgUrls(text))
+            return Playlists.noAdult(M3uParser.parse(text)).map { if (it.group.isBlank()) it.copy(group = p.name) else it }
+        }
+        var r = Loader.collect(p.url, emptyList(), emptyList(), "Ce lien n'est pas une liste de chaînes")
+        // Rien reçu : on essaie l'autre protocole (http <-> https), puis on le garde s'il marche.
+        if (r.channels.isEmpty() && !r.singleStream && p.url != ProStore.TV_LIBRE_LOCAL) {
+            ProStore.otherScheme(p.url)?.let { alt ->
+                val r2 = runCatching { Loader.collect(alt, emptyList(), emptyList(), "Ce lien n'est pas une liste de chaînes") }.getOrNull()
+                if (r2 != null && (r2.channels.isNotEmpty() || r2.singleStream)) {
+                    r = r2
+                    store.update(p.copy(url = alt))
+                    if (r2.singleStream) return listOf(Channel(p.name, alt, group = "Mes liens"))
+                }
+            }
+        }
+        if (r.singleStream) return listOf(Channel(p.name, p.url, group = "Mes liens"))
+        if (r.channels.isEmpty() && r.errors.isNotEmpty()) throw Exception(r.errors.first())
+        store.setHeaderEpg(p.id, r.headerEpg)
+        return r.channels
+    }
+
+    private fun epgSources(): List<String> = buildList {
+        addAll(prefs.epgUrls)
+        store.playlists.filter { it.enabled }.forEach { p ->
+            if (p.epg.isNotBlank()) add(p.epg)
+            addAll(store.headerEpg(p.id))
+            Xtream.fromUrl(p.url)?.let { add(Xtream.epgUrl(it)) }
+        }
+        if (prefs.epgBuiltIn) addAll(EpgStore.builtIn(all))
+    }.map { it.trim() }.filter { it.startsWith("http") }.distinct()
+
+    private fun refreshEpg(force: Boolean) {
+        val list = all
+        if (list.isEmpty()) return
+        val sources = epgSources()
+        lifecycleScope.launch {
+            val n = runCatching { EpgStore.refresh(applicationContext, list, sources, force) }.getOrDefault(0)
+            if (force) Toast.makeText(this@ProActivity, "Guide TV : $n chaînes sur ${list.size}", Toast.LENGTH_LONG).show()
+        }
+    }
+
+    // ---------- Menus de chaîne et de groupe ----------
+
+    private fun dialog(title: String, items: List<Pair<String, () -> Unit>>) {
+        if (isFinishing) return
+        AlertDialog.Builder(this)
+            .setTitle(title)
+            .setItems(items.map { it.first }.toTypedArray()) { _, i -> items[i].second() }
+            .show()
+    }
+
+    fun channelMenu(c: Channel) {
+        val fav = c.url in favs
+        val items = mutableListOf<Pair<String, () -> Unit>>()
+        items += "▶ Regarder" to { play(c) }
+        items += (if (fav) "☆ Retirer des favoris" else "★ Ajouter aux favoris") to {
+            prefs.toggleFavorite(c.url)
+            favs = prefs.favorites
+            store.favOrder = if (fav) store.favOrder - c.url else store.favOrder + c.url
+            refreshGroupsKeep()
+        }
+        if (fav) items += "↕ Déplacer dans les favoris" to { moveFavorite(c) }
+        items += "📅 Guide de la chaîne" to { openGuide(c.url) }
+        if (Catchup.has(c)) items += "⏪ Replay (émissions passées)" to { replayList(c) }
+        items += "🗓 Programmes à venir" to { upcoming(c) }
+        items += "⏺ Enregistrer" to { recordMenu(c) }
+        items += "▦ Ajouter au multi-écran" to {
+            store.multi = (store.multi - c.url + c.url).takeLast(4)
+            multiView()
+        }
+        if (c.url == playing?.url && engine.channel != null) items += "🔊 Son et sous-titres" to { tracks() }
+        items += "🎞 Lecteur avancé (VLC, liens de secours)" to { openAdvanced(c) }
+        items += "ℹ Infos de la chaîne" to { channelInfo(c) }
+        items += "🙈 Masquer la chaîne" to {
+            prefs.hide(Playlists.channelKey(c)); refreshAll()
+            Toast.makeText(this, "Masquée. Réglages > Chaînes masquées pour la remettre.", Toast.LENGTH_LONG).show()
+        }
+        dialog(c.name, items)
+    }
+
+    private fun channelInfo(c: Channel) {
+        val alts = StreamUrl.alternatives(c.url).size
+        AlertDialog.Builder(this).setTitle(c.name).setMessage(
+            listOfNotNull(
+                "Numéro : ${numbers[c.url] ?: "-"}",
+                "Groupe : ${c.group}",
+                c.lang.takeIf { it.isNotEmpty() }?.let { "Langues : $it" },
+                "Liens : $alts",
+                "Replay : " + if (Catchup.has(c)) "${Catchup.days(c)} jours" else "non",
+                "Guide : " + if (Epg.progs(c).isNotEmpty()) "oui" else "non",
+            ).joinToString("\n")
+        ).setPositiveButton(R.string.ok, null).show()
+    }
+
+    internal fun groupMenu(g: String) {
+        if (g == ALL || g == RECENTS) { dialog(label(g), listOf("📅 Guide TV de ce groupe" to { openGuide() })); return }
+        if (g == FAVS) { dialog(label(g), listOf("↕ Ranger les favoris" to { channelsOf(FAVS).firstOrNull()?.let { moveFavorite(it) } ?: Unit }, "📅 Guide des favoris" to { group = FAVS; openGuide() })); return }
+        val locked = g in store.lockedGroups
+        dialog(g, listOf(
+            "▲ Monter le groupe" to { moveGroup(g, -1) },
+            "▼ Descendre le groupe" to { moveGroup(g, +1) },
+            "⤒ Mettre en premier" to { moveGroup(g, -9999) },
+            "🙈 Masquer le groupe" to { store.hiddenGroups = store.hiddenGroups + g; refreshAll() },
+            (if (locked) "🔓 Déverrouiller le groupe" else "🔒 Verrouiller le groupe (code)") to { toggleLock(g) },
+            "📅 Guide TV de ce groupe" to { group = g; openGuide() },
+        ))
+    }
+
+    private fun moveGroup(g: String, delta: Int) {
+        val visible = groups.filter { it != ALL && it != FAVS && it != RECENTS }
+        val names = visible.toMutableList()
+        val i = names.indexOf(g); if (i < 0) return
+        names.removeAt(i)
+        names.add((i + delta).coerceIn(0, names.size), g)
+        store.groupOrder = names + store.groupOrder.filter { it !in names }
+        refreshAll()
+        groupList.setSelection(groups.indexOf(g).coerceAtLeast(0))
+    }
+
+    private fun moveFavorite(c: Channel) {
+        val favs = channelsOf(FAVS).map { it.url }.toMutableList()
+        if (c.url !in favs) return
+        fun move(d: Int) {
+            val i = favs.indexOf(c.url)
+            favs.removeAt(i); favs.add((i + d).coerceIn(0, favs.size), c.url)
+            store.favOrder = favs
+            refreshGroupsKeep()
+            moveFavorite(c)
+        }
+        val pos = favs.indexOf(c.url) + 1
+        dialog("${c.name}  ($pos / ${favs.size})", listOf(
+            "▲ Monter" to { move(-1) }, "▼ Descendre" to { move(+1) },
+            "⤒ En premier" to { move(-9999) }, "⤓ En dernier" to { move(+9999) }, "✓ Terminé" to {},
+        ))
+    }
+
+    private fun refreshGroupsKeep() {
+        val keep = channelList.selectedItemPosition
+        selectGroup(group, focusChannels = false)
+        if (keep >= 0) channelList.setSelection(keep.coerceAtMost(channelAdapter.count - 1).coerceAtLeast(0))
+    }
+
+
+    // ---------- Replay, programmes, enregistrement ----------
+
+    private fun replayList(c: Channel) {
+        val now = System.currentTimeMillis()
+        val past = Epg.shifted(Epg.progs(c)).filter { Catchup.available(c, it, now) }.sortedByDescending { it.start }.take(200)
+        if (past.isEmpty()) {
+            // Pas de guide : revenir de 1 à 6 heures en arrière.
+            val hours = (1..6).map { h -> Prog(now - h * 3_600_000L, now - (h - 1) * 3_600_000L, "Il y a $h h") }
+            dialog("⏪ ${c.name}", hours.map { p -> "${EpgText.hm(p.start)}  ${p.title}" to { playReplay(c, p) } })
+            return
+        }
+        dialog("⏪ ${c.name}", past.map { p -> "${EpgText.day(p.start)} ${EpgText.hm(p.start)}  ${Epg.title(p)}" to { playReplay(c, p) } })
+    }
+
+    private fun playReplay(c: Channel, p: Prog) {
+        val url = Catchup.url(c, p) ?: run { Toast.makeText(this, "Pas de replay sur cette chaîne", Toast.LENGTH_LONG).show(); return }
+        if (p.adult) { cutAdult(); return }
+        val replay = c.copy(name = "⏪ ${c.name} · ${Epg.title(p)} (${EpgText.hm(p.start)})", url = url, catchup = "", catchupSource = "")
+        engine.stop(); resumeOnReturn = true
+        startActivity(PlayerActivity.intent(this, listOf(replay), 0, replay = true))
+    }
+
+    private fun upcoming(c: Channel) {
+        val now = System.currentTimeMillis()
+        val next = Epg.shifted(Epg.progs(c)).filter { it.stop > now && !it.adult }.take(60)
+        if (next.isEmpty()) { Toast.makeText(this, "Pas de guide pour cette chaîne", Toast.LENGTH_LONG).show(); return }
+        dialog("🗓 ${c.name}", next.map { p ->
+            "${EpgText.day(p.start)} ${EpgText.span(p)}  ${Epg.title(p)}" to {
+                val on = prefs.reminders.any { it.url == c.url && it.start == p.start }
+                dialog(Epg.title(p), listOfNotNull(
+                    if (p.isOn(now)) "▶ Regarder" to { play(c) } else null,
+                    if (p.start > now) (if (on) "🔕 Retirer le rappel" else "🔔 Me le rappeler") to { toggleReminder(c, p) } else null,
+                    "⏺ Enregistrer cette émission" to { scheduleRecord(c, p.start.coerceAtLeast(now), p.stop + 2 * 60_000L, Epg.title(p)) },
+                ))
+            }
+        })
+    }
+
+    private fun toggleReminder(c: Channel, p: Prog) {
+        val list = prefs.reminders
+        val on = list.any { it.url == c.url && it.start == p.start }
+        prefs.reminders = if (on) list.filterNot { it.url == c.url && it.start == p.start } else list + Reminder(c.url, c.name, c.tvgId, Epg.title(p), p.start)
+        Toast.makeText(this, if (on) "Rappel retiré" else "🔔 Rappel : ${EpgText.day(p.start)} ${EpgText.hm(p.start)}", Toast.LENGTH_LONG).show()
+    }
+
+    fun recordMenu(c: Channel) {
+        val now = System.currentTimeMillis()
+        val cur = Epg.nowNext(c).first
+        val items = mutableListOf<Pair<String, () -> Unit>>()
+        if (cur != null && !cur.adult) items += "⏺ Jusqu'à la fin de « ${Epg.title(cur)} » (${EpgText.hm(cur.stop)})" to { scheduleRecord(c, now, cur.stop + 2 * 60_000L, Epg.title(cur)) }
+        listOf(30, 60, 120, 180).forEach { m -> items += "⏺ ${if (m < 60) "$m min" else "${m / 60} h"}" to { scheduleRecord(c, now, now + m * 60_000L, "") } }
+        items += "🗓 Programmer une émission du guide" to { upcoming(c) }
+        items += "⏰ Programmer à une heure précise" to { recordAt(c) }
+        store.schedules.filter { it.url == c.url && Recorder.running.containsKey(it.id) }.forEach { j ->
+            items += "⏹ Arrêter l'enregistrement en cours" to { RecordService.stop(this, j.id) }
+        }
+        dialog("⏺ ${c.name}", items)
+    }
+
+    private fun recordAt(c: Channel) {
+        val cal = java.util.Calendar.getInstance()
+        android.app.TimePickerDialog(this, { _, h, m ->
+            val start = java.util.Calendar.getInstance().apply {
+                set(java.util.Calendar.HOUR_OF_DAY, h); set(java.util.Calendar.MINUTE, m); set(java.util.Calendar.SECOND, 0)
+                if (timeInMillis < System.currentTimeMillis() - 60_000) add(java.util.Calendar.DAY_OF_MONTH, 1)
+            }.timeInMillis
+            val durations = listOf(30, 60, 90, 120, 180, 240)
+            dialog("Durée", durations.map { d -> "${d / 60} h ${(d % 60).toString().padStart(2, '0')}" to { scheduleRecord(c, start, start + d * 60_000L, "") } })
+        }, cal.get(java.util.Calendar.HOUR_OF_DAY), cal.get(java.util.Calendar.MINUTE), true).show()
+    }
+
+    private fun scheduleRecord(c: Channel, start: Long, stop: Long, title: String) {
+        if (Playlists.isAdult(c)) { cutAdult(); return }
+        if (android.os.Build.VERSION.SDK_INT >= 33) requestPermissions(arrayOf(android.Manifest.permission.POST_NOTIFICATIONS), 3)
+        val job = Recorder.Job("r" + System.nanoTime().toString(36), c.name, c.url, title, start, stop)
+        Recorder.schedule(this, job)
+        val now = System.currentTimeMillis()
+        Toast.makeText(
+            this,
+            if (start <= now + 5_000) "⏺ Enregistrement lancé jusqu'à ${EpgText.hm(stop)}" else "⏰ Enregistrement programmé : ${EpgText.day(start)} ${EpgText.hm(start)} – ${EpgText.hm(stop)}",
+            Toast.LENGTH_LONG,
+        ).show()
+    }
+
+    fun recordings() {
+        hideList(); hideMenu()
+        val files = Recorder.files(this)
+        val jobs = store.schedules
+        val items = mutableListOf<Pair<String, () -> Unit>>()
+        jobs.forEach { j ->
+            val run = Recorder.running.containsKey(j.id)
+            items += (if (run) "⏺ EN COURS  " else "⏰ ") + "${j.channel} ${j.title}  ${EpgText.day(j.start)} ${EpgText.hm(j.start)}–${EpgText.hm(j.stop)}" to {
+                dialog(j.channel, listOf((if (run) "⏹ Arrêter" else "✖ Annuler") to { Recorder.cancel(this, j); recordings() }))
+            }
+        }
+        files.forEach { f ->
+            val mb = f.length() / 1_048_576
+            items += "🎞 ${f.nameWithoutExtension}  ($mb Mo)" to {
+                dialog(f.nameWithoutExtension, listOf(
+                    "▶ Regarder" to {
+                        engine.stop(); resumeOnReturn = true
+                        startActivity(PlayerActivity.intent(this, listOf(Channel(f.nameWithoutExtension, Uri.fromFile(f).toString(), group = "Enregistrements")), 0, replay = true))
+                    },
+                    "🗑 Supprimer" to {
+                        AlertDialog.Builder(this).setTitle(f.nameWithoutExtension).setMessage("Supprimer cet enregistrement ?")
+                            .setPositiveButton("Supprimer") { _, _ -> f.delete(); recordings() }
+                            .setNegativeButton(R.string.cancel, null).show()
+                    },
+                ))
+            }
+        }
+        if (items.isEmpty()) {
+            AlertDialog.Builder(this).setTitle("⏺ Enregistrements")
+                .setMessage("Aucun enregistrement.\nPour enregistrer : appui long (ou Menu) sur une chaîne > ⏺ Enregistrer.")
+                .setPositiveButton(R.string.ok, null).show()
+            return
+        }
+        dialog("⏺ Enregistrements", items)
+    }
+
+    // ---------- Son et sous-titres ----------
+
+    private fun tracks() {
+        val p = engine.player
+        val items = mutableListOf<Pair<String, () -> Unit>>()
+        p.currentTracks.groups.forEach { g ->
+            val type = g.type
+            if (type != androidx.media3.common.C.TRACK_TYPE_AUDIO && type != androidx.media3.common.C.TRACK_TYPE_TEXT) return@forEach
+            for (i in 0 until g.length) {
+                val f = g.getTrackFormat(i)
+                val name = (if (type == androidx.media3.common.C.TRACK_TYPE_AUDIO) "🔊 " else "💬 ") +
+                    (f.language?.let { Lang.name(it) } ?: f.label ?: "Piste ${i + 1}") + (if (g.isTrackSelected(i)) "  ✓" else "")
+                items += name to {
+                    p.trackSelectionParameters = p.trackSelectionParameters.buildUpon()
+                        .setTrackTypeDisabled(type, false)
+                        .setOverrideForType(androidx.media3.common.TrackSelectionOverride(g.mediaTrackGroup, i))
+                        .build()
+                }
+            }
+        }
+        items += "💬 Sans sous-titres" to {
+            p.trackSelectionParameters = p.trackSelectionParameters.buildUpon().setTrackTypeDisabled(androidx.media3.common.C.TRACK_TYPE_TEXT, true).build()
+        }
+        items += "⛶ Format de l'image" to {
+            val modes = listOf("Adapter" to AspectRatioFrameLayout.RESIZE_MODE_FIT, "Remplir" to AspectRatioFrameLayout.RESIZE_MODE_ZOOM, "Étirer" to AspectRatioFrameLayout.RESIZE_MODE_FILL)
+            dialog("Format", modes.map { (n, m) -> n to { playerView.resizeMode = m } })
+        }
+        dialog("Son et image", items)
+    }
+
+    // ---------- Écrans ----------
+
+    private fun openGuide(url: String? = null) {
+        hideMenu(); hideList()
+        if (all.isEmpty()) { showMessage("Aucune chaîne pour le guide.", 3000); return }
+        Current.channels = all
+        val cat = when (group) { ALL -> GuideActivity.ALL; FAVS -> GuideActivity.FAVS; RECENTS -> GuideActivity.RECENTS; else -> group }
+        engine.stop(); resumeOnReturn = true
+        GuideActivity.open(this, cat, url ?: playing?.url)
+    }
+
+    private fun vod() {
+        val shelves = prefs.vodShelves
+        if (shelves.isEmpty()) { showMessage("Ajoute d'abord un serveur (Xtream) dans Playlists.", 4000); return }
+        Current.channels = all
+        dialog("🎬 Films et séries", shelves.map { s -> "${s.icon}  ${s.name}" to { engine.stop(); resumeOnReturn = true; VodActivity.open(this, s.id) } })
+    }
+
+    private fun multiView() {
+        if (all.isEmpty()) { showMessage("Aucune chaîne.", 3000); return }
+        Current.channels = all
+        engine.stop(); resumeOnReturn = true
+        startActivity(Intent(this, MultiViewActivity::class.java))
+    }
+
+    private fun search() {
+        val input = EditText(this).apply { hint = "Nom de chaîne ou d'émission"; setSingleLine() }
+        AlertDialog.Builder(this).setTitle("🔍 Recherche").setView(input)
+            .setPositiveButton("Chercher") { _, _ ->
+                val q = input.text.toString().trim()
+                if (q.isEmpty()) return@setPositiveButton
+                val nq = Epg.norm(q)
+                val res = all.filter { Epg.norm(it.name).contains(nq) || it.name.contains(q, true) || Epg.matches(it, q) }.take(300)
+                if (res.isEmpty()) Toast.makeText(this, "Rien trouvé pour « $q »", Toast.LENGTH_LONG).show()
+                else dialog("🔍 $q  (${res.size})", res.map { c ->
+                    val now = Epg.nowNext(c).first
+                    "${numbers[c.url] ?: ""}  ${c.name}" + (now?.let { "  ·  ${Epg.title(it)}" } ?: "") to { play(c) }
+                })
+            }
+            .setNegativeButton(R.string.cancel, null).show()
+    }
+
+    // ---------- Playlists ----------
+
+    private val pickFile = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri -> uri?.let { importFile(it) } }
+    private var pickForBackup = false
+
+    fun playlistsMenu() {
+        val list = store.playlists
+        val items = mutableListOf<Pair<String, () -> Unit>>()
+        items += "➕ Ajouter une playlist ou un serveur" to { addPlaylist() }
+        list.forEach { p ->
+            val n = lists[p.id]?.size ?: 0
+            items += "${if (p.enabled) "✅" else "⬜"} ${p.name}  ($n)" to { playlistMenu(p) }
+        }
+        items += "🌐 Chercher de nouvelles listes" to { catalogue() }
+        items += "🔄 Tout mettre à jour maintenant" to { refreshPlaylists(force = true) }
+        items += "📥 Importer (TV Libre, TiviMate, fichier)" to { importMenu() }
+        dialog("☰ Playlists", items)
+    }
+
+    /**
+     * Listes gratuites publiées sur GitHub (fichier playlists/catalogue.txt du dépôt) :
+     * de nouvelles listes arrivent sans mise à jour de l'appli.
+     */
+    private fun catalogue() {
+        showMessage("Recherche de nouvelles listes…")
+        lifecycleScope.launch {
+            val text = withContext(Dispatchers.IO) { runCatching { Loader.download(CATALOGUE_URL) }.getOrNull() }
+            message.visibility = View.GONE
+            val entries = (text ?: CATALOGUE_FALLBACK).lines().map { it.trim() }
+                .filter { it.isNotEmpty() && !it.startsWith("#") && '|' in it }
+                .map { it.substringBefore('|').trim() to it.substringAfter('|').trim() }
+                .filter { (n, u) -> u.startsWith("http") && !Playlists.isAdultText(n) && !Playlists.isAdultText(u) }
+            val have = store.playlists.map { it.url }.toSet()
+            val fresh = entries.filter { it.second !in have }
+            if (fresh.isEmpty()) { Toast.makeText(this@ProActivity, "Tu as déjà toutes les listes proposées.", Toast.LENGTH_LONG).show(); return@launch }
+            val checked = BooleanArray(fresh.size)
+            AlertDialog.Builder(this@ProActivity).setTitle("🌐 Nouvelles listes (${fresh.size})")
+                .setMultiChoiceItems(fresh.map { it.first }.toTypedArray(), checked) { _, i, on -> checked[i] = on }
+                .setPositiveButton("Ajouter") { _, _ ->
+                    var n = 0
+                    fresh.forEachIndexed { i, (name, url) ->
+                        if (checked[i]) { store.add(ProStore.Playlist(store.newId() + i, name, url, autoHours = 24)); n++ }
+                    }
+                    if (n > 0) { Toast.makeText(this@ProActivity, "$n liste(s) ajoutée(s). Chargement…", Toast.LENGTH_LONG).show(); refreshAll(); refreshPlaylists(force = true) }
+                }
+                .setNegativeButton(R.string.cancel, null).show()
+        }
+    }
+
+    private fun playlistMenu(p: ProStore.Playlist) {
+        val autos = listOf(0 to "jamais (à la demande)", 3 to "toutes les 3 h", 6 to "toutes les 6 h", 12 to "toutes les 12 h", 24 to "chaque jour", 168 to "chaque semaine")
+        dialog(p.name, listOf(
+            (if (p.enabled) "⬜ Désactiver" else "✅ Activer") to { store.update(p.copy(enabled = !p.enabled)); refreshAll(); if (!p.enabled) refreshPlaylists(false, p.id) },
+            "🔄 Mettre à jour" to { refreshPlaylists(force = true, only = p.id) },
+            "✏ Renommer" to { askText("Nom", p.name) { store.update(p.copy(name = it)); playlistsMenu() } },
+            "⏱ Mise à jour auto : ${autos.firstOrNull { it.first == p.autoHours }?.second ?: "${p.autoHours} h"}" to {
+                dialog("Mise à jour automatique", autos.map { (h, l) -> l to { store.update(p.copy(autoHours = h)) } })
+            },
+            "📅 Lien du guide TV (EPG) : ${p.epg.ifBlank { "auto" }}" to { askText("Lien XMLTV (vide = automatique)", p.epg) { store.update(p.copy(epg = it)); refreshEpg(true) } },
+            "🗑 Supprimer" to {
+                AlertDialog.Builder(this).setTitle(p.name).setMessage("Supprimer cette playlist de M'toussa TV ?")
+                    .setPositiveButton("Supprimer") { _, _ -> store.remove(p.id); lists.remove(p.id); refreshAll() }
+                    .setNegativeButton(R.string.cancel, null).show()
+            },
+        ))
+    }
+
+    private fun askText(title: String, value: String, ok: (String) -> Unit) {
+        val input = EditText(this).apply { setText(value); setSingleLine() }
+        AlertDialog.Builder(this).setTitle(title).setView(input)
+            .setPositiveButton(R.string.ok) { _, _ -> ok(input.text.toString().trim()) }
+            .setNegativeButton(R.string.cancel, null).show()
+    }
+
+    /** Un seul champ : on y colle n'importe quoi (M3U, Xtream, message Smarters, lien de chaîne). */
+    fun addPlaylist() {
+        val box = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(20), dp(8), dp(20), 0) }
+        val link = EditText(this).apply {
+            hint = "Colle ici le lien, le code Xtream / Smarters ou plusieurs liens"
+            minLines = 2; maxLines = 6
+            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_MULTI_LINE or InputType.TYPE_TEXT_VARIATION_URI
+        }
+        val name = EditText(this).apply { hint = "Nom (facultatif)"; setSingleLine() }
+        box.addView(link); box.addView(name)
+        val clip = (getSystemService(CLIPBOARD_SERVICE) as android.content.ClipboardManager).primaryClip
+            ?.takeIf { it.itemCount > 0 }?.getItemAt(0)?.coerceToText(this)?.toString().orEmpty()
+        AlertDialog.Builder(this).setTitle("➕ Ajouter").setView(box)
+            .setPositiveButton("Ajouter") { _, _ -> addFromText(link.text.toString(), name.text.toString().trim()) }
+            .setNeutralButton("Xtream (3 cases)") { _, _ -> addXtream() }
+            .setNegativeButton(if (clip.isNotBlank()) "Coller" else "Fichier…") { _, _ ->
+                if (clip.isNotBlank()) addFromText(clip, "") else { pickForBackup = false; pickFile.launch(arrayOf("*/*")) }
+            }
+            .show()
+    }
+
+    private fun addXtream() {
+        val box = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(20), dp(8), dp(20), 0) }
+        fun field(h: String, pass: Boolean = false) = EditText(this).apply {
+            hint = h; setSingleLine()
+            if (pass) inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_VISIBLE_PASSWORD
+        }.also { box.addView(it) }
+        val server = field("Serveur (ex. http://serveur.com:8080)")
+        val user = field("Identifiant")
+        val pass = field("Mot de passe", true)
+        val name = field("Nom (facultatif)")
+        AlertDialog.Builder(this).setTitle("Xtream Codes").setView(box)
+            .setPositiveButton("Ajouter") { _, _ ->
+                val s = ProStore.normalize(server.text.toString())
+                if (!s.startsWith("http") || user.text.isBlank() || pass.text.isBlank()) { Toast.makeText(this, "Serveur, identifiant et mot de passe sont nécessaires", Toast.LENGTH_LONG).show(); return@setPositiveButton }
+                val url = Xtream.m3uUrl(Xtream.Code(Xtream.base(s), user.text.toString().trim(), pass.text.toString().trim()))
+                addUrl(url, name.text.toString().trim())
+            }
+            .setNegativeButton(R.string.cancel, null).show()
+    }
+
+    /** Texte collé -> playlists (un ou plusieurs liens, code Xtream, lien de chaîne seule). */
+    fun addFromText(text: String, name: String) {
+        val t = text.trim()
+        if (t.isEmpty()) return
+        // Une playlist entière collée (#EXTM3U…) : gardée comme fichier.
+        if (t.startsWith("#EXTM3U", true) || M3uParser.parse(t).size >= 2) {
+            val p = store.addFile(name.ifBlank { "Ma liste" }, t)
+            refreshAll(); refreshPlaylists(force = true, only = p.id); return
+        }
+        Xtream.parse(t)?.let { addUrl(Xtream.m3uUrl(it), name); return }
+        val found = Regex("""[a-zA-Z][a-zA-Z0-9+.-]*://[^\s`'"<>]+""").findAll(t).map { it.value }.toList()
+        val lines = t.lines().map { it.trim() }.filter { it.isNotEmpty() }
+        val links = when {
+            found.size > 1 -> found
+            lines.size > 1 && lines.all { ProStore.normalize(it).let { u -> "://" in u && '.' in u } } -> lines
+            else -> listOf(t) // un seul lien, même mal tapé : nettoyé dans addUrl
+        }
+        links.forEach { addUrl(it, if (links.size == 1) name else "") }
+    }
+
+    private fun addUrl(raw: String, name: String) {
+        val url = ProStore.normalize(raw)
+        if (Playlists.isAdultText(url) || Playlists.isAdultText(name)) { Toast.makeText(this, "⛔ Contenu pour adultes interdit.", Toast.LENGTH_LONG).show(); return }
+        // Chaîne seule (rtmp, udp, .ts, .mp4…) : dans « Mes liens ».
+        val path = url.substringBefore('?').substringBefore('|').lowercase()
+        val direct = StreamUrl.vlcOnly(url) || Regex("""\.(ts|mp4|mkv|flv|mov|mpd|webm|mp3|aac)$""").containsMatchIn(path) ||
+            (Xtream.fromUrl(url) != null && "/live/" in path || "/movie/" in path)
+        if (direct) {
+            store.addSingle(name.ifBlank { ProStore.guessName(url) }, url)
+            refreshAll(); refreshPlaylists(force = true, only = ProStore.LINKS_ID)
+            Toast.makeText(this, "Ajoutée dans « Mes liens »", Toast.LENGTH_LONG).show()
+            return
+        }
+        if (!url.startsWith("http", true)) { Toast.makeText(this, "Lien non reconnu : $raw", Toast.LENGTH_LONG).show(); return }
+        val p = ProStore.Playlist(store.newId(), name.ifBlank { ProStore.guessName(url) }, url, autoHours = if (Xtream.fromUrl(url) != null) 12 else 24)
+        store.add(p)
+        Toast.makeText(this, "Ajoutée : ${p.name}. Chargement…", Toast.LENGTH_LONG).show()
+        refreshAll()
+        refreshPlaylists(force = true, only = store.playlists.firstOrNull { it.url == url }?.id ?: p.id)
+    }
+
+    // ---------- Import ----------
+
+    private fun importMenu() {
+        dialog("📥 Importer", listOf(
+            "📺 Toutes mes chaînes de TV Libre (cette box)" to { importTvLibre() },
+            "💾 Sauvegarde TiviMate (ou autre lecteur)" to { pickForBackup = true; pickFile.launch(arrayOf("*/*")) },
+            "🔗 Lien de ma liste TiviMate" to { addPlaylist() },
+            "📄 Fichier M3U de l'appareil" to { pickForBackup = false; pickFile.launch(arrayOf("*/*")) },
+        ))
+    }
+
+    /** TV Libre met toutes ses chaînes (et serveurs) à disposition sur la box : 127.0.0.1:8089. */
+    private fun importTvLibre() {
+        val existing = store.playlists.firstOrNull { it.url == ProStore.TV_LIBRE_LOCAL }
+        if (existing == null) store.add(ProStore.Playlist("tvlibre", "TV Libre (mes chaînes, mes serveurs)", ProStore.TV_LIBRE_LOCAL, autoHours = 6))
+        else if (!existing.enabled) store.update(existing.copy(enabled = true))
+        lifecycleScope.launch {
+            val ok = withContext(Dispatchers.IO) { runCatching { Loader.download(ProStore.TV_LIBRE_LOCAL).contains("#EXTINF") }.getOrDefault(false) }
+            if (ok) { refreshPlaylists(force = true, only = "tvlibre"); Toast.makeText(this@ProActivity, "TV Libre : chaînes importées", Toast.LENGTH_LONG).show() }
+            else AlertDialog.Builder(this@ProActivity).setTitle("TV Libre")
+                .setMessage("Ouvre TV Libre sur cette box, puis Réglages > « 📤 Envoyer toutes mes chaînes vers TiviMate ». Reviens ici et refais Importer : toutes tes chaînes et tes serveurs arrivent.")
+                .setPositiveButton("Ouvrir TV Libre") { _, _ ->
+                    packageManager.getLaunchIntentForPackage("com.tvlibre.app")?.let { startActivity(it) }
+                        ?: Toast.makeText(this@ProActivity, "TV Libre n'est pas installée sur cet appareil", Toast.LENGTH_LONG).show()
+                }
+                .setNegativeButton(R.string.cancel, null).show()
+        }
+    }
+
+    private fun importFile(uri: Uri) {
+        lifecycleScope.launch {
+            val bytes = withContext(Dispatchers.IO) { runCatching { contentResolver.openInputStream(uri)?.use { it.readBytes() } }.getOrNull() }
+            if (bytes == null || bytes.isEmpty()) { Toast.makeText(this@ProActivity, "Fichier illisible", Toast.LENGTH_LONG).show(); return@launch }
+            val name = uri.lastPathSegment?.substringAfterLast('/')?.substringBeforeLast('.')?.take(40) ?: "Fichier"
+            val text = withContext(Dispatchers.IO) { runCatching { Archive.text(bytes) }.getOrNull() }
+            // Une vraie playlist : gardée entière.
+            if (text != null && M3uParser.parse(text).isNotEmpty() && !pickForBackup) {
+                val p = store.addFile(name, text)
+                refreshAll(); refreshPlaylists(force = true, only = p.id)
+                return@launch
+            }
+            val found = withContext(Dispatchers.IO) { runCatching { Importer.scan(bytes, cacheDir) }.getOrDefault(emptyList()) }
+            if (found.isEmpty()) {
+                if (text != null && M3uParser.parse(text).isNotEmpty()) {
+                    val p = store.addFile(name, text); refreshAll(); refreshPlaylists(force = true, only = p.id)
+                } else AlertDialog.Builder(this@ProActivity).setTitle("Import").setMessage("Aucune playlist ni serveur trouvé dans ce fichier.").setPositiveButton(R.string.ok, null).show()
+                return@launch
+            }
+            val labels = found.map { "${it.name}\n${it.url.take(60)}" }.toTypedArray()
+            val checked = BooleanArray(found.size) { true }
+            AlertDialog.Builder(this@ProActivity).setTitle("📥 ${found.size} trouvé(s)")
+                .setMultiChoiceItems(labels, checked) { _, i, on -> checked[i] = on }
+                .setPositiveButton("Importer") { _, _ ->
+                    var n = 0
+                    found.forEachIndexed { i, f ->
+                        if (checked[i] && store.playlists.none { it.url == f.url }) {
+                            store.add(ProStore.Playlist(store.newId() + i, f.name, f.url, autoHours = 12)); n++
+                        }
+                    }
+                    Toast.makeText(this@ProActivity, "$n playlist(s) ajoutée(s). Chargement…", Toast.LENGTH_LONG).show()
+                    refreshAll(); refreshPlaylists(force = true)
+                }
+                .setNegativeButton(R.string.cancel, null).show()
+        }
+    }
+
+    // ---------- Réglages ----------
+
+    fun settings() {
+        fun onOff(b: Boolean) = if (b) "oui" else "non"
+        dialog("⚙ Réglages", listOf(
+            "☰ Playlists" to { playlistsMenu() },
+            "📥 Importer (TV Libre, TiviMate, fichier)" to { importMenu() },
+            "📅 Guide TV" to { epgSettings() },
+            "📁 Groupes : afficher / masquer" to { hideGroups() },
+            "↕ Groupes : ordre" to { orderGroups() },
+            "🔒 Contrôle parental" to { parental() },
+            "🙈 Chaînes masquées" to { restoreHidden() },
+            "🎚 Qualité : ${prefs.quality.label}" to {
+                val modes = Quality.Mode.values()
+                dialog("Qualité", modes.map { m -> m.label to { prefs.quality = m; Quality.mode = m; playing?.let { play(it) }; Unit } })
+            },
+            "🔊 Langue du son : ${prefs.audioLang.ifEmpty { "celle de la chaîne" }}" to {
+                val langs = listOf("fr" to "Français", "ar" to "العربية", "en" to "English", "" to "Celle de la chaîne")
+                dialog("Langue du son", langs.map { (c, n) -> n to { prefs.audioLang = c } })
+            },
+            "▶ Ouvrir sur la dernière chaîne : ${onOff(store.startOnLast)}" to { store.startOnLast = !store.startOnLast; settings() },
+            "🔢 Numéros des chaînes : ${onOff(store.showNumbers)}" to { store.showNumbers = !store.showNumbers; channelAdapter.notifyDataSetChanged(); settings() },
+            "⇅ Haut = chaîne ${if (store.upIsNext) "suivante" else "précédente"}" to { store.upIsNext = !store.upIsNext; settings() },
+            "⬆ Mise à jour de l'appli" to { checkForUpdate(manual = true) },
+            "ℹ À propos" to {
+                AlertDialog.Builder(this).setTitle(getString(R.string.app_name))
+                    .setMessage("Version ${BuildConfig.VERSION_NAME}\nToutes les fonctions incluses, gratuites, pour toujours.\nSABEG")
+                    .setPositiveButton(R.string.ok, null).show()
+            },
+        ))
+    }
+
+    private fun epgSettings() {
+        dialog("📅 Guide TV", listOf(
+            "🔄 Mettre à jour le guide maintenant" to { refreshEpg(true) },
+            "➕ Ajouter un lien de guide (XMLTV)" to { askText("Lien XMLTV (.xml ou .xml.gz)", "") { if (it.startsWith("http")) { prefs.epgUrls = prefs.epgUrls + it; refreshEpg(true) } } },
+            "🗑 Retirer un lien de guide (${prefs.epgUrls.size})" to {
+                val urls = prefs.epgUrls
+                if (urls.isEmpty()) Toast.makeText(this, "Aucun lien ajouté", Toast.LENGTH_SHORT).show()
+                else dialog("Retirer", urls.map { u -> u to { prefs.epgUrls = urls - u; refreshEpg(true) } })
+            },
+            "🌍 Guides gratuits intégrés : ${if (prefs.epgBuiltIn) "oui" else "non"}" to { prefs.epgBuiltIn = !prefs.epgBuiltIn; refreshEpg(true) },
+            "🕒 Décalage horaire : ${prefs.epgShiftHours} h" to {
+                val hours = (-6..6).toList()
+                dialog("Décalage", hours.map { h -> "${if (h > 0) "+" else ""}$h h" to { prefs.epgShiftHours = h; Epg.shiftMs = h * 3_600_000L; onEpg() } })
+            },
+        ))
+    }
+
+    private fun realGroups(): List<String> {
+        val byPl = store.playlists.filter { it.enabled }.flatMap { lists[it.id].orEmpty() }.map { it.group }.distinct()
+        val order = store.groupOrder
+        return order.filter { it in byPl } + byPl.filter { it !in order }
+    }
+
+    private fun hideGroups() {
+        val names = realGroups()
+        if (names.isEmpty()) return
+        val hidden = store.hiddenGroups
+        val checked = BooleanArray(names.size) { names[it] !in hidden }
+        AlertDialog.Builder(this).setTitle("Groupes affichés")
+            .setMultiChoiceItems(names.toTypedArray(), checked) { _, i, on -> checked[i] = on }
+            .setPositiveButton(R.string.ok) { _, _ ->
+                store.hiddenGroups = names.filterIndexed { i, _ -> !checked[i] }.toSet() + hidden.filter { it !in names }
+                refreshAll()
+            }
+            .setNegativeButton(R.string.cancel, null).show()
+    }
+
+    private fun orderGroups() {
+        val names = realGroups()
+        dialog("Choisis un groupe à déplacer", names.map { g -> g to {
+            dialog(g, listOf(
+                "▲ Monter" to { val l = names.toMutableList(); val i = l.indexOf(g); l.removeAt(i); l.add((i - 1).coerceAtLeast(0), g); store.groupOrder = l; refreshAll(); orderGroups() },
+                "▼ Descendre" to { val l = names.toMutableList(); val i = l.indexOf(g); l.removeAt(i); l.add((i + 1).coerceAtMost(l.size), g); store.groupOrder = l; refreshAll(); orderGroups() },
+                "⤒ En premier" to { store.groupOrder = listOf(g) + names.filter { it != g }; refreshAll(); orderGroups() },
+                "⤓ En dernier" to { store.groupOrder = names.filter { it != g } + g; refreshAll(); orderGroups() },
+            ))
+        } } + ("↺ Ordre d'origine" to { store.groupOrder = emptyList(); refreshAll() }))
+    }
+
+    private fun restoreHidden() {
+        val keys = prefs.hidden.toList().sorted()
+        if (keys.isEmpty()) { Toast.makeText(this, "Aucune chaîne masquée", Toast.LENGTH_SHORT).show(); return }
+        dialog("Remettre une chaîne", keys.map { k -> k.replace("|", " · ") to { prefs.hidden = prefs.hidden - k; refreshAll() } } +
+            ("↺ Tout remettre" to { prefs.hidden = emptySet(); refreshAll() }))
+    }
+
+    // ---------- Contrôle parental ----------
+
+    private fun askPin(onOk: () -> Unit) {
+        if (store.pin.isEmpty()) { onOk(); return }
+        val input = EditText(this).apply { inputType = InputType.TYPE_CLASS_NUMBER or InputType.TYPE_NUMBER_VARIATION_PASSWORD; hint = "Code" }
+        AlertDialog.Builder(this).setTitle("🔒 Code parental").setView(input)
+            .setPositiveButton(R.string.ok) { _, _ ->
+                if (input.text.toString() == store.pin) onOk() else Toast.makeText(this, "Code faux", Toast.LENGTH_LONG).show()
+            }
+            .setNegativeButton(R.string.cancel, null).show()
+    }
+
+    private fun parental() {
+        askPin {
+            dialog("🔒 Contrôle parental", listOf(
+                (if (store.pin.isEmpty()) "🔑 Choisir un code" else "🔑 Changer le code") to { setPin() },
+                "📁 Groupes verrouillés (${store.lockedGroups.size})" to { lockGroups() },
+                "🔓 Supprimer le code (tout déverrouiller)" to { store.pin = ""; store.lockedGroups = emptySet(); unlocked = false; refreshAll() },
+            ))
+        }
+    }
+
+    private fun setPin(then: () -> Unit = {}) {
+        val input = EditText(this).apply { inputType = InputType.TYPE_CLASS_NUMBER or InputType.TYPE_NUMBER_VARIATION_PASSWORD; hint = "4 chiffres" }
+        AlertDialog.Builder(this).setTitle("Nouveau code").setView(input)
+            .setPositiveButton(R.string.ok) { _, _ ->
+                val v = input.text.toString()
+                if (v.length < 4) Toast.makeText(this, "4 chiffres au moins", Toast.LENGTH_LONG).show()
+                else { store.pin = v; unlocked = false; Toast.makeText(this, "Code enregistré", Toast.LENGTH_SHORT).show(); then() }
+            }
+            .setNegativeButton(R.string.cancel, null).show()
+    }
+
+    private fun toggleLock(g: String) {
+        if (store.pin.isEmpty()) { setPin { toggleLock(g) }; return }
+        askPin {
+            store.lockedGroups = if (g in store.lockedGroups) store.lockedGroups - g else store.lockedGroups + g
+            unlocked = false
+            refreshAll()
+        }
+    }
+
+    private fun lockGroups() {
+        if (store.pin.isEmpty()) { setPin { lockGroups() }; return }
+        val names = realGroups()
+        val locked = store.lockedGroups
+        val checked = BooleanArray(names.size) { names[it] in locked }
+        AlertDialog.Builder(this).setTitle("Groupes verrouillés")
+            .setMultiChoiceItems(names.toTypedArray(), checked) { _, i, on -> checked[i] = on }
+            .setPositiveButton(R.string.ok) { _, _ ->
+                store.lockedGroups = names.filterIndexed { i, _ -> checked[i] }.toSet()
+                unlocked = false; refreshAll()
+            }
+            .setNegativeButton(R.string.cancel, null).show()
+    }
+
+    // ---------- Mise à jour de l'appli ----------
+
+    private var updateAfterPermission = false
+
+    private fun checkForUpdate(manual: Boolean = false) {
+        lifecycleScope.launch {
+            val latest = withContext(Dispatchers.IO) { runCatching { Loader.download(UPDATE_VERSION_URL).trim().toInt() }.getOrNull() }
+            if (latest == null || latest <= BuildConfig.VERSION_CODE) {
+                if (manual) Toast.makeText(this@ProActivity, "M'toussa TV est à jour (v${BuildConfig.VERSION_NAME})", Toast.LENGTH_LONG).show()
+                return@launch
+            }
+            if (isFinishing) return@launch
+            AlertDialog.Builder(this@ProActivity).setTitle("⬆ Nouvelle version")
+                .setMessage("Une nouvelle version de M'toussa TV est prête. Tes playlists, favoris et réglages sont gardés.")
+                .setPositiveButton("Installer") { _, _ -> installUpdate() }
+                .setNegativeButton("Plus tard", null).show()
+        }
+    }
+
+    private fun installUpdate() {
+        if (android.os.Build.VERSION.SDK_INT >= 26 && !packageManager.canRequestPackageInstalls()) {
+            Toast.makeText(this, "Autorise M'toussa TV à installer la mise à jour, puis reviens.", Toast.LENGTH_LONG).show()
+            updateAfterPermission = true
+            try { startActivity(Intent(android.provider.Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:$packageName"))) }
+            catch (e: Exception) { openUpdateInBrowser() }
+            return
+        }
+        showMessage("Téléchargement de la mise à jour… 0 %")
+        lifecycleScope.launch {
+            val file = withContext(Dispatchers.IO) {
+                runCatching {
+                    val dir = File(cacheDir, "updates").apply { mkdirs() }
+                    val out = File(dir, "Lecteur.apk")
+                    val conn = (java.net.URL(UPDATE_APK_URL).openConnection() as java.net.HttpURLConnection).apply {
+                        connectTimeout = 15_000; readTimeout = 30_000; instanceFollowRedirects = true
+                        setRequestProperty("User-Agent", StreamUrl.USER_AGENT)
+                    }
+                    try {
+                        if (conn.responseCode !in 200..299) throw Exception("HTTP ${conn.responseCode}")
+                        val total = conn.contentLengthLong
+                        conn.inputStream.use { input ->
+                            out.outputStream().use { o ->
+                                val buf = ByteArray(65536); var done = 0L; var shown = -1
+                                while (true) {
+                                    val n = input.read(buf); if (n < 0) break
+                                    o.write(buf, 0, n); done += n
+                                    val pct = if (total > 0) (done * 100 / total).toInt() else -1
+                                    if (pct != shown && pct >= 0) { shown = pct; withContext(Dispatchers.Main) { message.text = "Téléchargement de la mise à jour… $pct %" } }
+                                }
+                            }
+                        }
+                    } finally { conn.disconnect() }
+                    out
+                }.getOrNull()
+            }
+            message.visibility = View.GONE
+            if (file == null || file.length() < 1_000_000) { openUpdateInBrowser(); return@launch }
+            try {
+                val uri = androidx.core.content.FileProvider.getUriForFile(this@ProActivity, "$packageName.files", file)
+                startActivity(Intent(Intent.ACTION_VIEW).setDataAndType(uri, "application/vnd.android.package-archive")
+                    .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK))
+            } catch (e: Exception) { openUpdateInBrowser() }
+        }
+    }
+
+    private fun openUpdateInBrowser() {
+        try { startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(UPDATE_APK_URL))) }
+        catch (e: Exception) { Toast.makeText(this, UPDATE_APK_URL, Toast.LENGTH_LONG).show() }
+    }
+}

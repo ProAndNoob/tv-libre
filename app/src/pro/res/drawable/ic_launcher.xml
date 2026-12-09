@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Logo M'toussa TV : téléviseur au drapeau algérien. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp" android:height="108dp"
+    android:viewportWidth="108" android:viewportHeight="108">
+    <path android:fillColor="#FF060A10" android:pathData="M0,0h108v108h-108z" />
+    <path android:fillColor="#FF19C2A0" android:pathData="M18,26h72a6,6 0,0 1,6 6v40a6,6 0,0 1,-6 6h-72a6,6 0,0 1,-6 -6v-40a6,6 0,0 1,6 -6z" />
+    <path android:fillColor="#FF006233" android:pathData="M17,31h35v42h-35z" />
+    <path android:fillColor="#FFFFFFFF" android:pathData="M52,31h39v42h-39z" />
+    <path android:fillColor="#FFD21034" android:pathData="M61.84,43.51A13,13 0,1 0,61.84,60.49A10.6,10.6 0,1 1,61.84,43.51z" />
+    <path android:fillColor="#FFD21034" android:pathData="M59.11,47.05L59.18,50.78L62.70,52.00L59.18,53.22L59.11,56.95L56.86,53.98L53.29,55.06L55.42,52.00L53.29,48.94L56.86,50.02z" />
+    <path android:fillColor="#FF19C2A0" android:pathData="M50,78h8v6h-8z" />
+    <path android:fillColor="#FF19C2A0" android:pathData="M38,84h32a2,2 0,0 1,2 2v0a2,2 0,0 1,-2 2h-32a2,2 0,0 1,-2 -2v0a2,2 0,0 1,2 -2z" />
+</vector>
