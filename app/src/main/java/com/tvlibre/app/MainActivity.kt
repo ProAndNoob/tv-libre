@@ -355,13 +355,43 @@ class MainActivity : AppCompatActivity() {
     private fun load(key: String) {
         if (key.startsWith(MadePlaylists.KEY)) { showMade(key.removePrefix(MadePlaylists.KEY)); return }
         val preset = Playlists.find(key)
-        val sources = preset?.sources ?: if (key == ALL_MINE) prefs.userPlaylists.filter { it.startsWith("http") }.map { Source(it) } else listOf(Source(key))
         status.text = getString(R.string.loading)
         lifecycleScope.launch {
-            val errors = mutableListOf<String>()
-            val headerEpg = mutableListOf<String>()
-            var singleStream = false
-            val result = withContext(Dispatchers.IO) {
+            val got = withContext(Dispatchers.IO) { collect(key) }
+            val result = got.channels
+            val errors = got.errors
+            val headerEpg = got.headerEpg
+            val singleStream = got.singleStream
+            // Le lien est une chaîne (flux vidéo ou .m3u8), pas une liste : on la lit.
+            if (preset == null && result.isEmpty() && singleStream) {
+                status.text = ""
+                saveAndPlay(key)
+                return@launch
+            }
+            if (result.isEmpty() && errors.isNotEmpty()) {
+                status.text = getString(R.string.load_error, errors.first())
+                return@launch
+            }
+            prefs.playlistUrl = preset?.id ?: key
+            if (preset == null && key != ALL_MINE) prefs.rememberPlaylist(key)
+            prefs.epgHeader = headerEpg
+            prefs.cachedPlaylist = M3uParser.write(result)
+            useChannels(result)
+            if (preset != null) removeDeadChannels(result)
+        }
+    }
+
+    /** Résultat d'un chargement : chaînes, erreurs, guides annoncés, lien d'une seule chaîne. */
+    private class Collected(val channels: List<Channel>, val errors: List<String>, val headerEpg: List<String>, val singleStream: Boolean)
+
+    /** Télécharge et prépare les chaînes d'une playlist (à appeler hors du fil principal). */
+    private fun collect(key: String): Collected {
+        val preset = Playlists.find(key)
+        val sources = preset?.sources ?: if (key == ALL_MINE) prefs.userPlaylists.filter { it.startsWith("http") }.map { Source(it) } else listOf(Source(key))
+        val errors = mutableListOf<String>()
+        val headerEpg = mutableListOf<String>()
+        var singleStream = false
+        val result = run {
                 val downloaded = mutableMapOf<String, List<Channel>>() // une seule fois par URL
                 sources.flatMap { src ->
                     try {
@@ -400,24 +430,8 @@ class MainActivity : AppCompatActivity() {
                     .let { if (preset?.id == Playlists.MINE_ID) prefs.userChannels + Playlists.arrange(it) else it }
                     // Classeur automatique : chaque chaîne de sport va dans sa famille (rien n'est retiré).
                     .let { Playlists.sportByFamily(it) }
-            }
-            // Le lien est une chaîne (flux vidéo ou .m3u8), pas une liste : on la lit.
-            if (preset == null && result.isEmpty() && singleStream) {
-                status.text = ""
-                saveAndPlay(key)
-                return@launch
-            }
-            if (result.isEmpty() && errors.isNotEmpty()) {
-                status.text = getString(R.string.load_error, errors.first())
-                return@launch
-            }
-            prefs.playlistUrl = preset?.id ?: key
-            if (preset == null && key != ALL_MINE) prefs.rememberPlaylist(key)
-            prefs.epgHeader = headerEpg
-            prefs.cachedPlaylist = M3uParser.write(result)
-            useChannels(result)
-            if (preset != null) removeDeadChannels(result)
         }
+        return Collected(result, errors, headerEpg, singleStream)
     }
 
     /**
@@ -852,6 +866,7 @@ class MainActivity : AppCompatActivity() {
             getString(R.string.set_epg_update),
             getString(R.string.set_autoplay, onOff(prefs.autoPlayLast)),
             getString(R.string.set_sort, getString(if (prefs.sortAz) R.string.sort_az else R.string.sort_list)),
+            getString(R.string.tivimate),
         )
         AlertDialog.Builder(this)
             .setTitle(R.string.settings)
@@ -862,7 +877,8 @@ class MainActivity : AppCompatActivity() {
                     2 -> epgShift()
                     3 -> refreshEpg(force = true)
                     4 -> { prefs.autoPlayLast = !prefs.autoPlayLast; settings() }
-                    else -> { prefs.sortAz = !prefs.sortAz; applyFilter(); settings() }
+                    5 -> { prefs.sortAz = !prefs.sortAz; applyFilter(); settings() }
+                    else -> exportTiviMate()
                 }
             }
             .setNegativeButton(R.string.ok, null)
@@ -1120,6 +1136,7 @@ class MainActivity : AppCompatActivity() {
         if (mine.size > 1) actions += getString(R.string.all_mine, mine.size) to { load(ALL_MINE) }
         actions += getString(R.string.ed_create) to { openEditor() }
         if (made.isNotEmpty()) actions += getString(R.string.ed_edit_playlist) to { pickMadeToEdit(made) }
+        actions += getString(R.string.tivimate) to { exportTiviMate() }
         actions += getString(R.string.settings) to { settings() }
         actions += getString(R.string.other_playlists) to { choosePlaylistAll() }
         if (mine.isNotEmpty()) actions += getString(R.string.forget_playlist) to { forgetPlaylist() }
@@ -1157,7 +1174,7 @@ class MainActivity : AppCompatActivity() {
     private fun choosePlaylistAll() {
         val labels = Playlists.presets.map { it.label } +
             getString(R.string.custom_url) + getString(R.string.by_country) + getString(R.string.xtream) + getString(R.string.open_file) + getString(R.string.dedication) +
-            getString(R.string.restore_deleted, prefs.hidden.size) + getString(if (prefs.syncTopic.isEmpty()) R.string.sync_title else R.string.sync_on) + getString(R.string.ed_create) + getString(R.string.settings)
+            getString(R.string.restore_deleted, prefs.hidden.size) + getString(if (prefs.syncTopic.isEmpty()) R.string.sync_title else R.string.sync_on) + getString(R.string.ed_create) + getString(R.string.tivimate) + getString(R.string.settings)
         AlertDialog.Builder(this)
             .setTitle(R.string.playlist)
             .setItems(labels.toTypedArray()) { _, which ->
@@ -1171,10 +1188,68 @@ class MainActivity : AppCompatActivity() {
                     which == Playlists.presets.size + 5 -> restoreDeleted()
                     which == Playlists.presets.size + 6 -> syncMenu()
                     which == Playlists.presets.size + 7 -> openEditor()
+                    which == Playlists.presets.size + 8 -> exportTiviMate()
                     else -> settings()
                 }
             }
             .show()
+    }
+
+    // ---- Envoi vers TiviMate ----
+
+    /**
+     * Réunit toutes les chaînes (Mes chaînes avec Mes liens, Mes playlists et serveurs Xtream,
+     * playlists créées 📝) en une playlist M3U avec les guides TV, et la sert sur l'appareil
+     * pour TiviMate. Rien n'est effacé ; seules les chaînes adultes ne sont jamais envoyées.
+     */
+    private fun exportTiviMate() {
+        status.text = getString(R.string.tm_preparing)
+        val wait = AlertDialog.Builder(this).setMessage(R.string.tm_preparing).setCancelable(false).show()
+        lifecycleScope.launch {
+            val res = withContext(Dispatchers.IO) {
+                runCatching {
+                    val mine = if (BuildConfig.WITH_PRESETS) collect(Playlists.MINE_ID) else null
+                    val lists = if (prefs.userPlaylists.any { it.startsWith("http") }) collect(ALL_MINE) else null
+                    val made = MadePlaylists(filesDir).let { m ->
+                        m.names().flatMap { n -> m.read(n).map { c -> if (c.group == "Autres") c.copy(group = n) else c } }
+                    }
+                    // Mêmes chaînes que dans TV Libre : celles retirées à la main restent retirées,
+                    // mes liens sont toujours envoyés.
+                    val hidden = prefs.hidden
+                    val links = prefs.userChannels
+                    val linkUrls = links.map { it.url }.toHashSet()
+                    val all = Playlists.noAdult(links + mine?.channels.orEmpty() + made + lists?.channels.orEmpty())
+                        .filterNot { it.url !in linkUrls && Playlists.channelKey(it) in hidden }
+                        .distinctBy { it.url }
+                    val epg = (prefs.epgUrls + lists?.headerEpg.orEmpty().filter { "iptv-org" !in it } +
+                        prefs.userPlaylists.mapNotNull { Xtream.fromUrl(it)?.let(Xtream::epgUrl) } +
+                        EpgStore.builtIn(all)).map { it.trim() }.filter { it.startsWith("http") }.distinct()
+                    TiviMate.serve(TiviMate.write(all, epg))
+                    all.size to epg.size
+                }
+            }
+            wait.dismiss()
+            status.text = ""
+            res.onFailure {
+                AlertDialog.Builder(this@MainActivity).setMessage(getString(R.string.load_error, it.message ?: "")).setPositiveButton(R.string.ok, null).show()
+            }.onSuccess { (n, guides) ->
+                val lan = TiviMate.lanUrl()
+                val msg = getString(R.string.tm_done, n, TiviMate.localUrl()) +
+                    (if (lan != null) getString(R.string.tm_other_device, lan) else "") +
+                    (if (guides > 0) getString(R.string.tm_epg) else "")
+                AlertDialog.Builder(this@MainActivity)
+                    .setTitle(R.string.tivimate)
+                    .setMessage(msg)
+                    .setPositiveButton(R.string.tm_open) { _, _ ->
+                        val i = packageManager.getLaunchIntentForPackage("ar.tvplayer.tv")
+                            ?: packageManager.getLeanbackLaunchIntentForPackage("ar.tvplayer.tv")
+                        if (i != null) startActivity(i)
+                        else Toast.makeText(this@MainActivity, R.string.tm_missing, Toast.LENGTH_LONG).show()
+                    }
+                    .setNegativeButton(R.string.ok, null)
+                    .show()
+            }
+        }
     }
 
     // ---- Synchro téléphone <-> télé ----
