@@ -126,15 +126,17 @@ dependencies {
 
 // Android simulé des tests (Robolectric) : téléchargé par Gradle (cache CI, nouvelles tentatives)
 // plutôt que par Robolectric pendant les tests (Maven Central refuse parfois : 429).
-val robolectricJars: Configuration by configurations.creating
-dependencies {
-    robolectricJars("org.robolectric:android-all-instrumented:14-robolectric-10818077-i7")
-    // Lu aussi par Robolectric (dernier Android connu) pour charger l'appli.
-    robolectricJars("org.robolectric:android-all-instrumented:15-robolectric-12650502-i7")
+// Une configuration par version : sinon Gradle n'en garde qu'une (la plus récente).
+val robolectricVersions = listOf("14-robolectric-10818077-i7", "15-robolectric-12650502-i7")
+val robolectricConfigs = robolectricVersions.mapIndexed { i, v ->
+    configurations.create("robolectricJars$i").also { c ->
+        c.isTransitive = false
+        dependencies.add(c.name, "org.robolectric:android-all-instrumented:$v")
+    }
 }
 val robolectricDir = layout.buildDirectory.dir("robolectric-jars")
 val copyRobolectric by tasks.registering(Copy::class) {
-    from(robolectricJars)
+    robolectricConfigs.forEach { from(it) }
     into(robolectricDir)
 }
 tasks.withType<Test>().configureEach {
