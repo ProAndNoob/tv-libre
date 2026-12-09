@@ -196,6 +196,8 @@ class ProActivity : AppCompatActivity() {
                 val code = input.text.toString()
                 lifecycleScope.launch {
                     val h = withContext(Dispatchers.Default) { SabegCodes.check(code) }
+                        // Version d'essai (debug, jamais publiée) : code fictif pour l'essai automatique sur Android.
+                        ?: if (BuildConfig.DEBUG && SabegCodes.digits(code) == "000000000000") SabegCodes.HASHES.first() else null
                     if (h != null) {
                         withContext(Dispatchers.IO) { store.codeHash = h }
                         d.dismiss()
