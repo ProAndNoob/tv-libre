@@ -123,3 +123,20 @@ dependencies {
     testImplementation("org.robolectric:robolectric:4.14.1")
     testImplementation("androidx.test:core:1.6.1")
 }
+
+// Android simulé des tests (Robolectric) : téléchargé par Gradle (cache CI, nouvelles tentatives)
+// plutôt que par Robolectric pendant les tests (Maven Central refuse parfois : 429).
+val robolectricJars: Configuration by configurations.creating
+dependencies {
+    robolectricJars("org.robolectric:android-all-instrumented:14-robolectric-10818077-i7")
+}
+val robolectricDir = layout.buildDirectory.dir("robolectric-jars")
+val copyRobolectric by tasks.registering(Copy::class) {
+    from(robolectricJars)
+    into(robolectricDir)
+}
+tasks.withType<Test>().configureEach {
+    dependsOn(copyRobolectric)
+    systemProperty("robolectric.offline", "true")
+    systemProperty("robolectric.dependency.dir", robolectricDir.get().asFile.absolutePath)
+}
