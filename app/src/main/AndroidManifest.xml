@@ -8,6 +8,11 @@
     <uses-feature android:name="android.hardware.touchscreen" android:required="false" />
     <uses-feature android:name="android.software.leanback" android:required="false" />
 
+    <!-- Bouton « Ouvrir TiviMate » après l'envoi des chaînes (Android 11 et plus). -->
+    <queries>
+        <package android:name="ar.tvplayer.tv" />
+    </queries>
+
     <application
         android:name=".TvLibreApp"
         android:allowBackup="false"

@@ -1,0 +1,40 @@
+package com.tvlibre.app
+
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import java.net.URL
+
+class TiviMateTest {
+    private val chans = listOf(
+        Channel("Canal Algérie", "https://a.dz/live.m3u8|Referer=https://site.dz/|User-Agent=VLC", "https://a.dz/logo.png", "Algérie", "CanalAlgerie.dz"),
+        Channel("Mon lien", "http://1.2.3.4:8080/live/u/p/5.ts", group = "Mes liens", catchup = "xc", catchupDays = 3),
+    )
+
+    @Test fun writesTiviMatePlaylistThatTvLibreReadsBack() {
+        val text = TiviMate.write(chans, listOf("https://epg.example/fr.xml.gz", "https://epg.example/ar.xml.gz"))
+        assertTrue(text.startsWith("#EXTM3U url-tvg=\"https://epg.example/fr.xml.gz,https://epg.example/ar.xml.gz\""))
+        assertTrue("#EXTVLCOPT:http-referrer=https://site.dz/" in text)
+        assertTrue("#EXTVLCOPT:http-user-agent=VLC" in text)
+        assertTrue("\nhttps://a.dz/live.m3u8\n" in text)
+        assertEquals(listOf("https://epg.example/fr.xml.gz", "https://epg.example/ar.xml.gz"), M3uParser.epgUrls(text))
+        val back = M3uParser.parse(text)
+        assertEquals(2, back.size)
+        assertEquals("Canal Algérie", back[0].name)
+        assertEquals("Algérie", back[0].group)
+        assertEquals("CanalAlgerie.dz", back[0].tvgId)
+        assertEquals(mapOf("Referer" to "https://site.dz/", "User-Agent" to "VLC"), StreamUrl.split(back[0].url).second)
+        assertEquals("xc", back[1].catchup)
+        assertEquals(3, back[1].catchupDays)
+    }
+
+    @Test fun servesThePlaylistOverHttp() {
+        val text = TiviMate.write(chans, emptyList())
+        val port = TiviMate.serve(text)
+        val got = URL("http://127.0.0.1:$port/${TiviMate.FILE}").readText()
+        assertEquals(text, got)
+        // Nouvel envoi : même adresse, liste à jour.
+        TiviMate.serve(TiviMate.write(chans.take(1), emptyList()))
+        assertEquals(1, M3uParser.parse(URL(TiviMate.localUrl()).readText()).size)
+    }
+}
