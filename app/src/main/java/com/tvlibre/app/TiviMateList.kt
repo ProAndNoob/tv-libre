@@ -70,7 +70,9 @@ object TiviMateList {
         }
         val hidden = prefs.hidden
         val linkUrls = links.map { it.url }.toHashSet()
-        val all = Playlists.noAdult(links + read(mineFile(ctx)) + made + read(listsFile(ctx)))
+        // Liste affichée en dernier dans TV Libre : déjà sur la box, envoyée tout de suite elle aussi.
+        val shown = runCatching { M3uParser.parse(prefs.cachedPlaylist.orEmpty()) }.getOrDefault(emptyList())
+        val all = Playlists.noAdult(links + read(mineFile(ctx)) + made + read(listsFile(ctx)) + shown)
             .filterNot { it.url !in linkUrls && Playlists.channelKey(it) in hidden }
             .distinctBy { it.url }
         val header = epgFile(ctx).takeIf { it.exists() }?.readLines().orEmpty()
