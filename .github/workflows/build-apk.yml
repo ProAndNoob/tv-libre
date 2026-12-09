@@ -67,7 +67,7 @@ jobs:
             echo "::warning::Secrets de signature absents : APK signé avec une clé de test (pas de mise à jour possible)."
           fi
           if [ -z "$TVLIBRE_CODE_SECRET" ]; then echo "::warning::Secret TVLIBRE_CODE_SECRET absent : l'APK ne demandera pas de code d'activation."; fi
-          ./gradlew assembleDirectRelease assembleProRelease assembleProDebug
+          ./gradlew assembleDirectRelease assembleProRelease assembleProDebug assembleDirectDebug
           rm -f "$RUNNER_TEMP/upload.jks"
 
       - name: Taille de l'APK
@@ -88,6 +88,7 @@ jobs:
             app/build/outputs/apk/direct/release/*.apk
             app/build/outputs/apk/pro/release/*.apk
             app/build/outputs/apk/pro/debug/*.apk
+            app/build/outputs/apk/direct/debug/*.apk
 
 
 
@@ -198,6 +199,44 @@ jobs:
           vivant "réouverture" || fail=1
           adb shell uiautomator dump /sdcard/ui.xml >/dev/null 2>&1
           if adb shell cat /sdcard/ui.xml | grep -q "Code d'activation"; then echo "::error title=M'toussa parcours::code redemandé à la réouverture"; fail=1; else echo "::notice title=M'toussa parcours::code retenu"; fi
+          # Transfert TV Libre -> M'toussa TV : TV Libre (même clé d'essai) avec des serveurs,
+          # puis M'toussa rouverte doit les avoir tous, sans rien ouvrir dans TV Libre.
+          tl=$(ls apk/direct/debug/*.apk | head -1)
+          adb uninstall com.tvlibre.app >/dev/null 2>&1
+          adb install "$tl" || { echo "::error::installation TV Libre d'essai"; exit 1; }
+          cat > tl.xml <<'XML'
+          <?xml version='1.0' encoding='utf-8' standalone='yes' ?>
+          <map>
+          <string name="userPlaylists">https://raw.githubusercontent.com/proandnoob/tv-libre/main/playlists/emirats.m3u
+          https://raw.githubusercontent.com/proandnoob/tv-libre/main/playlists/suisse.m3u
+          https://iptv-org.github.io/iptv/countries/dz.m3u</string>
+          <string name="userChannels">#EXTM3U
+          #EXTINF:-1 group-title="Mes liens",Essai lien
+          https://test-streams.mux.dev/x36xhzz/x36xhzz.m3u8
+          </string>
+          <int name="defaults" value="2" />
+          </map>
+          XML
+          adb push tl.xml /data/local/tmp/tl.xml >/dev/null
+          adb shell chmod 644 /data/local/tmp/tl.xml
+          adb shell "run-as com.tvlibre.app sh -c 'mkdir -p shared_prefs && cat /data/local/tmp/tl.xml > shared_prefs/tvlibre.xml'"
+          adb shell am force-stop com.tvlibre.app
+          adb shell am force-stop com.tvlibre.player
+          adb logcat -b all -c
+          adb shell monkey -p com.tvlibre.player -c android.intent.category.LAUNCHER 1 >/dev/null 2>&1
+          sleep 75
+          vivant "transfert TV Libre" || fail=1
+          sp=$(adb shell run-as com.tvlibre.player cat shared_prefs/sabeg.xml)
+          n=$(echo "$sp" | grep -oE 'emirats\.m3u|suisse\.m3u|countries/dz\.m3u' | sort -u | wc -l)
+          liens=$(echo "$sp" | grep -c "Mes liens (TV Libre)")
+          ch=0
+          for f in $(adb shell run-as com.tvlibre.player ls files/sabeg | tr -d '\r' | grep '^tl.*\.m3u$' | grep -v source); do
+            c=$(adb shell run-as com.tvlibre.player cat "files/sabeg/$f" | grep -c '#EXTINF')
+            ch=$((ch + c))
+          done
+          echo "::notice title=Transfert TV Libre::$n/3 serveurs, mes liens: $liens, $ch chaînes chargées"
+          if [ "$n" != 3 ] || [ "$liens" = 0 ] || [ "$ch" = 0 ]; then echo "::error title=Transfert TV Libre::incomplet"; adb logcat -d | grep -iE "tvlibre|transfert|Security" | tail -40; fail=1; fi
+          adb exec-out screencap -p > "ecran-transfert.png" || true
           exit $fail
           SH
 

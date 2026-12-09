@@ -98,8 +98,8 @@ class ProStore(private val ctx: Context) {
 
     fun newId(): String = "p" + System.currentTimeMillis().toString(36)
 
-    fun add(p: Playlist) { playlists = playlists.filter { it.url != p.url || p.url.startsWith(FILE) } + p }
-    fun update(p: Playlist) { playlists = playlists.map { if (it.id == p.id) p else it } }
+    @Synchronized fun add(p: Playlist) { playlists = playlists.filter { it.url != p.url || p.url.startsWith(FILE) } + p }
+    @Synchronized fun update(p: Playlist) { playlists = playlists.map { if (it.id == p.id) p else it } }
     fun remove(id: String) {
         playlists.firstOrNull { it.id == id }?.takeIf { it.isFile }?.let { File(it.url.removePrefix(FILE)).delete() }
         playlists = playlists.filter { it.id != id }
@@ -134,6 +134,44 @@ class ProStore(private val ctx: Context) {
         val f = File(dir, "$id-source.m3u")
         f.writeText(text)
         return Playlist(id, name, FILE + f.absolutePath, autoHours = 0).also { add(it) }
+    }
+
+    /** Résultat d'un transfert depuis TV Libre. */
+    data class Merged(val added: Int, val filesUpdated: Int, val total: Int)
+
+    /**
+     * Ajoute tout ce qui vient de TV Libre : chaque serveur / Xtream / lien de playlist devient
+     * une playlist (déjà là : gardée telle quelle), mes liens et mes playlists 📝 deviennent des
+     * fichiers (mis à jour à chaque transfert). Rien n'est retiré, rien n'est filtré sauf l'adulte.
+     */
+    @Synchronized fun merge(d: Transfer.Data): Merged {
+        val old = playlists
+        val known = old.map { it.url }.toHashSet()
+        val fresh = mutableListOf<Playlist>()
+        for (it in d.playlists) {
+            val url = it.url.trim()
+            if (url.isEmpty() || Playlists.isAdultText(url) || Playlists.isAdultText(it.name)) continue
+            if (!known.add(url)) continue
+            val name = it.name.ifBlank { guessName(url) }
+            fresh += Playlist("tl" + (url.hashCode().toLong() and 0xffffffffL).toString(36), name, url, autoHours = if (Xtream.fromUrl(url) != null) 12 else 24)
+        }
+        var updated = 0
+        for (it in d.files) {
+            if (Playlists.isAdultText(it.name)) continue
+            val id = "tlf" + (it.name.hashCode().toLong() and 0xffffffffL).toString(36)
+            val f = File(dir, "$id-source.m3u")
+            val text = M3uParser.write(Playlists.noAdult(M3uParser.parse(it.m3u)))
+            if (!f.exists() || f.readText() != text) {
+                f.writeText(text); updated++
+                sp.edit().remove("loaded:$id").apply()
+            }
+            if (old.none { p -> p.id == id } && fresh.none { p -> p.id == id }) fresh += Playlist(id, it.name, FILE + f.absolutePath, autoHours = 0)
+        }
+        // Le passage par 127.0.0.1 (copie aplatie) n'est plus utile : désactivé, pas effacé.
+        val now = (old + fresh).map { p -> if (p.url == TV_LIBRE_LOCAL && (d.playlists.isNotEmpty() || d.files.isNotEmpty())) p.copy(enabled = false) else p }
+        if (fresh.isNotEmpty() || now != old) playlists = now
+        if (d.epg.isNotEmpty()) Prefs(ctx).let { pr -> pr.epgUrls = (pr.epgUrls + d.epg).distinct() }
+        return Merged(fresh.count { !it.isFile }, updated, now.size)
     }
 
     // ---------- Groupes ----------

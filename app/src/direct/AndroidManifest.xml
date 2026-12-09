@@ -2,4 +2,12 @@
 <!-- Version APK directe : l'appli télécharge et installe elle-même ses mises à jour. -->
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
+
+    <application>
+        <!-- Tous mes serveurs et playlists pour M'toussa TV (vérifie l'appli et sa signature). -->
+        <provider
+            android:name=".TransferProvider"
+            android:authorities="com.tvlibre.app.transfert"
+            android:exported="true" />
+    </application>
 </manifest>
