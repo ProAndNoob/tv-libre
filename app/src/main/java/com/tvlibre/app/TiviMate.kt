@@ -40,7 +40,7 @@ object TiviMate {
         append("#EXTM3U")
         if (epg.isNotEmpty()) append(" url-tvg=\"${q(epg.joinToString(","))}\"")
         append('\n')
-        for (c0 in channels) {
+        for (c0 in channels.flatMap(::expand)) {
             // Direct YouTube : TiviMate ne lit pas une page YouTube ; TV Libre sur la box donne le flux.
             val c = if (isYoutube(c0.url)) c0.copy(url = youtubeLocal(c0.url)) else c0
             val (url, headers) = StreamUrl.split(c.url)
@@ -91,6 +91,16 @@ object TiviMate {
             }
         }
         out.append("</tv>\n")
+    }
+
+    /**
+     * Chaîne avec plusieurs liens (« lien1 || lien2 », secours rangés par TV Libre) : TiviMate
+     * ne lit qu'un lien par ligne, donc chaque lien devient une ligne (« secours 2 »…). Rien n'est perdu.
+     */
+    fun expand(c: Channel): List<Channel> {
+        val alts = StreamUrl.alternatives(c.url)
+        if (alts.size <= 1) return listOf(c)
+        return alts.mapIndexed { i, u -> if (i == 0) c.copy(url = u) else c.copy(url = u, name = "${c.name} (secours ${i + 1})") }
     }
 
     /** Met la playlist à disposition ; renvoie le port utilisé. */

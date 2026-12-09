@@ -56,4 +56,11 @@ class TiviMateTest {
         assertTrue(TiviMate.isYoutube("https://youtu.be/abc"))
         assertTrue(!TiviMate.isYoutube("https://example.com/youtube.m3u8"))
     }
+
+    @Test fun everyBackupLinkBecomesItsOwnLine() {
+        val c = Channel("beIN Sports 1", "http://a.example/1.ts || http://b.example/1.ts", group = "Sport")
+        val back = M3uParser.parse(TiviMate.write(listOf(c), emptyList()))
+        assertEquals(listOf("beIN Sports 1", "beIN Sports 1 (secours 2)"), back.map { it.name })
+        assertEquals(listOf("http://a.example/1.ts", "http://b.example/1.ts"), back.map { it.url })
+    }
 }
