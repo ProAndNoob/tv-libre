@@ -497,15 +497,20 @@ class ProActivity : AppCompatActivity() {
         if (!introFinished) { (splash as IntroView).skip(); return true }
         val overlay = listPanel.visibility == View.VISIBLE || menuPanel.visibility == View.VISIBLE
         // Chiffres : aller au numéro de chaîne.
-        if (k in KeyEvent.KEYCODE_0..KeyEvent.KEYCODE_9 && menuPanel.visibility != View.VISIBLE) {
-            typed = (typed + (k - KeyEvent.KEYCODE_0)).takeLast(5)
+        val digit = when (k) {
+            in KeyEvent.KEYCODE_0..KeyEvent.KEYCODE_9 -> k - KeyEvent.KEYCODE_0
+            in KeyEvent.KEYCODE_NUMPAD_0..KeyEvent.KEYCODE_NUMPAD_9 -> k - KeyEvent.KEYCODE_NUMPAD_0
+            else -> -1
+        }
+        if (digit >= 0 && menuPanel.visibility != View.VISIBLE) {
+            typed = (typed + digit).takeLast(5)
             numberBox.text = typed; numberBox.visibility = View.VISIBLE
             handler.removeCallbacks(goTyped); handler.postDelayed(goTyped, 1500)
             return true
         }
         when (k) {
-            KeyEvent.KEYCODE_CHANNEL_UP, KeyEvent.KEYCODE_PAGE_UP -> if (!overlay) { zap(+1); return true }
-            KeyEvent.KEYCODE_CHANNEL_DOWN, KeyEvent.KEYCODE_PAGE_DOWN -> if (!overlay) { zap(-1); return true }
+            KeyEvent.KEYCODE_CHANNEL_UP, KeyEvent.KEYCODE_PAGE_UP, KeyEvent.KEYCODE_MEDIA_NEXT -> if (!overlay) { zap(+1); return true }
+            KeyEvent.KEYCODE_CHANNEL_DOWN, KeyEvent.KEYCODE_PAGE_DOWN, KeyEvent.KEYCODE_MEDIA_PREVIOUS -> if (!overlay) { zap(-1); return true }
             KeyEvent.KEYCODE_LAST_CHANNEL -> { previous?.let { play(it) }; return true }
             KeyEvent.KEYCODE_GUIDE -> { openGuide(); return true }
             KeyEvent.KEYCODE_INFO -> { if (!overlay) { showInfo(8000); return true } }
