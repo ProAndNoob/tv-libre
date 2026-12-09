@@ -82,7 +82,7 @@ android {
     }
     testOptions {
         unitTests.isIncludeAndroidResources = true
-        unitTests.all { it.maxHeapSize = "2g" }
+        unitTests.all { it.maxHeapSize = "3g" }
     }
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17

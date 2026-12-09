@@ -71,6 +71,7 @@ class SabegUiTest {
     private fun closeAll() {
         ShadowDialog.getShownDialogs().toList().forEach { runCatching { (it as Dialog).dismiss() } }
         idle(50)
+        ShadowDialog.reset() // la liste des fenêtres déjà vues garde tout en mémoire sinon
     }
 
     private fun click(d: androidx.appcompat.app.AlertDialog, i: Int) {
