@@ -27,7 +27,12 @@ jobs:
 
       # M'toussa TV : chaque écran et chaque bouton essayés (Android simulé).
       - name: Tests M'toussa TV
-        run: ./gradlew testProDebugUnitTest --info | grep -E "Boutons essayés|FAILED|Exception" | head -60 || true
+        run: |
+          set +e
+          ./gradlew testProDebugUnitTest --info > pro-tests.log 2>&1
+          code=$?
+          grep -E "^e: |Boutons essayés|FAILED|What went wrong" pro-tests.log | head -60
+          exit $code
 
       - name: Échecs des tests (détail)
         if: always()

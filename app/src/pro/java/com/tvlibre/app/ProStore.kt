@@ -73,7 +73,7 @@ class ProStore(private val ctx: Context) {
             Xtream.fromUrl(url)?.let { return Playlists.host(it.server) }
             if (url.startsWith(FILE)) return url.substringAfterLast('/').substringBeforeLast('.')
             if (url == TV_LIBRE_LOCAL) return "TV Libre"
-            Playlists.find(url)?.let { return it.name }
+            Playlists.find(url)?.let { return it.label }
             val host = Playlists.host(url)
             val file = url.substringBefore('?').substringAfterLast('/').substringBeforeLast('.')
             return if (file.isNotBlank() && file.length < 30 && file != host) "$host · $file" else host.ifBlank { url.take(40) }
