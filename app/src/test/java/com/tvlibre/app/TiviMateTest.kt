@@ -37,4 +37,30 @@ class TiviMateTest {
         TiviMate.serve(TiviMate.write(chans.take(1), emptyList()))
         assertEquals(1, M3uParser.parse(URL(TiviMate.localUrl()).readText()).size)
     }
+
+    @Test fun guideUsesSameIdsAsPlaylist() {
+        val p = Prog(1_765_270_800_000L, 1_765_274_400_000L, "Journal & météo", "Infos")
+        val sb = StringBuilder()
+        TiviMate.xmltv(chans, { if (it.name == "Canal Algérie") listOf(p) else emptyList() }, sb)
+        val xml = sb.toString()
+        assertTrue("<channel id=\"CanalAlgerie.dz\">" in xml)
+        assertTrue("channel=\"CanalAlgerie.dz\"" in xml)
+        assertTrue("Journal &amp; météo" in xml)
+        assertTrue("monlien.tvlibre" !in xml) // sans programme : pas dans le guide
+        assertTrue("tvg-id=\"monlien.tvlibre\"" in TiviMate.write(chans, emptyList()))
+    }
+
+    @Test fun youtubeGoesThroughTvLibre() {
+        val m3u = TiviMate.write(listOf(Channel("France 24", "https://www.youtube.com/c/FRANCE24/live", group = "YouTube en direct")), emptyList())
+        assertTrue("\nhttp://127.0.0.1:8089/yt?u=https%3A%2F%2Fwww.youtube.com%2Fc%2FFRANCE24%2Flive\n" in m3u)
+        assertTrue(TiviMate.isYoutube("https://youtu.be/abc"))
+        assertTrue(!TiviMate.isYoutube("https://example.com/youtube.m3u8"))
+    }
+
+    @Test fun everyBackupLinkBecomesItsOwnLine() {
+        val c = Channel("beIN Sports 1", "http://a.example/1.ts || http://b.example/1.ts", group = "Sport")
+        val back = M3uParser.parse(TiviMate.write(listOf(c), emptyList()))
+        assertEquals(listOf("beIN Sports 1", "beIN Sports 1 (secours 2)"), back.map { it.name })
+        assertEquals(listOf("http://a.example/1.ts", "http://b.example/1.ts"), back.map { it.url })
+    }
 }
