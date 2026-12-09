@@ -263,6 +263,8 @@ jobs:
           else
             echo "::error title=Mise à jour dans l'appli::fenêtre non affichée"; adb shell cat /sdcard/ui.xml | grep -o 'text="[^"]*"' | head -30; fail=1
           fi
+          # Arrêt du petit serveur d'essai (sinon l'arrêt de l'émulateur reste bloqué).
+          pkill -f "http.server 8765" || true
           exit $fail
           SH
 
