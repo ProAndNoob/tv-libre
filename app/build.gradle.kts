@@ -48,6 +48,16 @@ android {
             // Toujours la même clé : chaque nouvelle version s'installe par-dessus l'ancienne.
             signingConfig = signingConfigs.getByName(if (uploadKeystore != null) "upload" else "debug")
         }
+        // M'toussa TV : lecteur façon box IPTV (toutes les fonctions), appli à part qui s'installe
+        // à côté de TV Libre. Même clé : chaque version s'installe par-dessus la précédente.
+        create("pro") {
+            dimension = "store"
+            applicationId = "com.tvlibre.player"
+            versionCode = 1
+            versionName = "1.0"
+            buildConfigField("boolean", "WITH_PRESETS", "true")
+            signingConfig = signingConfigs.getByName(if (uploadKeystore != null) "upload" else "debug")
+        }
         // Version Google Play : simple lecteur, aucune chaîne fournie.
         create("play") {
             dimension = "store"
@@ -69,6 +79,10 @@ android {
         release {
             isMinifyEnabled = false
         }
+    }
+    testOptions {
+        unitTests.isIncludeAndroidResources = true
+        unitTests.all { it.maxHeapSize = "2g" }
     }
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
@@ -99,4 +113,7 @@ dependencies {
     implementation("com.squareup.okhttp3:okhttp:4.12.0")
 
     testImplementation("junit:junit:4.13.2")
+    // M'toussa TV : chaque écran et chaque bouton essayés sur ordinateur (Android simulé).
+    testImplementation("org.robolectric:robolectric:4.14.1")
+    testImplementation("androidx.test:core:1.6.1")
 }

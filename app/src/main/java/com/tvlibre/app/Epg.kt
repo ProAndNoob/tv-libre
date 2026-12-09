@@ -20,6 +20,9 @@ data class Prog(val start: Long, val stop: Long, val title: String, val desc: St
 object Epg {
     const val ADULT = "\u0000adulte"
 
+    /** Classification du guide réservée aux adultes : « -18 » (CSA), 18+, X, R18, NC-17. */
+    private val adultRating = Regex("""<rating[^>]*>\s*<value>\s*(-\s*18|18\s*\+?|\+\s*18|X{1,3}|R18|NC-17|FSK\s*18|PEGI\s*18)\s*</value>""", RegexOption.IGNORE_CASE)
+
     /** Programmes par clé de chaîne ("id:tf1.fr" ou "n:tf1"), triés par heure. */
     @Volatile var data: Map<String, List<Prog>> = emptyMap()
 
@@ -292,7 +295,8 @@ object Epg {
                 var title = preferred(titles)
                 val desc = preferred(children(el, "desc")).take(400)
                 val sub = preferred(children(el, "sub-title"))
-                if (titles.any { Playlists.isAdultText(it.second) } || Playlists.isAdultText(desc) || Playlists.isAdultText(sub)) title = ADULT
+                if (titles.any { Playlists.isAdultText(it.second) } || Playlists.isAdultText(desc) || Playlists.isAdultText(sub) ||
+                    children(el, "category").any { Playlists.isAdultText(it.second) } || adultRating.containsMatchIn(el)) title = ADULT
                 val p = Prog(s, e, title.ifBlank { "?" }, if (sub.isNotBlank() && title != ADULT) "$sub — $desc".trimEnd(' ', '—') else desc)
                 keys.forEach { owners[it] = me; out.getOrPut(it) { mutableListOf() } += p }
                 count++

@@ -1,0 +1,177 @@
+package com.tvlibre.app
+
+import android.content.Context
+import java.io.File
+
+/**
+ * M'toussa TV : playlists de l'utilisateur et réglages propres au lecteur (groupes, verrou,
+ * enregistrements programmés…). Tout est gardé après les mises à jour.
+ */
+class ProStore(private val ctx: Context) {
+    private val sp = ctx.getSharedPreferences("sabeg", Context.MODE_PRIVATE)
+    val dir: File = File(ctx.filesDir, "sabeg").apply { mkdirs() }
+
+    /** Une playlist : lien M3U/Xtream/serveur, liste intégrée TV Libre ou fichier gardé sur l'appareil. */
+    data class Playlist(
+        val id: String,
+        val name: String,
+        val url: String,
+        val epg: String = "",
+        /** Mise à jour automatique : toutes les N heures (0 = seulement à la demande). */
+        val autoHours: Int = 12,
+        val enabled: Boolean = true,
+    ) {
+        val isFile get() = url.startsWith(FILE)
+        val isXtream get() = Xtream.fromUrl(url) != null
+    }
+
+    companion object {
+        const val FILE = "file:"
+        const val TV_LIBRE_LOCAL = "http://127.0.0.1:8089/tvlibre.m3u"
+        const val LINKS_ID = "liens"
+        private fun clean(s: String) = s.replace('\t', ' ').replace('\n', ' ').trim()
+
+        fun encode(list: List<Playlist>): String = list.joinToString("\n") {
+            listOf(clean(it.id), clean(it.name), clean(it.url), clean(it.epg), it.autoHours.toString(), if (it.enabled) "1" else "0").joinToString("\t")
+        }
+
+        fun decode(text: String): List<Playlist> = text.lineSequence().mapNotNull { line ->
+            val f = line.split('\t')
+            if (f.size < 6 || f[0].isBlank() || f[2].isBlank()) null
+            else Playlist(f[0], f[1], f[2], f[3], f[4].toIntOrNull() ?: 12, f[5] == "1")
+        }.toList()
+
+        /** Nom lisible d'un lien (serveur, fichier). */
+        fun guessName(url: String): String {
+            Xtream.fromUrl(url)?.let { return Playlists.host(it.server) }
+            if (url.startsWith(FILE)) return url.substringAfterLast('/').substringBeforeLast('.')
+            if (url == TV_LIBRE_LOCAL) return "TV Libre"
+            Playlists.find(url)?.let { return it.name }
+            val host = Playlists.host(url)
+            val file = url.substringBefore('?').substringAfterLast('/').substringBeforeLast('.')
+            return if (file.isNotBlank() && file.length < 30 && file != host) "$host · $file" else host.ifBlank { url.take(40) }
+        }
+    }
+
+    var playlists: List<Playlist>
+        get() = decode(sp.getString("playlists", null) ?: defaults())
+        set(v) {
+            sp.edit().putString("playlists", encode(v.distinctBy { it.id })).apply()
+            // Films / Séries (écran commun avec TV Libre) : il cherche les serveurs ici.
+            Prefs(ctx).userPlaylists = v.filter { it.enabled && it.url.startsWith("http") }.map { it.url }
+        }
+
+    /** Première ouverture : les chaînes de TV Libre (sur cet appareil) et la liste intégrée. */
+    private fun defaults(): String = encode(
+        listOf(
+            Playlist("tvlibre", "TV Libre (mes chaînes, mes serveurs)", TV_LIBRE_LOCAL, autoHours = 6),
+            Playlist("integrees", "Chaînes libres (intégrées)", Playlists.MINE_ID, autoHours = 24),
+        )
+    )
+
+    fun newId(): String = "p" + System.currentTimeMillis().toString(36)
+
+    fun add(p: Playlist) { playlists = playlists.filter { it.url != p.url || p.url.startsWith(FILE) } + p }
+    fun update(p: Playlist) { playlists = playlists.map { if (it.id == p.id) p else it } }
+    fun remove(id: String) {
+        playlists.firstOrNull { it.id == id }?.takeIf { it.isFile }?.let { File(it.url.removePrefix(FILE)).delete() }
+        playlists = playlists.filter { it.id != id }
+        cacheFile(id).delete()
+    }
+
+    // ---------- Chaînes de chaque playlist (copie sur l'appareil : ouverture immédiate) ----------
+
+    fun cacheFile(id: String) = File(dir, "$id.m3u")
+    fun cached(id: String): List<Channel> = runCatching { M3uParser.parse(cacheFile(id).readText()) }.getOrDefault(emptyList())
+    fun saveCache(id: String, list: List<Channel>) {
+        runCatching { cacheFile(id).writeText(M3uParser.write(list)) }
+        sp.edit().putLong("loaded:$id", System.currentTimeMillis()).apply()
+    }
+    fun loadedAt(id: String): Long = sp.getLong("loaded:$id", 0)
+
+    /** Guides annoncés par la playlist (url-tvg). */
+    fun headerEpg(id: String): List<String> = sp.getString("epg:$id", "").orEmpty().split('\n').filter { it.isNotBlank() }
+    fun setHeaderEpg(id: String, v: List<String>) = sp.edit().putString("epg:$id", v.distinct().joinToString("\n")).apply()
+
+    /** Liens seuls (une chaîne par lien) : gardés dans la playlist « Mes liens ». */
+    fun addSingle(name: String, url: String) {
+        val file = File(dir, "liens-source.m3u")
+        val old = runCatching { M3uParser.parse(file.readText()) }.getOrDefault(emptyList())
+        file.writeText(M3uParser.write((old + Channel(name, url, group = "Mes liens")).distinctBy { it.url }))
+        if (playlists.none { it.id == LINKS_ID }) playlists = listOf(Playlist(LINKS_ID, "Mes liens", FILE + file.absolutePath, autoHours = 0)) + playlists
+    }
+
+    /** Fichier choisi par l'utilisateur : copié dans l'appli (il reste même si l'original est effacé). */
+    fun addFile(name: String, text: String): Playlist {
+        val id = newId()
+        val f = File(dir, "$id-source.m3u")
+        f.writeText(text)
+        return Playlist(id, name, FILE + f.absolutePath, autoHours = 0).also { add(it) }
+    }
+
+    // ---------- Groupes ----------
+
+    var groupOrder: List<String>
+        get() = sp.getString("groupOrder", "").orEmpty().split('\n').filter { it.isNotEmpty() }
+        set(v) = sp.edit().putString("groupOrder", v.distinct().joinToString("\n")).apply()
+
+    var hiddenGroups: Set<String>
+        get() = sp.getStringSet("hiddenGroups", emptySet())!!.toSet()
+        set(v) = sp.edit().putStringSet("hiddenGroups", v).apply()
+
+    var lockedGroups: Set<String>
+        get() = sp.getStringSet("lockedGroups", emptySet())!!.toSet()
+        set(v) = sp.edit().putStringSet("lockedGroups", v).apply()
+
+    /** Ordre des favoris (adresses), choisi par l'utilisateur. */
+    var favOrder: List<String>
+        get() = sp.getString("favOrder", "").orEmpty().split('\n').filter { it.isNotEmpty() }
+        set(v) = sp.edit().putString("favOrder", v.distinct().joinToString("\n")).apply()
+
+    // ---------- Activation ----------
+
+    /** Empreinte du code d'activation tapé (gardée après les mises à jour). */
+    var codeHash: String
+        get() = sp.getString("codeHash", "") ?: ""
+        set(v) = sp.edit().putString("codeHash", v).apply()
+
+    val activated: Boolean get() = SabegCodes.knownHash(codeHash)
+
+    // ---------- Contrôle parental ----------
+
+    var pin: String
+        get() = sp.getString("pin", "") ?: ""
+        set(v) = sp.edit().putString("pin", v).apply()
+
+    // ---------- Lecture ----------
+
+    /** Ouvrir directement la dernière chaîne au lancement (comme les box TV). */
+    var startOnLast: Boolean
+        get() = sp.getBoolean("startOnLast", true)
+        set(v) = sp.edit().putBoolean("startOnLast", v).apply()
+
+    var showNumbers: Boolean
+        get() = sp.getBoolean("showNumbers", true)
+        set(v) = sp.edit().putBoolean("showNumbers", v).apply()
+
+    /** Haut/bas en plein écran : chaîne suivante (true) ou précédente (false). */
+    var upIsNext: Boolean
+        get() = sp.getBoolean("upIsNext", true)
+        set(v) = sp.edit().putBoolean("upIsNext", v).apply()
+
+    /** Groupe affiché la dernière fois. */
+    var lastGroup: String
+        get() = sp.getString("lastGroup", "") ?: ""
+        set(v) = sp.edit().putString("lastGroup", v).apply()
+
+    /** Chaînes du multi-écran (adresses), 4 au plus. */
+    var multi: List<String>
+        get() = sp.getString("multi", "").orEmpty().split('\n').filter { it.isNotEmpty() }
+        set(v) = sp.edit().putString("multi", v.take(4).joinToString("\n")).apply()
+
+    // ---------- Enregistrements programmés ----------
+
+    var schedules: List<Recorder.Job>
+        get() = Recorder.decode(sp.getString("schedules", "").orEmpty())
+        set(v) = sp.edit().putString("schedules", Recorder.encode(v)).apply()
+}

@@ -16,6 +16,11 @@ object Current {
     @Volatile var channels: List<Channel> = emptyList()
 }
 
+/** Actions ajoutées au menu d'une émission du guide par une autre appli du même code (ex. enregistrer). */
+object GuideHooks {
+    var extra: ((android.app.Activity, Channel, Prog?) -> List<Pair<String, () -> Unit>>)? = null
+}
+
 /** Guide TV en grille : programmes de toutes les chaînes, replay, rappels. */
 class GuideActivity : AppCompatActivity() {
 
@@ -170,6 +175,7 @@ class GuideActivity : AppCompatActivity() {
             prefs.toggleFavorite(c.url)
             if (category == FAVS) showCategory(FAVS)
         }
+        GuideHooks.extra?.invoke(this, c, p)?.let { actions += it }
         if (p != null && p.stop <= now && !Catchup.has(c)) actions += getString(R.string.replay_none) to {}
         AlertDialog.Builder(this)
             .setTitle(if (p != null) "${c.name} · ${Epg.title(p)}" else c.name)
