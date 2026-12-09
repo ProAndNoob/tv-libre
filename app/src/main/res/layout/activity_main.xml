@@ -250,12 +250,12 @@
             android:id="@+id/signature"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
-            android:layout_gravity="end"
+            android:layout_gravity="start"
             android:layout_marginStart="8dp"
             android:layout_marginEnd="8dp"
-            android:alpha="0.6"
+            android:alpha="0.85"
             android:text="@string/signature"
-            android:textSize="12sp"
+            android:textSize="18sp"
             android:textStyle="bold" />
 
         <TextView

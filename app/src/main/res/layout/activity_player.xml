@@ -181,19 +181,22 @@
         </LinearLayout>
     </LinearLayout>
 
-    <!-- Signature, discrète en bas à droite (sous les petits boutons). -->
+    <!-- Signature SABEG, bien visible en bas à gauche, loin du bord (télés qui rognent l'image). -->
     <TextView
         android:id="@+id/signature"
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
-        android:layout_gravity="bottom|end"
+        android:layout_gravity="bottom|start"
         android:layout_marginStart="@dimen/safe_h"
         android:layout_marginEnd="@dimen/safe_h"
         android:layout_marginBottom="@dimen/safe_v"
-        android:alpha="0.5"
+        android:alpha="0.85"
+        android:shadowColor="#FF000000"
+        android:shadowDy="1"
+        android:shadowRadius="4"
         android:text="@string/signature"
         android:textColor="#FFFFFFFF"
-        android:textSize="12sp"
+        android:textSize="20sp"
         android:textStyle="bold" />
 
     <!-- Dédicace en arabe, en haut au milieu. -->

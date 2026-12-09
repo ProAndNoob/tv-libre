@@ -97,6 +97,17 @@ class MainActivity : AppCompatActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         setContentView(R.layout.activity_main)
+        // SABEG au-dessus de tout (accueil compris), en bas à gauche, loin du bord de la télé.
+        findViewById<android.widget.TextView>(R.id.signature)?.let { sig ->
+            (sig.parent as? android.view.ViewGroup)?.removeView(sig)
+            val d = resources.displayMetrics.density
+            sig.setShadowLayer(4 * d, 0f, d, android.graphics.Color.BLACK)
+            sig.setTextColor(android.graphics.Color.WHITE)
+            findViewById<android.view.ViewGroup>(android.R.id.content).addView(sig,
+                android.widget.FrameLayout.LayoutParams(-2, -2, android.view.Gravity.BOTTOM or android.view.Gravity.START).apply {
+                    setMargins(resources.getDimensionPixelSize(R.dimen.safe_h), 0, 0, resources.getDimensionPixelSize(R.dimen.safe_v))
+                })
+        }
         // Animation d'ouverture (télés, foot, « TV Libre »), seulement au lancement ; une touche la passe.
         if (savedInstanceState == null) {
             splash = SplashView(this) { splash?.let { (it.parent as? android.view.ViewGroup)?.removeView(it) }; splash = null; home?.focusFirst() }
@@ -1358,7 +1369,7 @@ class MainActivity : AppCompatActivity() {
     }
 }
 
-/** SABEG à droite ; avec une dédicace, SABEG passe à gauche et le prénom s'affiche à droite. */
+/** SABEG en bas à gauche ; avec une dédicace, le prénom s'affiche à droite. */
 fun showSignatures(a: android.app.Activity, dedication: String, dedicationAr: String = "") {
     a.findViewById<android.widget.TextView>(R.id.dedicationAr)?.let {
         it.text = dedicationAr
@@ -1367,7 +1378,8 @@ fun showSignatures(a: android.app.Activity, dedication: String, dedicationAr: St
     val sig = a.findViewById<android.widget.TextView>(R.id.signature) ?: return
     val ded = a.findViewById<android.widget.TextView>(R.id.dedication) ?: return
     val lp = sig.layoutParams
-    val gravityEnd = if (dedication.isEmpty()) android.view.Gravity.END else android.view.Gravity.START
+    // SABEG toujours en bas à gauche, bien visible (demande de l'auteur) ; le prénom à droite.
+    val gravityEnd = android.view.Gravity.START
     when (lp) {
         is android.widget.FrameLayout.LayoutParams ->
             lp.gravity = (lp.gravity and android.view.Gravity.VERTICAL_GRAVITY_MASK) or gravityEnd
