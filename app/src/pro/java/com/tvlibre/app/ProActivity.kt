@@ -541,7 +541,9 @@ class ProActivity : AppCompatActivity() {
             }
             if (k == KeyEvent.KEYCODE_DPAD_RIGHT && groupList.hasFocus()) {
                 handler.removeCallbacks(pendingGroup)
-                groups.getOrNull(groupList.selectedItemPosition)?.let { if (it != group) selectGroup(it, focusChannels = true) else if (channelAdapter.rows.isNotEmpty()) channelList.requestFocus() }
+                val g = groups.getOrNull(groupList.selectedItemPosition)
+                if (g != null && g != group) selectGroup(g, focusChannels = true)
+                else if (channelAdapter.rows.isNotEmpty()) channelList.requestFocus()
                 return true
             }
             if (k == KeyEvent.KEYCODE_DPAD_RIGHT && channelList.hasFocus()) {
@@ -613,12 +615,12 @@ class ProActivity : AppCompatActivity() {
         return Built(all, numbers, groups, byG, byU)
     }
 
-    private fun apply(b: Built) {
+    private fun applyBuilt(b: Built) {
         all = b.all; numbers = b.numbers; groups = b.groups; byGroup = b.byGroup; byUrl = b.byUrl
         favs = prefs.favorites
         Current.channels = all
         playing = playing?.let { p -> byUrl[p.url] ?: p }
-        if (group !in groups) group = ALL
+        if (group !in groups || group in store.lockedGroups && !unlocked) group = ALL
         showGroups()
     }
 
@@ -629,10 +631,10 @@ class ProActivity : AppCompatActivity() {
         val order = store.groupOrder
         val hiddenG = store.hiddenGroups
         val gen = ++buildGen
-        if (input.sumOf { it.size } < 3_000) { apply(compute(input, hiddenCh, order, hiddenG)); after(); return }
+        if (input.sumOf { it.size } < 3_000) { applyBuilt(compute(input, hiddenCh, order, hiddenG)); after(); return }
         lifecycleScope.launch {
             val b = withContext(Dispatchers.Default) { compute(input, hiddenCh, order, hiddenG) }
-            if (gen == buildGen && !isFinishing) { apply(b); after() }
+            if (gen == buildGen && !isFinishing) { applyBuilt(b); after() }
         }
     }
 
