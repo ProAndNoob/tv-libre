@@ -678,7 +678,24 @@ class PlayerActivity : AppCompatActivity() {
         vlcAlt = 0
         vlcReconnects = 0
         error.visibility = View.GONE
-        playVlc()
+        if (!VlcLib.supported()) { vlcFailed(); return }
+        if (VlcLib.ready(this)) { playVlc(); return }
+        // Moteur VLC pas encore là : téléchargé une seule fois (~20 Mo), puis gardé.
+        val session = vlcSession
+        error.text = getString(R.string.vlc_download, 0)
+        error.visibility = View.VISIBLE
+        Thread {
+            val ok = VlcLib.download(this) { pct ->
+                runOnUiThread {
+                    if (session == vlcSession && !isFinishing) error.text = getString(R.string.vlc_download, maxOf(pct, 0))
+                }
+            }
+            runOnUiThread {
+                if (session != vlcSession || isFinishing || isDestroyed) return@runOnUiThread
+                error.visibility = View.GONE
+                if (ok) playVlc() else vlcFailed()
+            }
+        }.start()
     }
 
     private fun playVlc() {
@@ -687,6 +704,7 @@ class PlayerActivity : AppCompatActivity() {
         val session = vlcSession
         vlcPlayed = false
         try {
+            if (!VlcLib.load(this)) { vlcFailed(); return }
             val lib = libVlc ?: org.videolan.libvlc.LibVLC(
                 this, arrayListOf("--network-caching=3000", "--http-reconnect", "--no-stats", "--audio-time-stretch")
             ).also { libVlc = it }
