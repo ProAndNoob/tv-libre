@@ -33,3 +33,16 @@ class VlcLibTest {
         )
     }
 }
+
+class CleanupTest {
+    @Test
+    fun onlyOldFilesAreListed() {
+        val d = kotlin.io.path.createTempDirectory("c").toFile()
+        val old = File(d, "old.apk").apply { writeText("x"); setLastModified(1_000) }
+        val fresh = File(d, "new.apk").apply { writeText("x") }
+        val got = Cleanup.oldFiles(d, System.currentTimeMillis() - 600_000)
+        assertEquals(listOf(old), got)
+        assertFalse(got.contains(fresh))
+        d.deleteRecursively()
+    }
+}
