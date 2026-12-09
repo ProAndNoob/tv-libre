@@ -80,9 +80,10 @@ android {
 
     buildTypes {
         release {
-            // Code et ressources inutilisés retirés (R8) : APK plus léger.
-            isMinifyEnabled = true
-            isShrinkResources = true
+            // R8 coupé : la 2.6 réduite par R8 ne s'ouvrait plus sur la box. L'APK reste léger
+            // grâce au moteur VLC téléchargé à part.
+            isMinifyEnabled = false
+            isShrinkResources = false
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
         }
     }
