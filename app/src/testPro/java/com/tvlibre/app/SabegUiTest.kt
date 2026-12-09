@@ -140,8 +140,8 @@ class SabegUiTest {
             KeyEvent.KEYCODE_LAST_CHANNEL,
         ).forEach { k -> a.dispatchKeyEvent(KeyEvent(KeyEvent.ACTION_DOWN, k)); a.dispatchKeyEvent(KeyEvent(KeyEvent.ACTION_UP, k)); idle(100); closeAll() }
         // Numéro de chaîne tapé : 3 -> 3e chaîne.
-        a.back(); a.back(); idle()
         closeAll()
+        if (a.menuPanel.visibility == View.VISIBLE) a.back()
         a.dispatchKeyEvent(KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_3)); idle(2_000)
         assertEquals(a.all[2].url, a.playing?.url)
         a.dispatchKeyEvent(KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_MENU)); idle(); closeAll()

@@ -31,7 +31,8 @@ jobs:
           set +e
           ./gradlew testProDebugUnitTest --info > pro-tests.log 2>&1
           code=$?
-          grep -E "^e: |Boutons essayés|FAILED|What went wrong" pro-tests.log | head -60
+          grep -E "^e: |Boutons essayés|FAILED" pro-tests.log | head -60
+          grep -A12 "What went wrong" pro-tests.log | head -40
           exit $code
 
       - name: Échecs des tests (détail)
