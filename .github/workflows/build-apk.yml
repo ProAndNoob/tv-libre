@@ -78,24 +78,6 @@ jobs:
           echo "::notice title=Taille M'toussa TV::$(du -h $p | cut -f1) ($(stat -c %s $p) octets)"
           unzip -lv $f | sort -k3 -n -r | head -8 | awk '{print "::notice title=Fichier::" $8 " brut=" $1 " compressé=" $3}'
 
-      # Moteur VLC hors APK : téléchargé une seule fois par l'appli (VlcLib.kt). Publié une
-      # fois par version de VLC, jamais supprimé (les appareils le gardent).
-      - name: Moteur VLC (téléchargement à part)
-        run: |
-          v=$(grep -oP 'libvlc-all:\K[0-9.]+' app/build.gradle.kts)
-          grep -q "VERSION = \"$v\"" app/src/main/java/com/tvlibre/app/VlcLib.kt || { echo "::error::VlcLib.VERSION différent de libvlc-all $v"; exit 1; }
-          mkdir -p vlcpkg && cd vlcpkg
-          curl -sSfL -o vlc.aar "https://repo1.maven.org/maven2/org/videolan/android/libvlc-all/$v/libvlc-all-$v.aar"
-          unzip -q -j vlc.aar "jni/armeabi-v7a/libvlc.so" "jni/armeabi-v7a/libvlcjni.so"
-          zip -9 -q "libvlc-$v-armeabi-v7a.zip" libvlc.so libvlcjni.so
-          echo "::notice title=Moteur VLC::$(du -h libvlc-$v-armeabi-v7a.zip | cut -f1)"
-          if [ "${{ github.event_name }}" != "pull_request" ]; then
-            gh release view vlc >/dev/null 2>&1 || gh release create vlc --title "Moteur VLC (TV Libre / M'toussa TV)" --notes "Téléchargé une seule fois par l'appli. Ne pas supprimer."
-            gh release upload vlc "libvlc-$v-armeabi-v7a.zip" || echo "déjà en ligne"
-          fi
-        env:
-          GH_TOKEN: ${{ github.token }}
-
       - name: Vérifier la version Play Store (sans signature)
         run: ./gradlew bundlePlayRelease
 
@@ -106,11 +88,94 @@ jobs:
             app/build/outputs/apk/direct/release/*.apk
             app/build/outputs/apk/pro/release/*.apk
 
+
+
+  # Essai sur un vrai Android (émulateur) avant toute publication : l'APK est installé
+  # PAR-DESSUS la version en ligne (comme avec Downloader), puis ouvert. S'il plante, rien
+  # n'est publié et le journal du plantage est affiché.
+  essai:
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: TVLibre-apk
+          path: apk
+
+      - name: Activer KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+
+      - name: Versions en ligne (comme Downloader)
+        run: |
+          curl -sSfL -o online-tvlibre.apk https://github.com/ProAndNoob/tv-libre/releases/download/latest/TVLibre.apk || true
+          curl -sSfL -o online-lecteur.apk https://github.com/ProAndNoob/tv-libre/releases/download/lecteur/Lecteur.apk || true
+          find apk -name "*.apk"
+          cat > essai.sh <<'SH'
+          set -u
+          fail=0
+          adb wait-for-device
+          adb shell settings put global package_verifier_enable 0 || true
+          # Ouvre l'appli 25 s ; échec si elle plante ou n'est plus au premier plan.
+          ouvrir() {
+            pkg=$1; label=$2
+            adb logcat -b all -c
+            adb shell monkey -p "$pkg" -c android.intent.category.LAUNCHER 1 >/dev/null 2>&1
+            sleep 25
+            adb logcat -d -b crash > crash.txt 2>/dev/null || true
+            adb logcat -d | grep -E "AndroidRuntime|FATAL|$pkg" | tail -80 > log.txt
+            pid=$(adb shell pidof "$pkg" | tr -d '\r')
+            top=$(adb shell dumpsys activity activities | grep -m1 -E "topResumedActivity|mResumedActivity" | tr -d '\r')
+            if [ -s crash.txt ] || [ -z "$pid" ] || ! echo "$top" | grep -q "$pkg"; then
+              echo "::error title=$label ne s'ouvre pas::pid=$pid top=$top"
+              cat crash.txt; tail -60 log.txt
+              return 1
+            fi
+            echo "::notice title=$label::s'ouvre (pid $pid)"
+            return 0
+          }
+          for pair in "online-tvlibre.apk apk/direct/release/app-direct-release.apk com.tvlibre.app TV_Libre" "online-lecteur.apk apk/pro/release/app-pro-release.apk com.tvlibre.player Mtoussa_TV"; do
+            set -- $pair
+            if [ -s "$1" ]; then
+              adb install -r "$1" && { ouvrir "$3" "$4 (version en ligne)" || echo "::warning::La version en ligne de $4 ne s'ouvre pas (diagnostic ci-dessus)"; }
+            fi
+            adb install -r "$2" || { echo "::error title=$4::installation par-dessus refusée"; fail=1; continue; }
+            ouvrir "$3" "$4 (nouvelle version)" || fail=1
+            adb shell am force-stop "$3"
+            ouvrir "$3" "$4 (2e ouverture)" || fail=1
+          done
+          exit $fail
+          SH
+
+      - name: Ouvrir les applis sur Android TV (émulateur)
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 30
+          target: google_apis
+          arch: x86_64
+          disable-animations: true
+          emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim
+          script: bash essai.sh
+
+  publier:
+    needs: [build, essai]
+    if: github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: TVLibre-apk
+          path: apk
+
       # Publie l'APK dans « Releases » : lien direct à ouvrir sur le téléphone.
       - name: Publier l'APK
         if: github.event_name != 'pull_request'
         run: |
-          cp app/build/outputs/apk/direct/release/app-direct-release.apk TVLibre.apk
+          cp apk/direct/release/app-direct-release.apk TVLibre.apk
           # version.txt : lu par l'appli au démarrage pour proposer la mise à jour.
           grep -oP 'versionCode = \K[0-9]+' app/build.gradle.kts > version.txt
           gh release delete latest --yes --cleanup-tag || true
@@ -123,7 +188,7 @@ jobs:
         if: github.event_name != 'pull_request'
         run: |
           mkdir -p lecteur
-          cp app/build/outputs/apk/pro/release/app-pro-release.apk lecteur/Lecteur.apk
+          cp apk/pro/release/app-pro-release.apk lecteur/Lecteur.apk
           awk '/create\("pro"\)/{p=1} p && /versionCode =/{print $3; exit}' app/build.gradle.kts > lecteur/version.txt
           gh release delete lecteur --yes --cleanup-tag || true
           gh release create lecteur lecteur/Lecteur.apk lecteur/version.txt --title "M'toussa TV (dernière version)" --notes "Télécharge Lecteur.apk et ouvre-le sur ta box ou ton téléphone Android."

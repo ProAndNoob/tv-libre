@@ -97,8 +97,6 @@ class MainActivity : AppCompatActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         setContentView(R.layout.activity_main)
-        // Liste TiviMate gardée à jour sur la box (si déjà envoyée une fois).
-        if (prefs.tivimateAuto) TiviMateService.start(applicationContext)
         // Animation d'ouverture (télés, foot, « TV Libre »), seulement au lancement ; une touche la passe.
         if (savedInstanceState == null) {
             splash = SplashView(this) { splash?.let { (it.parent as? android.view.ViewGroup)?.removeView(it) }; splash = null; home?.focusFirst() }
@@ -115,6 +113,9 @@ class MainActivity : AppCompatActivity() {
             insets
         }
         prefs = Prefs(this)
+        // Liste TiviMate gardée à jour sur la box (si déjà envoyée une fois). Après « prefs » :
+        // avant, l'appli se fermait aussitôt ouverte (bug de la 2.5 à la 2.7).
+        if (prefs.tivimateAuto) TiviMateService.start(applicationContext)
         Quality.mode = prefs.quality
         Quality.both = true // chaque chaîne en SD et en HD quand les deux existent
 

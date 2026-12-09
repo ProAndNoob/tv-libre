@@ -11,8 +11,8 @@ android {
         applicationId = "com.tvlibre.app"
         minSdk = 21
         targetSdk = 36
-        versionCode = 42
-        versionName = "2.7"
+        versionCode = 43
+        versionName = "2.8"
         // Moteur VLC en version ARM 32 bits seulement (APK ~2 fois plus léger) : elle tourne aussi
         // sur presque tous les appareils 64 bits (Fire TV, box, téléphones).
         ndk { abiFilters += listOf("armeabi-v7a") }
@@ -53,8 +53,8 @@ android {
         create("pro") {
             dimension = "store"
             applicationId = "com.tvlibre.player"
-            versionCode = 3
-            versionName = "1.2"
+            versionCode = 4
+            versionName = "1.3"
             buildConfigField("boolean", "WITH_PRESETS", "true")
             signingConfig = signingConfigs.getByName(if (uploadKeystore != null) "upload" else "debug")
         }
@@ -73,18 +73,14 @@ android {
             // Bibliothèques compressées dans l'APK : fichier à télécharger bien plus petit.
             useLegacyPackaging = true
             // Moteur VLC (~20 Mo) hors de l'APK : téléchargé une seule fois par l'appli (VlcLib),
-            // release GitHub « vlc ». APK et mises à jour passent de ~29 Mo à quelques Mo.
+            // release GitHub « vlc ».
             excludes += listOf("**/libvlc.so", "**/libvlcjni.so")
         }
     }
 
     buildTypes {
         release {
-            // R8 coupé : la 2.6 réduite par R8 ne s'ouvrait plus sur la box. L'APK reste léger
-            // grâce au moteur VLC téléchargé à part.
             isMinifyEnabled = false
-            isShrinkResources = false
-            proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
         }
     }
     testOptions {
