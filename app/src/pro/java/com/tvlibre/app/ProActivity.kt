@@ -30,6 +30,7 @@ import androidx.media3.ui.AspectRatioFrameLayout
 import androidx.media3.ui.PlayerView
 import coil.load
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
@@ -155,6 +156,8 @@ class ProActivity : AppCompatActivity() {
 
     /** Après l'ouverture (et l'activation) : dernière chaîne, ou la liste. */
     private fun start() {
+        // Tout ce que j'ai dans TV Libre (serveurs, Xtream, playlists, mes liens) arrive tout seul.
+        importAll(silent = true)
         val last = prefs.lastChannel?.let { l -> all.firstOrNull { it.url == l.url } }
         when {
             intent.getStringExtra(EXTRA_OPEN) == "recordings" -> recordings()
@@ -246,7 +249,7 @@ class ProActivity : AppCompatActivity() {
 
     /** Toutes les 30 min : playlists à mettre à jour (selon le réglage de chacune). */
     private val autoRefresh = object : Runnable {
-        override fun run() { refreshPlaylists(force = false); handler.postDelayed(this, 30 * 60_000L) }
+        override fun run() { importAll(silent = true); handler.postDelayed(this, 30 * 60_000L) }
     }
 
     /** Horloge, avancement des émissions, contrôle adulte (toutes les 20 s). */
@@ -813,13 +816,16 @@ class ProActivity : AppCompatActivity() {
             p.enabled && (only == null || p.id == only) &&
                 (force || store.loadedAt(p.id) == 0L || (p.autoHours > 0 && now - store.loadedAt(p.id) > p.autoHours * 3_600_000L))
         }
-        if (due.isEmpty()) { refreshEpg(false); return }
+        if (due.isEmpty()) { refreshEpg(false); afterLoad?.let { afterLoad = null; it() }; return }
         loading = true
         if (all.isEmpty()) showMessage("Chargement des chaînes…")
         lifecycleScope.launch {
             val errors = mutableListOf<String>()
-            for (p in due) {
-                val r = withContext(Dispatchers.IO) { runCatching { load(p).also { if (it.isNotEmpty()) store.saveCache(p.id, it) } } }
+            // Plusieurs serveurs en même temps (des centaines possibles) : un serveur lent ne bloque pas les autres.
+            for (chunk in due.chunked(6)) {
+              val results = chunk.map { p -> p to async(Dispatchers.IO) { runCatching { load(p).also { if (it.isNotEmpty()) store.saveCache(p.id, it) } } } }
+              for ((p, job) in results) {
+                val r = job.await()
                 r.onSuccess { list ->
                     if (list.isNotEmpty()) lists[p.id] = list
                     else if (lists[p.id].isNullOrEmpty()) errors += "${p.name} : aucune chaîne"
@@ -827,10 +833,12 @@ class ProActivity : AppCompatActivity() {
                     // TV Libre pas ouverte sur la box : on garde la copie, sans alerte.
                     if (p.url != ProStore.TV_LIBRE_LOCAL || lists[p.id].isNullOrEmpty() && force) errors += "${p.name} : ${e.message ?: e.javaClass.simpleName}"
                 }
+              }
                 if (isFinishing) return@launch
             }
             refreshAll {
                 loading = false
+                if (pending.isEmpty()) afterLoad?.let { afterLoad = null; it() }
                 if (message.text.startsWith("Chargement") || message.text.startsWith("Aucune")) message.visibility = View.GONE
                 if (errors.isNotEmpty() && force) showMessage(errors.joinToString("\n").take(400), 6000)
                 else if (all.isEmpty() && listPanel.visibility == View.VISIBLE) showMessage("Aucune chaîne.\nMenu ☰ > Playlists > ➕ pour ajouter un lien.")
@@ -1340,11 +1348,49 @@ class ProActivity : AppCompatActivity() {
 
     private fun importMenu() {
         dialog("📥 Importer", listOf(
-            "📺 Toutes mes chaînes de TV Libre (cette box)" to { importTvLibre() },
+            "📺 Tout importer de TV Libre (serveurs, Xtream, playlists, mes liens)" to { importAll(silent = false) },
             "💾 Sauvegarde TiviMate (ou autre lecteur)" to { pickForBackup = true; pickFile.launch(arrayOf("*/*")) },
             "🔗 Lien de ma liste TiviMate" to { addPlaylist() },
             "📄 Fichier M3U de l'appareil" to { pickForBackup = false; pickFile.launch(arrayOf("*/*")) },
         ))
+    }
+
+    /** Lit tout ce que j'ai ajouté dans TV Libre sur cet appareil (null : TV Libre absente ou ancienne). */
+    private fun readTvLibre(): Transfer.Data? = runCatching {
+        contentResolver.openInputStream(Uri.parse(Transfer.URI))?.use { Transfer.decode(it.readBytes().toString(Charsets.UTF_8)) }
+    }.getOrNull()
+
+    /** À faire une fois toutes les playlists chargées. */
+    private var afterLoad: (() -> Unit)? = null
+
+    /**
+     * Importe d'un coup tous mes serveurs, codes Xtream, playlists, mes liens et mes playlists 📝
+     * de TV Libre. Fait à chaque ouverture et toutes les 30 min : un ajout dans TV Libre arrive ici.
+     */
+    private fun importAll(silent: Boolean) {
+        lifecycleScope.launch {
+            val d = withContext(Dispatchers.IO) { readTvLibre() }
+            if (isFinishing) return@launch
+            if (d == null) {
+                if (silent) refreshPlaylists(force = false) else importTvLibre()
+                return@launch
+            }
+            val m = withContext(Dispatchers.IO) { store.merge(d) }
+            if (m.added > 0 || m.filesUpdated > 0) {
+                Toast.makeText(this@ProActivity, "📺 TV Libre : ${m.added} serveurs / playlists ajoutés. Chargement…", Toast.LENGTH_LONG).show()
+            }
+            if (!silent) {
+                showMessage("TV Libre : ${d.playlists.size + d.files.size} sources. Chargement des chaînes…", 8000)
+                afterLoad = {
+                    AlertDialog.Builder(this@ProActivity)
+                        .setTitle("✅ TV Libre importée")
+                        .setMessage("${d.playlists.size} serveurs et playlists, ${d.files.size} listes (mes liens, 📝).\n" +
+                            "M'toussa TV : ${store.playlists.count { it.enabled }} playlists, ${all.size} chaînes.")
+                        .setPositiveButton(R.string.ok, null).show()
+                }
+            }
+            refreshPlaylists(force = false)
+        }
     }
 
     /** TV Libre met toutes ses chaînes (et serveurs) à disposition sur la box : 127.0.0.1:8089. */
