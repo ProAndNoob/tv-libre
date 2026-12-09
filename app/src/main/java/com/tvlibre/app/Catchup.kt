@@ -52,7 +52,9 @@ object Catchup {
         }
     }
 
-    private val token = Regex("""\$?\{([a-z]+)(?::([^}]*))?}""", RegexOption.IGNORE_CASE)
+    // « } » échappé : Android (ICU) refuse une accolade seule, contrairement à Java sur ordinateur
+    // (sinon M'toussa TV se fermait dès l'affichage de la liste des chaînes).
+    private val token = Regex("""\$?\{([a-z]+)(?::([^\}]*))?\}""", RegexOption.IGNORE_CASE)
 
     /**
      * Remplit un modèle : {utc} {start} {utcend} {end} {lutc} {now} {timestamp} {offset} {duration}
