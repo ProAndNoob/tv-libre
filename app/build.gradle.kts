@@ -129,6 +129,8 @@ dependencies {
 val robolectricJars: Configuration by configurations.creating
 dependencies {
     robolectricJars("org.robolectric:android-all-instrumented:14-robolectric-10818077-i7")
+    // Lu aussi par Robolectric (dernier Android connu) pour charger l'appli.
+    robolectricJars("org.robolectric:android-all-instrumented:15-robolectric-12650502-i7")
 }
 val robolectricDir = layout.buildDirectory.dir("robolectric-jars")
 val copyRobolectric by tasks.registering(Copy::class) {
