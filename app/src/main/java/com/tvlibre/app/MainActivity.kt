@@ -87,6 +87,9 @@ class MainActivity : AppCompatActivity() {
         private const val RELEASE = "https://github.com/ProAndNoob/tv-libre/releases/download/latest"
         const val UPDATE_VERSION_URL = "$RELEASE/version.txt"
         const val UPDATE_APK_URL = "$RELEASE/TVLibre.apk"
+        /** M'toussa TV : appli sœur, installée depuis TV Libre en un bouton. */
+        const val MTOUSSA_APK_URL = "https://github.com/ProAndNoob/tv-libre/releases/download/lecteur/Lecteur.apk"
+        const val MTOUSSA_PACKAGE = "com.tvlibre.player"
         /** Toutes mes playlists réunies en une liste, rangée par catégorie. */
         const val ALL_MINE = "mes-playlists-toutes"
     }
@@ -94,8 +97,6 @@ class MainActivity : AppCompatActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         setContentView(R.layout.activity_main)
-        // Liste TiviMate gardée à jour sur la box (si déjà envoyée une fois).
-        if (prefs.tivimateAuto) TiviMateService.start(applicationContext)
         // Animation d'ouverture (télés, foot, « TV Libre »), seulement au lancement ; une touche la passe.
         if (savedInstanceState == null) {
             splash = SplashView(this) { splash?.let { (it.parent as? android.view.ViewGroup)?.removeView(it) }; splash = null; home?.focusFirst() }
@@ -112,6 +113,9 @@ class MainActivity : AppCompatActivity() {
             insets
         }
         prefs = Prefs(this)
+        // Liste TiviMate gardée à jour sur la box (si déjà envoyée une fois). Après « prefs » :
+        // avant, l'appli se fermait aussitôt ouverte (bug de la 2.5 à la 2.7).
+        if (prefs.tivimateAuto) TiviMateService.start(applicationContext)
         Quality.mode = prefs.quality
         Quality.both = true // chaque chaîne en SD et en HD quand les deux existent
 
@@ -229,7 +233,8 @@ class MainActivity : AppCompatActivity() {
                     .showSoftInput(search, android.view.inputmethod.InputMethodManager.SHOW_IMPLICIT)
             }),
             HomeView.Tile("⚙", getString(R.string.home_settings), { settings() }),
-        )
+        ) + (if (BuildConfig.APPLICATION_ID == "com.tvlibre.app" && BuildConfig.WITH_PRESETS)
+            listOf(HomeView.Tile("📲", mtoussaLabel(), { mtoussa() })) else emptyList())
         shelvesShown = VodShelves.encode(prefs.vodShelves)
         val v = HomeView(this, playlistTitle(), tiles)
         home = v
@@ -273,85 +278,25 @@ class MainActivity : AppCompatActivity() {
      * pourcentage) puis ouvre l'installateur d'Android. Elle s'installe par-dessus : chaînes,
      * favoris et playlists sont gardés. Sans navigateur ni Downloader.
      */
-    /** Retour du réglage « installer des applis » : la mise à jour reprend toute seule. */
-    private var updateAfterPermission = false
-
-    private fun installUpdate() {
-        // Android 8+ : autoriser une seule fois TV Libre à installer des applis.
-        if (android.os.Build.VERSION.SDK_INT >= 26 && !packageManager.canRequestPackageInstalls()) {
-            Toast.makeText(this, R.string.update_allow, Toast.LENGTH_LONG).show()
-            updateAfterPermission = true
-            try {
-                startActivity(Intent(android.provider.Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:$packageName")))
-            } catch (e: Exception) {
-                fallbackUpdate()
-            }
-            return
+    /** M'toussa TV déjà là : on l'ouvre ; sinon on la télécharge et on l'installe. */
+    private fun mtoussa() {
+        val launch = packageManager.getLeanbackLaunchIntentForPackage(MTOUSSA_PACKAGE)
+            ?: packageManager.getLaunchIntentForPackage(MTOUSSA_PACKAGE)
+        if (launch != null) {
+            try { startActivity(launch); return } catch (_: Exception) {}
         }
-        val progress = AlertDialog.Builder(this)
-            .setTitle(R.string.update_title)
-            .setMessage(getString(R.string.update_progress, 0))
-            .setCancelable(false)
-            .show()
-        lifecycleScope.launch {
-            val file = withContext(Dispatchers.IO) {
-                runCatching {
-                    val dir = java.io.File(cacheDir, "updates").apply { mkdirs() }
-                    val out = java.io.File(dir, "TVLibre.apk")
-                    val conn = (URL(UPDATE_APK_URL).openConnection() as HttpURLConnection).apply {
-                        connectTimeout = 15_000
-                        readTimeout = 30_000
-                        instanceFollowRedirects = true
-                        setRequestProperty("User-Agent", StreamUrl.USER_AGENT)
-                    }
-                    try {
-                        if (conn.responseCode !in 200..299) throw Exception("HTTP ${conn.responseCode}")
-                        val total = conn.contentLengthLong
-                        conn.inputStream.use { input ->
-                            out.outputStream().use { o ->
-                                val buf = ByteArray(65536)
-                                var done = 0L
-                                var shown = -1
-                                while (true) {
-                                    val n = input.read(buf); if (n < 0) break
-                                    o.write(buf, 0, n); done += n
-                                    val pct = if (total > 0) (done * 100 / total).toInt() else -1
-                                    if (pct != shown && pct >= 0) {
-                                        shown = pct
-                                        withContext(Dispatchers.Main) { progress.setMessage(getString(R.string.update_progress, pct)) }
-                                    }
-                                }
-                            }
-                        }
-                    } finally {
-                        conn.disconnect()
-                    }
-                    out
-                }.getOrNull()
-            }
-            progress.dismiss()
-            if (file == null || file.length() < 1_000_000) { fallbackUpdate(); return@launch }
-            try {
-                val uri = androidx.core.content.FileProvider.getUriForFile(this@MainActivity, "$packageName.files", file)
-                startActivity(
-                    Intent(Intent.ACTION_VIEW)
-                        .setDataAndType(uri, "application/vnd.android.package-archive")
-                        .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
-                )
-            } catch (e: Exception) {
-                fallbackUpdate()
-            }
-        }
+        installUpdate(MTOUSSA_APK_URL)
     }
 
-    /** Si l'installation directe échoue : navigateur, sinon le code Downloader. */
-    private fun fallbackUpdate() {
-        try {
-            startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(UPDATE_APK_URL)))
-        } catch (e: Exception) {
-            Toast.makeText(this, R.string.update_no_browser, Toast.LENGTH_LONG).show()
-        }
+    private fun mtoussaLabel(): String = getString(
+        if (packageManager.getLaunchIntentForPackage(MTOUSSA_PACKAGE) != null ||
+            packageManager.getLeanbackLaunchIntentForPackage(MTOUSSA_PACKAGE) != null) R.string.mtoussa_open else R.string.mtoussa_install
+    )
+
+    private fun installUpdate(apkUrl: String = UPDATE_APK_URL) {
+        AppInstaller.install(this, apkUrl, if (apkUrl == UPDATE_APK_URL) "TV Libre" else "M'toussa TV")
     }
+
 
     /** [key] : id d'une playlist proposée, ou URL personnalisée. */
     private fun load(key: String) {
@@ -717,7 +662,7 @@ class MainActivity : AppCompatActivity() {
             getString(R.string.set_sort, getString(if (prefs.sortAz) R.string.sort_az else R.string.sort_list)),
             getString(R.string.tivimate),
             getString(R.string.tm_auto, onOff(prefs.tivimateAuto)),
-        )
+        ) + (if (BuildConfig.APPLICATION_ID == "com.tvlibre.app" && BuildConfig.WITH_PRESETS) listOf("📲 " + mtoussaLabel()) else emptyList())
         AlertDialog.Builder(this)
             .setTitle(R.string.settings)
             .setItems(items.toTypedArray()) { _, i ->
@@ -729,6 +674,7 @@ class MainActivity : AppCompatActivity() {
                     4 -> { prefs.autoPlayLast = !prefs.autoPlayLast; settings() }
                     5 -> { prefs.sortAz = !prefs.sortAz; applyFilter(); settings() }
                     6 -> exportTiviMate()
+                    8 -> mtoussa()
                     else -> {
                         prefs.tivimateAuto = !prefs.tivimateAuto
                         if (prefs.tivimateAuto) TiviMateService.start(applicationContext)
@@ -1292,10 +1238,7 @@ class MainActivity : AppCompatActivity() {
 
     override fun onResume() {
         super.onResume()
-        if (updateAfterPermission && (android.os.Build.VERSION.SDK_INT < 26 || packageManager.canRequestPackageInstalls())) {
-            updateAfterPermission = false
-            installUpdate()
-        }
+        AppInstaller.resume(this)
         if (home != null && shelvesShown != VodShelves.encode(prefs.vodShelves)) { hideHome(); showHome() }
         seedGiftDedication()
         showSignatures(this, prefs.dedication, prefs.dedicationAr)

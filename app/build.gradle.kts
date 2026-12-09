@@ -72,6 +72,9 @@ android {
             pickFirsts += "**/libc++_shared.so"
             // Bibliothèques compressées dans l'APK : fichier à télécharger bien plus petit.
             useLegacyPackaging = true
+            // Moteur VLC (~20 Mo) hors de l'APK : téléchargé une seule fois par l'appli (VlcLib),
+            // release GitHub « vlc ».
+            excludes += listOf("**/libvlc.so", "**/libvlcjni.so")
         }
     }
 

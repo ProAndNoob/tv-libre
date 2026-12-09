@@ -239,7 +239,7 @@ class ProActivity : AppCompatActivity() {
         if (resumedOnce && engine.channel == null && resumeOnReturn) playing?.let { if (!isLockedFor(it) && !isAdultNow(it)) engine.play(it) }
         resumeOnReturn = false
         resumedOnce = true
-        if (updateAfterPermission) { updateAfterPermission = false; installUpdate() }
+        AppInstaller.resume(this)
     }
 
     /** Toutes les 30 min : playlists à mettre à jour (selon le réglage de chacune). */
@@ -497,15 +497,20 @@ class ProActivity : AppCompatActivity() {
         if (!introFinished) { (splash as IntroView).skip(); return true }
         val overlay = listPanel.visibility == View.VISIBLE || menuPanel.visibility == View.VISIBLE
         // Chiffres : aller au numéro de chaîne.
-        if (k in KeyEvent.KEYCODE_0..KeyEvent.KEYCODE_9 && menuPanel.visibility != View.VISIBLE) {
-            typed = (typed + (k - KeyEvent.KEYCODE_0)).takeLast(5)
+        val digit = when (k) {
+            in KeyEvent.KEYCODE_0..KeyEvent.KEYCODE_9 -> k - KeyEvent.KEYCODE_0
+            in KeyEvent.KEYCODE_NUMPAD_0..KeyEvent.KEYCODE_NUMPAD_9 -> k - KeyEvent.KEYCODE_NUMPAD_0
+            else -> -1
+        }
+        if (digit >= 0 && menuPanel.visibility != View.VISIBLE) {
+            typed = (typed + digit).takeLast(5)
             numberBox.text = typed; numberBox.visibility = View.VISIBLE
             handler.removeCallbacks(goTyped); handler.postDelayed(goTyped, 1500)
             return true
         }
         when (k) {
-            KeyEvent.KEYCODE_CHANNEL_UP, KeyEvent.KEYCODE_PAGE_UP -> if (!overlay) { zap(+1); return true }
-            KeyEvent.KEYCODE_CHANNEL_DOWN, KeyEvent.KEYCODE_PAGE_DOWN -> if (!overlay) { zap(-1); return true }
+            KeyEvent.KEYCODE_CHANNEL_UP, KeyEvent.KEYCODE_PAGE_UP, KeyEvent.KEYCODE_MEDIA_NEXT -> if (!overlay) { zap(+1); return true }
+            KeyEvent.KEYCODE_CHANNEL_DOWN, KeyEvent.KEYCODE_PAGE_DOWN, KeyEvent.KEYCODE_MEDIA_PREVIOUS -> if (!overlay) { zap(-1); return true }
             KeyEvent.KEYCODE_LAST_CHANNEL -> { previous?.let { play(it) }; return true }
             KeyEvent.KEYCODE_GUIDE -> { openGuide(); return true }
             KeyEvent.KEYCODE_INFO -> { if (!overlay) { showInfo(8000); return true } }
@@ -1530,7 +1535,6 @@ class ProActivity : AppCompatActivity() {
 
     // ---------- Mise à jour de l'appli ----------
 
-    private var updateAfterPermission = false
 
     private fun checkForUpdate(manual: Boolean = false) {
         lifecycleScope.launch {
@@ -1547,54 +1551,6 @@ class ProActivity : AppCompatActivity() {
         }
     }
 
-    private fun installUpdate() {
-        if (android.os.Build.VERSION.SDK_INT >= 26 && !packageManager.canRequestPackageInstalls()) {
-            Toast.makeText(this, "Autorise M'toussa TV à installer la mise à jour, puis reviens.", Toast.LENGTH_LONG).show()
-            updateAfterPermission = true
-            try { startActivity(Intent(android.provider.Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:$packageName"))) }
-            catch (e: Exception) { openUpdateInBrowser() }
-            return
-        }
-        showMessage("Téléchargement de la mise à jour… 0 %")
-        lifecycleScope.launch {
-            val file = withContext(Dispatchers.IO) {
-                runCatching {
-                    val dir = File(cacheDir, "updates").apply { mkdirs() }
-                    val out = File(dir, "Lecteur.apk")
-                    val conn = (java.net.URL(UPDATE_APK_URL).openConnection() as java.net.HttpURLConnection).apply {
-                        connectTimeout = 15_000; readTimeout = 30_000; instanceFollowRedirects = true
-                        setRequestProperty("User-Agent", StreamUrl.USER_AGENT)
-                    }
-                    try {
-                        if (conn.responseCode !in 200..299) throw Exception("HTTP ${conn.responseCode}")
-                        val total = conn.contentLengthLong
-                        conn.inputStream.use { input ->
-                            out.outputStream().use { o ->
-                                val buf = ByteArray(65536); var done = 0L; var shown = -1
-                                while (true) {
-                                    val n = input.read(buf); if (n < 0) break
-                                    o.write(buf, 0, n); done += n
-                                    val pct = if (total > 0) (done * 100 / total).toInt() else -1
-                                    if (pct != shown && pct >= 0) { shown = pct; withContext(Dispatchers.Main) { message.text = "Téléchargement de la mise à jour… $pct %" } }
-                                }
-                            }
-                        }
-                    } finally { conn.disconnect() }
-                    out
-                }.getOrNull()
-            }
-            message.visibility = View.GONE
-            if (file == null || file.length() < 1_000_000) { openUpdateInBrowser(); return@launch }
-            try {
-                val uri = androidx.core.content.FileProvider.getUriForFile(this@ProActivity, "$packageName.files", file)
-                startActivity(Intent(Intent.ACTION_VIEW).setDataAndType(uri, "application/vnd.android.package-archive")
-                    .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK))
-            } catch (e: Exception) { openUpdateInBrowser() }
-        }
-    }
+    private fun installUpdate() = AppInstaller.install(this, UPDATE_APK_URL, "M'toussa TV")
 
-    private fun openUpdateInBrowser() {
-        try { startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(UPDATE_APK_URL))) }
-        catch (e: Exception) { Toast.makeText(this, UPDATE_APK_URL, Toast.LENGTH_LONG).show() }
-    }
 }
