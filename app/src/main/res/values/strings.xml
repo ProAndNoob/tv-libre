@@ -254,4 +254,7 @@
     <string name="tm_channel">Liste TiviMate</string>
     <string name="tm_running">Toutes mes chaînes à jour pour TiviMate</string>
     <string name="tm_auto">📤 TiviMate à jour tout seul : %1$s</string>
+    <string name="vlc_download">Moteur VLC : téléchargement (une seule fois)… %1$d %%</string>
+    <string name="mtoussa_install">Installer M\'toussa TV</string>
+    <string name="mtoussa_open">Ouvrir M\'toussa TV</string>
 </resources>

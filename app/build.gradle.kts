@@ -11,8 +11,8 @@ android {
         applicationId = "com.tvlibre.app"
         minSdk = 21
         targetSdk = 36
-        versionCode = 40
-        versionName = "2.5"
+        versionCode = 41
+        versionName = "2.6"
         // Moteur VLC en version ARM 32 bits seulement (APK ~2 fois plus léger) : elle tourne aussi
         // sur presque tous les appareils 64 bits (Fire TV, box, téléphones).
         ndk { abiFilters += listOf("armeabi-v7a") }
@@ -53,8 +53,8 @@ android {
         create("pro") {
             dimension = "store"
             applicationId = "com.tvlibre.player"
-            versionCode = 1
-            versionName = "1.0"
+            versionCode = 2
+            versionName = "1.1"
             buildConfigField("boolean", "WITH_PRESETS", "true")
             signingConfig = signingConfigs.getByName(if (uploadKeystore != null) "upload" else "debug")
         }
@@ -72,12 +72,18 @@ android {
             pickFirsts += "**/libc++_shared.so"
             // Bibliothèques compressées dans l'APK : fichier à télécharger bien plus petit.
             useLegacyPackaging = true
+            // Moteur VLC (~20 Mo) hors de l'APK : téléchargé une seule fois par l'appli (VlcLib),
+            // release GitHub « vlc ». APK et mises à jour passent de ~29 Mo à quelques Mo.
+            excludes += listOf("**/libvlc.so", "**/libvlcjni.so")
         }
     }
 
     buildTypes {
         release {
-            isMinifyEnabled = false
+            // Code et ressources inutilisés retirés (R8) : APK plus léger.
+            isMinifyEnabled = true
+            isShrinkResources = true
+            proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
         }
     }
     testOptions {
@@ -116,4 +122,25 @@ dependencies {
     // M'toussa TV : chaque écran et chaque bouton essayés sur ordinateur (Android simulé).
     testImplementation("org.robolectric:robolectric:4.14.1")
     testImplementation("androidx.test:core:1.6.1")
+}
+
+// Android simulé des tests (Robolectric) : téléchargé par Gradle (cache CI, nouvelles tentatives)
+// plutôt que par Robolectric pendant les tests (Maven Central refuse parfois : 429).
+// Une configuration par version : sinon Gradle n'en garde qu'une (la plus récente).
+val robolectricVersions = listOf("14-robolectric-10818077-i7", "15-robolectric-12650502-i7")
+val robolectricConfigs = robolectricVersions.mapIndexed { i, v ->
+    configurations.create("robolectricJars$i").also { c ->
+        c.isTransitive = false
+        dependencies.add(c.name, "org.robolectric:android-all-instrumented:$v")
+    }
+}
+val robolectricDir = layout.buildDirectory.dir("robolectric-jars")
+val copyRobolectric by tasks.registering(Copy::class) {
+    robolectricConfigs.forEach { from(it) }
+    into(robolectricDir)
+}
+tasks.withType<Test>().configureEach {
+    dependsOn(copyRobolectric)
+    systemProperty("robolectric.offline", "true")
+    systemProperty("robolectric.dependency.dir", robolectricDir.get().asFile.absolutePath)
 }
