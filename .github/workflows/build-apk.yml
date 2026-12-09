@@ -78,24 +78,6 @@ jobs:
           echo "::notice title=Taille M'toussa TV::$(du -h $p | cut -f1) ($(stat -c %s $p) octets)"
           unzip -lv $f | sort -k3 -n -r | head -8 | awk '{print "::notice title=Fichier::" $8 " brut=" $1 " compressé=" $3}'
 
-      # Moteur VLC hors APK : téléchargé une seule fois par l'appli (VlcLib.kt). Publié une
-      # fois par version de VLC, jamais supprimé (les appareils le gardent).
-      - name: Moteur VLC (téléchargement à part)
-        run: |
-          v=$(grep -oP 'libvlc-all:\K[0-9.]+' app/build.gradle.kts)
-          grep -q "VERSION = \"$v\"" app/src/main/java/com/tvlibre/app/VlcLib.kt || { echo "::error::VlcLib.VERSION différent de libvlc-all $v"; exit 1; }
-          mkdir -p vlcpkg && cd vlcpkg
-          curl -sSfL -o vlc.aar "https://repo1.maven.org/maven2/org/videolan/android/libvlc-all/$v/libvlc-all-$v.aar"
-          unzip -q -j vlc.aar "jni/armeabi-v7a/libvlc.so" "jni/armeabi-v7a/libvlcjni.so"
-          zip -9 -q "libvlc-$v-armeabi-v7a.zip" libvlc.so libvlcjni.so
-          echo "::notice title=Moteur VLC::$(du -h libvlc-$v-armeabi-v7a.zip | cut -f1)"
-          if [ "${{ github.event_name }}" != "pull_request" ]; then
-            gh release view vlc >/dev/null 2>&1 || gh release create vlc --title "Moteur VLC (TV Libre / M'toussa TV)" --notes "Téléchargé une seule fois par l'appli. Ne pas supprimer."
-            gh release upload vlc "libvlc-$v-armeabi-v7a.zip" || echo "déjà en ligne"
-          fi
-        env:
-          GH_TOKEN: ${{ github.token }}
-
       - name: Vérifier la version Play Store (sans signature)
         run: ./gradlew bundlePlayRelease
 

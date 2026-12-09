@@ -499,23 +499,6 @@ class PlayerActivity : AppCompatActivity() {
         showControls()
     }
 
-    /**
-     * Touches de chaîne lues avant le lecteur : sinon il les garde pour lui (flèches = barre de
-     * lecture, suivant/précédent = rien) et la télécommande ne change pas de chaîne.
-     */
-    override fun dispatchKeyEvent(event: KeyEvent): Boolean {
-        if (event.action == KeyEvent.ACTION_DOWN && event.keyCode in ZAP_KEYS && onKeyDown(event.keyCode, event)) return true
-        if (event.action == KeyEvent.ACTION_UP && event.keyCode in ZAP_KEYS && list.visibility != View.VISIBLE &&
-            !(event.keyCode == KeyEvent.KEYCODE_DPAD_UP || event.keyCode == KeyEvent.KEYCODE_DPAD_DOWN)) return true
-        return super.dispatchKeyEvent(event)
-    }
-
-    private val ZAP_KEYS = setOf(
-        KeyEvent.KEYCODE_CHANNEL_UP, KeyEvent.KEYCODE_CHANNEL_DOWN, KeyEvent.KEYCODE_PAGE_UP, KeyEvent.KEYCODE_PAGE_DOWN,
-        KeyEvent.KEYCODE_MEDIA_NEXT, KeyEvent.KEYCODE_MEDIA_PREVIOUS, KeyEvent.KEYCODE_DPAD_UP, KeyEvent.KEYCODE_DPAD_DOWN,
-        KeyEvent.KEYCODE_LAST_CHANNEL,
-    ) + (KeyEvent.KEYCODE_0..KeyEvent.KEYCODE_9) + (KeyEvent.KEYCODE_NUMPAD_0..KeyEvent.KEYCODE_NUMPAD_9)
-
     override fun onKeyDown(keyCode: Int, event: KeyEvent?): Boolean {
         if (keyCode == KeyEvent.KEYCODE_MENU) { toggleList(); return true }
         if (keyCode == KeyEvent.KEYCODE_GUIDE || keyCode == KeyEvent.KEYCODE_TV_DATA_SERVICE) { openGuide(); return true }
@@ -531,8 +514,8 @@ class PlayerActivity : AppCompatActivity() {
         // Liste ouverte : les flèches de la télécommande servent à choisir dans la liste.
         if (list.visibility == View.VISIBLE) return super.onKeyDown(keyCode, event)
         when (keyCode) {
-            KeyEvent.KEYCODE_CHANNEL_UP, KeyEvent.KEYCODE_PAGE_UP, KeyEvent.KEYCODE_MEDIA_NEXT -> { zap(1); return true }
-            KeyEvent.KEYCODE_CHANNEL_DOWN, KeyEvent.KEYCODE_PAGE_DOWN, KeyEvent.KEYCODE_MEDIA_PREVIOUS -> { zap(-1); return true }
+            KeyEvent.KEYCODE_CHANNEL_UP -> { zap(1); return true }
+            KeyEvent.KEYCODE_CHANNEL_DOWN -> { zap(-1); return true }
             KeyEvent.KEYCODE_DPAD_LEFT -> if (!playerView.isControllerFullyVisible) { showList(); return true }
             KeyEvent.KEYCODE_DPAD_UP -> if (!playerView.isControllerFullyVisible) { zap(-1); return true }
             KeyEvent.KEYCODE_DPAD_DOWN -> if (!playerView.isControllerFullyVisible) { zap(1); return true }
@@ -695,24 +678,7 @@ class PlayerActivity : AppCompatActivity() {
         vlcAlt = 0
         vlcReconnects = 0
         error.visibility = View.GONE
-        if (!VlcLib.supported()) { vlcFailed(); return }
-        if (VlcLib.ready(this)) { playVlc(); return }
-        // Moteur VLC pas encore là : téléchargé une seule fois (~20 Mo), puis gardé.
-        val session = vlcSession
-        error.text = getString(R.string.vlc_download, 0)
-        error.visibility = View.VISIBLE
-        Thread {
-            val ok = VlcLib.download(this) { pct ->
-                runOnUiThread {
-                    if (session == vlcSession && !isFinishing) error.text = getString(R.string.vlc_download, maxOf(pct, 0))
-                }
-            }
-            runOnUiThread {
-                if (session != vlcSession || isFinishing || isDestroyed) return@runOnUiThread
-                error.visibility = View.GONE
-                if (ok) playVlc() else vlcFailed()
-            }
-        }.start()
+        playVlc()
     }
 
     private fun playVlc() {
@@ -721,7 +687,6 @@ class PlayerActivity : AppCompatActivity() {
         val session = vlcSession
         vlcPlayed = false
         try {
-            if (!VlcLib.load(this)) { vlcFailed(); return }
             val lib = libVlc ?: org.videolan.libvlc.LibVLC(
                 this, arrayListOf("--network-caching=3000", "--http-reconnect", "--no-stats", "--audio-time-stretch")
             ).also { libVlc = it }

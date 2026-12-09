@@ -15,7 +15,6 @@
     <!-- Bouton « Ouvrir TiviMate » après l'envoi des chaînes (Android 11 et plus). -->
     <queries>
         <package android:name="ar.tvplayer.tv" />
-        <package android:name="com.tvlibre.player" />
     </queries>
 
     <application
@@ -80,11 +79,6 @@
             android:exported="false" />
 
         <!-- Fichier de mise à jour (APK) donné à l'installateur d'Android. -->
-        <!-- Réponse d'Android après une installation (mise à jour, M'toussa TV). -->
-        <receiver
-            android:name=".InstallResult"
-            android:exported="false" />
-
         <provider
             android:name="androidx.core.content.FileProvider"
             android:authorities="${applicationId}.files"

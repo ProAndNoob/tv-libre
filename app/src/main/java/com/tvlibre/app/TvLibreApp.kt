@@ -30,8 +30,6 @@ class TvLibreApp : Application(), ImageLoaderFactory {
             override fun onActivityDestroyed(a: android.app.Activity) {}
         })
         handler.post(tick)
-        // Box à petite mémoire : on ne garde rien d'inutile.
-        Thread { runCatching { Cleanup.run(this) } }.start()
     }
 
     private val tick = object : Runnable {
@@ -80,8 +78,6 @@ class TvLibreApp : Application(), ImageLoaderFactory {
         return ImageLoader.Builder(this)
             .okHttpClient(client)
             .components { add(SvgDecoder.Factory()) }
-            // Logos gardés au plus 30 Mo sur la box.
-            .diskCache { coil.disk.DiskCache.Builder().directory(cacheDir.resolve("image_cache")).maxSizeBytes(30L * 1024 * 1024).build() }
             .crossfade(true)
             .build()
     }
