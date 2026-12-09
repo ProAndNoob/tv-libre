@@ -135,6 +135,12 @@ jobs:
               return 1
             fi
             echo "::notice title=$label::s'ouvre (pid $pid)"
+            # SABEG affiché ? (position à l'écran)
+            adb shell uiautomator dump /sdcard/ui.xml >/dev/null 2>&1
+            sig=$(adb shell cat /sdcard/ui.xml | grep -o 'text="SABEG"[^>]*bounds="[^"]*"' | grep -o 'bounds="[^"]*"' | head -1)
+            size=$(adb shell wm size | tr -d '\r' | tail -1)
+            echo "::notice title=$label SABEG::${sig:-non trouvé dans la fenêtre active} ($size)"
+            adb exec-out screencap -p > "ecran-$pkg-$(date +%s).png" || true
             return 0
           }
           for pair in "online-tvlibre.apk apk/direct/release/app-direct-release.apk com.tvlibre.app TV_Libre" "online-lecteur.apk apk/pro/release/app-pro-release.apk com.tvlibre.player Mtoussa_TV"; do
@@ -159,6 +165,12 @@ jobs:
           disable-animations: true
           emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim
           script: bash essai.sh
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: ecrans-essai
+          path: ecran-*.png
 
   publier:
     needs: [build, essai]

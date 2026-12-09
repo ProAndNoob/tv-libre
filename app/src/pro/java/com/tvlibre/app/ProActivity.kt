@@ -293,6 +293,17 @@ class ProActivity : AppCompatActivity() {
         buildListPanel()
         buildMenu()
 
+        // Signature SABEG, bien visible en bas à gauche, loin du bord (télés qui rognent l'image).
+        root.addView(ProUi.text(this, 20f, Color.WHITE, bold = true).apply {
+            text = getString(R.string.signature)
+            alpha = 0.85f
+            setShadowLayer(dp(3).toFloat(), 0f, dp(1).toFloat(), Color.BLACK)
+            isFocusable = false
+            isClickable = false
+        }, FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM or Gravity.START).apply {
+            setMargins(dp(48), 0, 0, dp(30))
+        })
+
         // Ouverture animée : téléviseurs et drapeau algérien qui se rejoignent (18 s, une touche pour passer).
         splash = IntroView(this, getString(R.string.app_name)) { introDone() }.apply {
             isClickable = true
