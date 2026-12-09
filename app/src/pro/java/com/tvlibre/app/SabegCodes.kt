@@ -20,7 +20,10 @@ object SabegCodes {
         return key.joinToString("") { "%02x".format(it) }
     }
 
-    fun valid(code: String): Boolean = digits(code).length == 12 && hash(code) in HASHES
+    fun valid(code: String): Boolean = check(code) != null
+
+    /** Empreinte du code s'il est bon (un seul calcul : rapide sur les box lentes), sinon null. */
+    fun check(code: String): String? = if (digits(code).length == 12) hash(code).takeIf { it in HASHES } else null
 
     /** Empreinte gardée après l'activation : vérifiée à chaque ouverture, sans recalcul. */
     fun knownHash(h: String) = h in HASHES

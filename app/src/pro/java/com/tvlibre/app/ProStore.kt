@@ -158,9 +158,17 @@ class ProStore(private val ctx: Context) {
     // ---------- Activation ----------
 
     /** Empreinte du code d'activation tapé (gardée après les mises à jour). */
+    // Écrit tout de suite sur le disque, en deux endroits (réglages + fichier) : l'activation
+    // tient même si la box ferme l'appli juste après, et après chaque mise à jour.
+    private val activationFile get() = File(dir, "activation")
+
     var codeHash: String
-        get() = sp.getString("codeHash", "") ?: ""
-        set(v) = sp.edit().putString("codeHash", v).apply()
+        get() = sp.getString("codeHash", "").orEmpty().takeIf { SabegCodes.knownHash(it) }
+            ?: runCatching { activationFile.readText().trim() }.getOrDefault("")
+        set(v) {
+            sp.edit().putString("codeHash", v).commit()
+            runCatching { if (v.isEmpty()) activationFile.delete() else activationFile.writeText(v) }
+        }
 
     val activated: Boolean get() = SabegCodes.knownHash(codeHash)
 

@@ -209,6 +209,49 @@ class SabegUiTest {
         closeAll()
     }
 
+    /** Code tapé une fois : retenu après fermeture et réouverture (même si les réglages sont perdus). */
+    @Test fun activationIsRemembered() {
+        val testCode = "000011112222"
+        val h = SabegCodes.hash(testCode)
+        SabegCodes.HASHES += h
+        try {
+            ProStore(ctx).codeHash = ""
+            val c1 = Robolectric.buildActivity(ProActivity::class.java).setup()
+            idle(19_000)
+            val d = latest()
+            assertNotNull("Le code doit être demandé", d)
+            fun edits(v: android.view.View): List<android.widget.EditText> = when (v) {
+                is android.widget.EditText -> listOf(v)
+                is android.view.ViewGroup -> (0 until v.childCount).flatMap { edits(v.getChildAt(it)) }
+                else -> emptyList()
+            }
+            val input = edits(d!!.window!!.decorView).first()
+            input.setText(testCode)
+            d.getButton(android.content.DialogInterface.BUTTON_POSITIVE).performClick()
+            var waited = 0
+            while (!ProStore(ctx).activated && waited < 15_000) { Thread.sleep(100); waited += 100; idle(50) }
+            idle()
+            assertTrue("Activation enregistrée", ProStore(ctx).activated)
+            assertTrue("Activation aussi dans un fichier", java.io.File(ProStore(ctx).dir, "activation").readText().trim() == h)
+            closeAll()
+            c1.pause().stop().destroy()
+            // Réglages perdus (box qui ferme l'appli trop tôt…) : le fichier suffit.
+            ctx.getSharedPreferences("sabeg", Context.MODE_PRIVATE).edit().remove("codeHash").commit()
+            assertTrue(ProStore(ctx).activated)
+            // Réouverture : plus de code demandé.
+            val c2 = Robolectric.buildActivity(ProActivity::class.java).setup()
+            idle(19_000)
+            val again = latest()
+            val title = again?.findViewById<android.widget.TextView>(androidx.appcompat.R.id.alertTitle)?.text?.toString().orEmpty()
+            assertTrue("Le code ne doit plus être demandé (fenêtre : $title)", "activation" !in title)
+            closeAll()
+            c2.pause().stop().destroy()
+        } finally {
+            SabegCodes.HASHES -= h
+            ProStore(ctx).codeHash = SabegCodes.HASHES.first()
+        }
+    }
+
     /** Contrôle parental : groupe verrouillé = code demandé ; bon code = ouvert. */
     @Test fun parentalLock() {
         val store = ProStore(ctx)

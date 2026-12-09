@@ -195,9 +195,9 @@ class ProActivity : AppCompatActivity() {
             d.getButton(android.content.DialogInterface.BUTTON_POSITIVE).setOnClickListener {
                 val code = input.text.toString()
                 lifecycleScope.launch {
-                    val ok = withContext(Dispatchers.Default) { SabegCodes.valid(code) }
-                    if (ok) {
-                        store.codeHash = withContext(Dispatchers.Default) { SabegCodes.hash(code) }
+                    val h = withContext(Dispatchers.Default) { SabegCodes.check(code) }
+                    if (h != null) {
+                        withContext(Dispatchers.IO) { store.codeHash = h }
                         d.dismiss()
                         Toast.makeText(this@ProActivity, "✅ Activée", Toast.LENGTH_LONG).show()
                         start()
