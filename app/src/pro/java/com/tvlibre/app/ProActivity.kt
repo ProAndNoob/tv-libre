@@ -132,14 +132,21 @@ class ProActivity : AppCompatActivity() {
             })
         }
 
-        handler.postDelayed({
-            splash.animate().alpha(0f).setDuration(400).withEndAction { splash.visibility = View.GONE }.start()
-            if (store.activated) start() else askActivation()
-        }, 1500)
+        // Fin assurée même si l'animation n'est pas dessinée (écran éteint…).
+        handler.postDelayed({ (splash as IntroView).skip() }, IntroView.DURATION + 500)
         refreshPlaylists(force = false)
         handler.postDelayed(autoRefresh, 30 * 60_000L)
         handler.post(tick)
         checkForUpdate()
+    }
+
+    private var introFinished = false
+
+    private fun introDone() {
+        if (introFinished || isFinishing) return
+        introFinished = true
+        splash.animate().alpha(0f).setDuration(400).withEndAction { splash.visibility = View.GONE }.start()
+        if (store.activated) start() else askActivation()
     }
 
     /** Après l'ouverture (et l'activation) : dernière chaîne, ou la liste. */
@@ -282,14 +289,10 @@ class ProActivity : AppCompatActivity() {
         buildListPanel()
         buildMenu()
 
-        // Écran d'ouverture.
-        splash = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            gravity = Gravity.CENTER
-            setBackgroundColor(0xFF0A0E14.toInt())
+        // Ouverture animée : téléviseurs et drapeau algérien qui se rejoignent (18 s, une touche pour passer).
+        splash = IntroView(this, getString(R.string.app_name)) { introDone() }.apply {
             isClickable = true
-            addView(ProUi.text(this@ProActivity, 30f, ProUi.TEXT, bold = true).apply { text = getString(R.string.app_name); gravity = Gravity.CENTER; setPadding(0, dp(18), 0, 0) })
-            addView(ProUi.text(this@ProActivity, 14f, ProUi.MUTED).apply { text = "v" + BuildConfig.VERSION_NAME; gravity = Gravity.CENTER })
+            setOnClickListener { (it as IntroView).skip() }
         }
         root.addView(splash, ProUi.full())
         setContentView(root)
@@ -487,7 +490,7 @@ class ProActivity : AppCompatActivity() {
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
         if (event.action != KeyEvent.ACTION_DOWN) return super.dispatchKeyEvent(event)
         val k = event.keyCode
-        if (splash.visibility == View.VISIBLE && splash.alpha > 0.5f) return true
+        if (!introFinished) { (splash as IntroView).skip(); return true }
         val overlay = listPanel.visibility == View.VISIBLE || menuPanel.visibility == View.VISIBLE
         // Chiffres : aller au numéro de chaîne.
         if (k in KeyEvent.KEYCODE_0..KeyEvent.KEYCODE_9 && menuPanel.visibility != View.VISIBLE) {

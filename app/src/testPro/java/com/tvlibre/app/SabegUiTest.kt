@@ -112,7 +112,7 @@ class SabegUiTest {
     @Test fun everyScreenAndButton() {
         val controller = Robolectric.buildActivity(ProActivity::class.java).setup()
         val a = controller.get()
-        idle(2_000) // écran d'ouverture
+        idle(19_000) // ouverture animée (18 s)
 
         // Chaînes rassemblées, doublon retiré, numérotées.
         assertEquals(5, a.all.size)
@@ -200,7 +200,7 @@ class SabegUiTest {
     @Test fun activationRequired() {
         ProStore(ctx).codeHash = ""
         val a = Robolectric.buildActivity(ProActivity::class.java).setup().get()
-        idle(2_000)
+        idle(19_000)
         val d = latest()
         assertNotNull("Le code doit être demandé", d)
         a.play(a.all[0]); idle()
@@ -214,7 +214,7 @@ class SabegUiTest {
         store.pin = "1234"
         store.lockedGroups = setOf("France")
         val a = Robolectric.buildActivity(ProActivity::class.java).setup().get()
-        idle(2_000)
+        idle(19_000)
         a.play(a.all.first { it.group == "France" }); idle()
         val d = latest()
         assertNotNull("Le code doit être demandé", d)
@@ -227,7 +227,7 @@ class SabegUiTest {
         val now = System.currentTimeMillis()
         Epg.data = Epg.keysFor(fake[3]).associateWith { listOf(Prog(now - 60_000, now + 3_600_000, Epg.ADULT)) }
         val a = Robolectric.buildActivity(ProActivity::class.java).setup().get()
-        idle(2_000)
+        idle(19_000)
         a.play(a.all.first { it.name == "France 24" }); idle()
         assertTrue(a.listPanel.visibility == View.VISIBLE) // retour à la liste, lecture coupée
     }
