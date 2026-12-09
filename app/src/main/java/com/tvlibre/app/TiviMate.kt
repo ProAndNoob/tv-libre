@@ -18,6 +18,9 @@ import kotlin.concurrent.thread
  */
 object TiviMate {
     const val FILE = "tvlibre.m3u"
+
+    /** « Mes chaînes » publiée en ligne chaque jour : TiviMate la charge seul, sans TV Libre. */
+    const val ONLINE = "https://github.com/ProAndNoob/tv-libre/releases/download/chaines/tvlibre.m3u"
     private const val FIRST_PORT = 8089
 
     @Volatile private var body: ByteArray = ByteArray(0)
