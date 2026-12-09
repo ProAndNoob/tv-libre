@@ -33,16 +33,27 @@ object TiviMateList {
         val prefs = Prefs(ctx)
         val msg = ctx.getString(R.string.not_playlist)
         val playlists = prefs.userPlaylists
+        // Liste demandée par TiviMate : mes ajouts d'abord, puis Mes chaînes, puis mes playlists.
         if (BuildConfig.WITH_PRESETS) {
             val mine = Loader.collect(Playlists.MINE_ID, playlists, emptyList(), msg)
             // Pas de réseau : on garde l'ancienne copie.
             if (mine.channels.isNotEmpty()) mineFile(ctx).writeText(M3uParser.write(mine.channels)) else mineFile(ctx).setLastModified(System.currentTimeMillis())
         }
-        if (playlists.any { it.startsWith("http") }) {
-            val lists = Loader.collect(MainActivity.ALL_MINE, playlists, emptyList(), msg)
-            if (lists.channels.isNotEmpty()) {
-                listsFile(ctx).writeText(M3uParser.write(lists.channels))
-                epgFile(ctx).writeText(lists.headerEpg.filter { "iptv-org" !in it }.joinToString("\n"))
+        val urls = playlists.filter { it.startsWith("http") }
+        if (urls.isNotEmpty()) {
+            // Toutes mes playlists en même temps (8 à la fois), chacune au plus 2 min :
+            // un serveur lent ou mort ne bloque plus les autres.
+            val pool = java.util.concurrent.Executors.newFixedThreadPool(8)
+            try {
+                val jobs = urls.map { u -> pool.submit<Loader.Collected> { Loader.collect(u, playlists, emptyList(), msg) } }
+                val got = jobs.mapNotNull { runCatching { it.get(120, java.util.concurrent.TimeUnit.SECONDS) }.getOrNull() }
+                val channels = got.flatMap { it.channels }.distinctBy { it.url }
+                if (channels.isNotEmpty()) {
+                    listsFile(ctx).writeText(M3uParser.write(Playlists.sportByFamily(channels)))
+                    epgFile(ctx).writeText(got.flatMap { it.headerEpg }.filter { "iptv-org" !in it }.distinct().joinToString("\n"))
+                }
+            } finally {
+                pool.shutdownNow()
             }
         } else listsFile(ctx).delete()
         doneFile(ctx).writeText(playlists.joinToString("\n"))

@@ -1059,40 +1059,31 @@ class MainActivity : AppCompatActivity() {
      * pour TiviMate. Rien n'est effacé ; seules les chaînes adultes ne sont jamais envoyées.
      */
     private fun exportTiviMate() {
-        status.text = getString(R.string.tm_preparing)
-        val wait = AlertDialog.Builder(this).setMessage(R.string.tm_preparing).setCancelable(false).show()
+        // Rien à attendre : TiviMate reçoit tout de suite ce qui est déjà sur la box (mes liens,
+        // playlists 📝, dernière copie) ; le service télécharge le reste en arrière-plan.
+        prefs.tivimateAuto = true
+        TiviMateService.start(applicationContext)
         lifecycleScope.launch {
-            val res = withContext(Dispatchers.IO) {
-                runCatching {
-                    TiviMateList.refresh(applicationContext)
-                    TiviMateList.build(applicationContext).let { (all, epg) -> all.size to epg.size }
+            val (n, guides) = withContext(Dispatchers.IO) {
+                TiviMate.serve { TiviMateList.text(applicationContext) }
+                TiviMateList.build(applicationContext).let { (all, epg) -> all.size to epg.size }
+            }
+            val lan = TiviMate.lanUrl()
+            val msg = getString(R.string.tm_done, n, TiviMate.localUrl()) +
+                (if (TiviMateList.age(applicationContext) > TiviMateList.MAX_AGE) getString(R.string.tm_more) else "") +
+                (if (lan != null) getString(R.string.tm_other_device, lan) else "") +
+                (if (guides > 0) getString(R.string.tm_epg) else "")
+            AlertDialog.Builder(this@MainActivity)
+                .setTitle(R.string.tivimate)
+                .setMessage(msg)
+                .setPositiveButton(R.string.tm_open) { _, _ ->
+                    val i = packageManager.getLaunchIntentForPackage("ar.tvplayer.tv")
+                        ?: packageManager.getLeanbackLaunchIntentForPackage("ar.tvplayer.tv")
+                    if (i != null) startActivity(i)
+                    else Toast.makeText(this@MainActivity, R.string.tm_missing, Toast.LENGTH_LONG).show()
                 }
-            }
-            // Ensuite TiviMate reste à jour tout seul, même TV Libre fermée.
-            prefs.tivimateAuto = true
-            TiviMateService.start(applicationContext)
-            TiviMate.serve { TiviMateList.text(applicationContext) }
-            wait.dismiss()
-            status.text = ""
-            res.onFailure {
-                AlertDialog.Builder(this@MainActivity).setMessage(getString(R.string.load_error, it.message ?: "")).setPositiveButton(R.string.ok, null).show()
-            }.onSuccess { (n, guides) ->
-                val lan = TiviMate.lanUrl()
-                val msg = getString(R.string.tm_online, TiviMate.ONLINE) + getString(R.string.tm_done, n, TiviMate.localUrl()) +
-                    (if (lan != null) getString(R.string.tm_other_device, lan) else "") +
-                    (if (guides > 0) getString(R.string.tm_epg) else "")
-                AlertDialog.Builder(this@MainActivity)
-                    .setTitle(R.string.tivimate)
-                    .setMessage(msg)
-                    .setPositiveButton(R.string.tm_open) { _, _ ->
-                        val i = packageManager.getLaunchIntentForPackage("ar.tvplayer.tv")
-                            ?: packageManager.getLeanbackLaunchIntentForPackage("ar.tvplayer.tv")
-                        if (i != null) startActivity(i)
-                        else Toast.makeText(this@MainActivity, R.string.tm_missing, Toast.LENGTH_LONG).show()
-                    }
-                    .setNegativeButton(R.string.ok, null)
-                    .show()
-            }
+                .setNegativeButton(R.string.ok, null)
+                .show()
         }
     }
 

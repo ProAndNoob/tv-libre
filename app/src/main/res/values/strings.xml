@@ -245,11 +245,12 @@
     <string name="tivimate">📤 Envoyer toutes mes chaînes vers TiviMate</string>
     <string name="tm_preparing">Préparation de toutes les chaînes pour TiviMate…</string>
     <string name="tm_online">Toujours à jour, sans TV Libre ouverte (Mes chaînes) :\n%1$s\n\n</string>
-    <string name="tm_done">Tout (Mes chaînes, Mes liens, Mes playlists) : %1$d chaînes.\n\nDans TiviMate :\n1. Ajouter une playlist\n2. Entrer l\'URL\n3. Tapez :\n%2$s\n4. Suivant, puis Terminé.\n\nEnsuite TiviMate se met à jour tout seul, même TV Libre fermée : chaque chaîne ou playlist ajoutée dans TV Libre y arrive (TiviMate : Paramètres → Playlists → mise à jour au démarrage).</string>
+    <string name="tm_done">%1$d chaînes prêtes maintenant.\n\nDans TiviMate :\n1. Ajouter une playlist\n2. Entrer l\'URL\n3. Tapez :\n%2$s\n4. Suivant, puis Terminé.\n\nEnsuite TiviMate se met à jour tout seul, même TV Libre fermée : chaque chaîne ou playlist ajoutée dans TV Libre y arrive (TiviMate : Paramètres → Playlists → mise à jour au démarrage).</string>
     <string name="tm_other_device">\n\nTiviMate sur un autre appareil (même Wi-Fi) :\n%1$s</string>
     <string name="tm_epg">\n\nLe guide TV est envoyé avec la liste.</string>
     <string name="tm_open">Ouvrir TiviMate</string>
     <string name="tm_missing">TiviMate n\'est pas installé sur cet appareil.</string>
+    <string name="tm_more">\n\nMes chaînes et mes playlists se téléchargent en arrière-plan (quelques minutes) : TiviMate les aura à sa prochaine mise à jour.</string>
     <string name="tm_channel">Liste TiviMate</string>
     <string name="tm_running">Toutes mes chaînes à jour pour TiviMate</string>
     <string name="tm_auto">📤 TiviMate à jour tout seul : %1$s</string>

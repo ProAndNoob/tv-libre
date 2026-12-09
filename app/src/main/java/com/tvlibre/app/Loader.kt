@@ -68,10 +68,19 @@ object Loader {
      * Garde seulement les chaînes en français, arabe ou anglais (listes de langues iptv-org).
      * Les chaînes intégrées à l'appli sont toujours gardées. Sans réseau : rien n'est retiré.
      */
+    /** Listes de langues gardées 1 h : plusieurs playlists à la suite ne les retéléchargent pas. */
+    private val langCache = java.util.concurrent.ConcurrentHashMap<String, Pair<Long, List<Channel>>>()
+
+    private fun languageList(u: String): List<Channel> {
+        val now = System.currentTimeMillis()
+        langCache[u]?.takeIf { now - it.first < 3_600_000L }?.let { return it.second }
+        return M3uParser.parse(download(u)).also { langCache[u] = now to it }
+    }
+
     fun onlyAllowedLanguages(list: List<Channel>, downloaded: MutableMap<String, List<Channel>>): List<Channel> {
         // Une liste de langue introuvable (ex. pas de chaîne rifaine) ne bloque pas les autres.
         val byLang = Playlists.LANGUAGE_URLS.mapNotNull { u ->
-            runCatching { u to downloaded.getOrPut(u) { M3uParser.parse(download(u)) } }.getOrNull()
+            runCatching { u to downloaded.getOrPut(u) { languageList(u) } }.getOrNull()
         }.toMap()
         // Sans réseau : rien n'est retiré.
         if (byLang.keys.none { it.endsWith("/fra.m3u") || it.endsWith("/ara.m3u") || it.endsWith("/eng.m3u") }) return list
