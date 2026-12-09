@@ -23,7 +23,7 @@ object TiviMate {
     const val ONLINE = "https://github.com/ProAndNoob/tv-libre/releases/download/chaines/tvlibre.m3u"
     private const val FIRST_PORT = 8089
 
-    @Volatile private var body: ByteArray = ByteArray(0)
+    @Volatile private var body: () -> String = { "#EXTM3U\n" }
     @Volatile private var server: ServerSocket? = null
     @Volatile var port: Int = 0
         private set
@@ -60,9 +60,12 @@ object TiviMate {
     }
 
     /** Met la playlist à disposition ; renvoie le port utilisé. */
+    fun serve(m3u: String): Int = serve { m3u }
+
+    /** Liste recalculée à chaque demande de TiviMate (toujours à jour). */
     @Synchronized
-    fun serve(m3u: String): Int {
-        body = m3u.toByteArray(Charsets.UTF_8)
+    fun serve(provider: () -> String): Int {
+        body = provider
         server?.takeIf { !it.isClosed }?.let { return port }
         var s: ServerSocket? = null
         for (p in FIRST_PORT until FIRST_PORT + 20) {
@@ -87,7 +90,7 @@ object TiviMate {
             val first = reader.readLine().orEmpty()
             while (true) { val l = reader.readLine() ?: break; if (l.isEmpty()) break }
             val head = first.startsWith("HEAD ")
-            val data = body
+            val data = runCatching { body() }.getOrElse { "#EXTM3U\n" }.toByteArray(Charsets.UTF_8)
             val out = s.getOutputStream()
             out.write(("HTTP/1.1 200 OK\r\nContent-Type: audio/x-mpegurl; charset=utf-8\r\n" +
                 "Content-Disposition: inline; filename=\"$FILE\"\r\nContent-Length: ${data.size}\r\n" +

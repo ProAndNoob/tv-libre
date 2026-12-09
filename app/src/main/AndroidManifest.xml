@@ -3,6 +3,10 @@
 
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+    <!-- Liste TiviMate toujours à jour sur la box, même TV Libre fermée. -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
+    <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
 
     <!-- Permet l'installation sur Android TV / box TV (pas d'écran tactile requis) -->
     <uses-feature android:name="android.hardware.touchscreen" android:required="false" />
@@ -22,6 +26,23 @@
         android:networkSecurityConfig="@xml/network_security_config"
         android:supportsRtl="true"
         android:theme="@style/Theme.TVLibre">
+
+        <service
+            android:name=".TiviMateService"
+            android:exported="false"
+            android:foregroundServiceType="specialUse">
+            <property
+                android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
+                android:value="Sert la liste de chaînes de l'utilisateur au lecteur IPTV TiviMate sur le même appareil (127.0.0.1)." />
+        </service>
+
+        <receiver
+            android:name=".TiviMateBoot"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.BOOT_COMPLETED" />
+            </intent-filter>
+        </receiver>
 
         <activity
             android:name=".MainActivity"

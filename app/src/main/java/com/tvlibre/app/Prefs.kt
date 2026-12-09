@@ -159,6 +159,11 @@ class Prefs(context: Context) {
         get() = sp.getBoolean("sortAz", false)
         set(v) = sp.edit().putBoolean("sortAz", v).apply()
 
+    /** Liste TiviMate gardée à jour sur la box (service démarré à l'allumage). */
+    var tivimateAuto: Boolean
+        get() = sp.getBoolean("tivimateAuto", false)
+        set(v) = sp.edit().putBoolean("tivimateAuto", v).apply()
+
     /** Code d'activation tapé (gardé après les mises à jour). */
     var activationCode: String
         get() = sp.getString("activationCode", "") ?: ""
