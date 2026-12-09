@@ -1,0 +1,47 @@
+name: Liste en ligne pour TiviMate
+
+# « Mes chaînes » en une adresse M3U fixe que TiviMate charge seul, mise à jour chaque jour :
+# https://github.com/ProAndNoob/tv-libre/releases/download/chaines/tvlibre.m3u
+on:
+  push:
+    branches: [main]
+  pull_request:
+  schedule:
+    - cron: "0 3 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: publish-list
+  cancel-in-progress: false
+
+jobs:
+  list:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+
+      - uses: gradle/actions/setup-gradle@v4
+
+      - name: Préparer la liste (chaînes gratuites, guide TV)
+        env:
+          TVLIBRE_PUBLISH_DIR: ${{ runner.temp }}/liste
+        run: ./gradlew testDirectDebugUnitTest --tests 'com.tvlibre.app.PublishListTest' --rerun -i | grep -E "Liste TiviMate|PublishListTest" || true
+
+      - name: Publier
+        if: github.event_name != 'pull_request'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          f="$RUNNER_TEMP/liste/tvlibre.m3u"
+          test -s "$f"
+          echo "::notice title=Liste TiviMate::$(grep -c '^#EXTINF' "$f") chaînes"
+          gh release view chaines >/dev/null 2>&1 || gh release create chaines --latest=false --title "Liste pour TiviMate" --notes "Adresse à mettre dans TiviMate : https://github.com/${{ github.repository }}/releases/download/chaines/tvlibre.m3u (mise à jour chaque jour)."
+          gh release upload chaines "$f" --clobber
