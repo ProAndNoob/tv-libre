@@ -5,9 +5,9 @@ name: Fichier Play Store (AAB)
 #   TVLIBRE_KEYSTORE_BASE64   la clé d'envoi (.jks) encodée en base64
 #   TVLIBRE_KEYSTORE_PASSWORD son mot de passe
 
+# Play Store abandonné (2026-11-07) : plus lancé à chaque version, seulement à la main
+# (Actions > Fichier Play Store > Run workflow) si un jour on y revient.
 on:
-  push:
-    branches: [main]
   workflow_dispatch:
 
 permissions:

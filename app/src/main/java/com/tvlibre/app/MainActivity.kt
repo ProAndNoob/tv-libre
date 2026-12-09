@@ -277,11 +277,6 @@ class MainActivity : AppCompatActivity() {
      * pourcentage) puis ouvre l'installateur d'Android. Elle s'installe par-dessus : chaînes,
      * favoris et playlists sont gardés. Sans navigateur ni Downloader.
      */
-    /** Retour du réglage « installer des applis » : la mise à jour reprend toute seule. */
-    private var updateAfterPermission = false
-    /** APK à installer (mise à jour de TV Libre ou M'toussa TV). */
-    private var pendingApk = UPDATE_APK_URL
-
     /** M'toussa TV déjà là : on l'ouvre ; sinon on la télécharge et on l'installe. */
     private fun mtoussa() {
         val launch = packageManager.getLeanbackLaunchIntentForPackage(MTOUSSA_PACKAGE)
@@ -298,82 +293,9 @@ class MainActivity : AppCompatActivity() {
     )
 
     private fun installUpdate(apkUrl: String = UPDATE_APK_URL) {
-        pendingApk = apkUrl
-        // Android 8+ : autoriser une seule fois TV Libre à installer des applis.
-        if (android.os.Build.VERSION.SDK_INT >= 26 && !packageManager.canRequestPackageInstalls()) {
-            Toast.makeText(this, R.string.update_allow, Toast.LENGTH_LONG).show()
-            updateAfterPermission = true
-            try {
-                startActivity(Intent(android.provider.Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:$packageName")))
-            } catch (e: Exception) {
-                fallbackUpdate(apkUrl)
-            }
-            return
-        }
-        val progress = AlertDialog.Builder(this)
-            .setTitle(R.string.update_title)
-            .setMessage(getString(R.string.update_progress, 0))
-            .setCancelable(false)
-            .show()
-        lifecycleScope.launch {
-            val file = withContext(Dispatchers.IO) {
-                runCatching {
-                    val dir = java.io.File(cacheDir, "updates").apply { mkdirs() }
-                    val out = java.io.File(dir, apkUrl.substringAfterLast('/'))
-                    val conn = (URL(apkUrl).openConnection() as HttpURLConnection).apply {
-                        connectTimeout = 15_000
-                        readTimeout = 30_000
-                        instanceFollowRedirects = true
-                        setRequestProperty("User-Agent", StreamUrl.USER_AGENT)
-                    }
-                    try {
-                        if (conn.responseCode !in 200..299) throw Exception("HTTP ${conn.responseCode}")
-                        val total = conn.contentLengthLong
-                        conn.inputStream.use { input ->
-                            out.outputStream().use { o ->
-                                val buf = ByteArray(65536)
-                                var done = 0L
-                                var shown = -1
-                                while (true) {
-                                    val n = input.read(buf); if (n < 0) break
-                                    o.write(buf, 0, n); done += n
-                                    val pct = if (total > 0) (done * 100 / total).toInt() else -1
-                                    if (pct != shown && pct >= 0) {
-                                        shown = pct
-                                        withContext(Dispatchers.Main) { progress.setMessage(getString(R.string.update_progress, pct)) }
-                                    }
-                                }
-                            }
-                        }
-                    } finally {
-                        conn.disconnect()
-                    }
-                    out
-                }.getOrNull()
-            }
-            progress.dismiss()
-            if (file == null || file.length() < 1_000_000) { fallbackUpdate(apkUrl); return@launch }
-            try {
-                val uri = androidx.core.content.FileProvider.getUriForFile(this@MainActivity, "$packageName.files", file)
-                startActivity(
-                    Intent(Intent.ACTION_VIEW)
-                        .setDataAndType(uri, "application/vnd.android.package-archive")
-                        .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
-                )
-            } catch (e: Exception) {
-                fallbackUpdate(apkUrl)
-            }
-        }
+        AppInstaller.install(this, apkUrl, if (apkUrl == UPDATE_APK_URL) "TV Libre" else "M'toussa TV")
     }
 
-    /** Si l'installation directe échoue : navigateur, sinon le code Downloader. */
-    private fun fallbackUpdate(apkUrl: String = UPDATE_APK_URL) {
-        try {
-            startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(apkUrl)))
-        } catch (e: Exception) {
-            Toast.makeText(this, R.string.update_no_browser, Toast.LENGTH_LONG).show()
-        }
-    }
 
     /** [key] : id d'une playlist proposée, ou URL personnalisée. */
     private fun load(key: String) {
@@ -1315,10 +1237,7 @@ class MainActivity : AppCompatActivity() {
 
     override fun onResume() {
         super.onResume()
-        if (updateAfterPermission && (android.os.Build.VERSION.SDK_INT < 26 || packageManager.canRequestPackageInstalls())) {
-            updateAfterPermission = false
-            installUpdate(pendingApk)
-        }
+        AppInstaller.resume(this)
         if (home != null && shelvesShown != VodShelves.encode(prefs.vodShelves)) { hideHome(); showHome() }
         seedGiftDedication()
         showSignatures(this, prefs.dedication, prefs.dedicationAr)

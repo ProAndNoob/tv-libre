@@ -11,8 +11,8 @@ android {
         applicationId = "com.tvlibre.app"
         minSdk = 21
         targetSdk = 36
-        versionCode = 41
-        versionName = "2.6"
+        versionCode = 42
+        versionName = "2.7"
         // Moteur VLC en version ARM 32 bits seulement (APK ~2 fois plus léger) : elle tourne aussi
         // sur presque tous les appareils 64 bits (Fire TV, box, téléphones).
         ndk { abiFilters += listOf("armeabi-v7a") }
@@ -53,8 +53,8 @@ android {
         create("pro") {
             dimension = "store"
             applicationId = "com.tvlibre.player"
-            versionCode = 2
-            versionName = "1.1"
+            versionCode = 3
+            versionName = "1.2"
             buildConfigField("boolean", "WITH_PRESETS", "true")
             signingConfig = signingConfigs.getByName(if (uploadKeystore != null) "upload" else "debug")
         }
@@ -80,9 +80,10 @@ android {
 
     buildTypes {
         release {
-            // Code et ressources inutilisés retirés (R8) : APK plus léger.
-            isMinifyEnabled = true
-            isShrinkResources = true
+            // R8 coupé : la 2.6 réduite par R8 ne s'ouvrait plus sur la box. L'APK reste léger
+            // grâce au moteur VLC téléchargé à part.
+            isMinifyEnabled = false
+            isShrinkResources = false
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
         }
     }
@@ -139,7 +140,8 @@ val copyRobolectric by tasks.registering(Copy::class) {
     robolectricConfigs.forEach { from(it) }
     into(robolectricDir)
 }
-tasks.withType<Test>().configureEach {
+// Seuls les tests de M'toussa TV utilisent Robolectric.
+tasks.withType<Test>().matching { it.name.startsWith("testPro") }.configureEach {
     dependsOn(copyRobolectric)
     systemProperty("robolectric.offline", "true")
     systemProperty("robolectric.dependency.dir", robolectricDir.get().asFile.absolutePath)
