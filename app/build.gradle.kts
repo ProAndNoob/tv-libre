@@ -139,7 +139,8 @@ val copyRobolectric by tasks.registering(Copy::class) {
     robolectricConfigs.forEach { from(it) }
     into(robolectricDir)
 }
-tasks.withType<Test>().configureEach {
+// Seuls les tests de M'toussa TV utilisent Robolectric.
+tasks.withType<Test>().matching { it.name.startsWith("testPro") }.configureEach {
     dependsOn(copyRobolectric)
     systemProperty("robolectric.offline", "true")
     systemProperty("robolectric.dependency.dir", robolectricDir.get().asFile.absolutePath)
