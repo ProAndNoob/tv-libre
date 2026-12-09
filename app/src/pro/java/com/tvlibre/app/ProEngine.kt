@@ -116,7 +116,7 @@ class ProEngine(
         player.trackSelectionParameters = params.build()
     }
 
-    private fun current(): String = channel?.let { StreamUrl.alternatives(it.url).getOrElse(alt) { it.url } } ?: ""
+    private fun current(): String = channel?.let { c -> StreamUrl.alternatives(c.url).getOrElse(alt) { c.url } } ?: ""
 
     private fun playAlt() {
         val c = channel ?: return
