@@ -69,3 +69,24 @@ class SabegCodesTest {
         assertEquals("1234-5678-90", SabegCodes.format("1234 5678 90"))
     }
 }
+
+class NormalizeTest {
+    private fun n(s: String) = ProStore.normalize(s)
+
+    @Test fun acceptsEveryKindOfAddress() {
+        assertEquals("http://1.2.3.4:8080/get.php?username=a&password=b", n(" 1.2.3.4:8080/get.php?username=a&password=b "))
+        assertEquals("http://serveur.tv:80/liste.m3u", n("http//serveur.tv:80/liste.m3u"))
+        assertEquals("https://site.com/a.m3u", n("HTTPS;//site.com/a.m3u"))
+        assertEquals("http://site.com/a.m3u", n("htp:/site.com/a.m3u"))
+        assertEquals("http://site.com/a.m3u", n("\"http://site.com/a .m3u\"".replace(" .", ".")))
+        assertEquals("http://abc.net:25461", n("abc.net:25461"))
+        assertEquals("rtmp://live.x.com/app/s", n("rtmp://live.x.com/app/s"))
+        assertEquals("https://iptv-org.github.io/iptv/countries/dz.m3u", n("dz"))
+        assertEquals("http://1.2.3.4/live.m3u8", n("http://1.2.3.4/live.m3u8."))
+    }
+
+    @Test fun otherSchemeSwaps() {
+        assertEquals("http://a.com/x", ProStore.otherScheme("https://a.com/x"))
+        assertEquals("https://a.com/x", ProStore.otherScheme("http://a.com/x"))
+    }
+}

@@ -49,6 +49,12 @@ class ProActivity : AppCompatActivity() {
         private const val RELEASE = "https://github.com/ProAndNoob/tv-libre/releases/download/lecteur"
         const val UPDATE_VERSION_URL = "$RELEASE/version.txt"
         const val UPDATE_APK_URL = "$RELEASE/Lecteur.apk"
+        const val CATALOGUE_URL = "https://raw.githubusercontent.com/ProAndNoob/tv-libre/main/playlists/catalogue.txt"
+        /** Sans Internet vers GitHub : quelques listes de base. */
+        private const val CATALOGUE_FALLBACK = "Algérie|https://iptv-org.github.io/iptv/countries/dz.m3u\n" +
+            "France|https://iptv-org.github.io/iptv/countries/fr.m3u\n" +
+            "Chaînes en arabe|https://iptv-org.github.io/iptv/languages/ara.m3u\n" +
+            "Sport|https://iptv-org.github.io/iptv/categories/sports.m3u"
     }
 
     private lateinit var store: ProStore
@@ -93,7 +99,7 @@ class ProActivity : AppCompatActivity() {
     private val menuAdapter by lazy { ProUi.SimpleAdapter(this) }
     private val channelAdapter by lazy {
         ProUi.ChannelAdapter(this, { numbers[it.url] ?: 0 }, { store.showNumbers }) { c ->
-            (if (c.url in prefs.favorites) "★ " else "") + (if (c.group in store.lockedGroups) "🔒 " else "") + (if (Catchup.has(c)) "⏪ " else "")
+            (if (c.url in favs) "★ " else "") + (if (c.group in store.lockedGroups) "🔒 " else "") + (if (Catchup.has(c)) "⏪ " else "")
         }
     }
 
@@ -117,9 +123,8 @@ class ProActivity : AppCompatActivity() {
         EpgStore.listeners += onEpg
 
         // Chaînes gardées sur l'appareil : affichées tout de suite, même sans Internet.
-        rebuild(store.playlists.filter { it.enabled }.associate { it.id to store.cached(it.id) })
-        group = store.lastGroup.ifEmpty { ALL }.let { g -> if (g in groups) g else ALL }
-        showGroups()
+        group = store.lastGroup.ifEmpty { ALL }
+        loadSaved()
         lifecycleScope.launch { EpgStore.loadSaved(applicationContext) }
         Recorder.armAll(this)
         // Guide TV : « Enregistrer cette émission » dans le menu d'un programme.
@@ -134,7 +139,6 @@ class ProActivity : AppCompatActivity() {
 
         // Fin assurée même si l'animation n'est pas dessinée (écran éteint…).
         handler.postDelayed({ (splash as IntroView).skip() }, IntroView.DURATION + 500)
-        refreshPlaylists(force = false)
         handler.postDelayed(autoRefresh, 30 * 60_000L)
         handler.post(tick)
         checkForUpdate()
@@ -561,34 +565,85 @@ class ProActivity : AppCompatActivity() {
 
     // ---------- Chaînes et groupes ----------
 
+    /** Chaînes de chaque playlist, en mémoire (copie de celles gardées sur l'appareil). */
+    private val lists = HashMap<String, List<Channel>>()
+    private var byGroup: Map<String, List<Channel>> = emptyMap()
+    private var byUrl: Map<String, Channel> = emptyMap()
+    private var favs: Set<String> = emptySet()
+    private var buildGen = 0
+
+    /** Résultat du rangement (calculé hors du fil principal pour les grandes listes). */
+    private class Built(val all: List<Channel>, val numbers: Map<String, Int>, val groups: List<String>, val byGroup: Map<String, List<Channel>>, val byUrl: Map<String, Channel>)
+
+    /** Lit les copies des playlists : tout de suite si elles sont petites, sinon en arrière-plan. */
+    private fun loadSaved() {
+        val pls = store.playlists
+        val small = pls.sumOf { store.cacheFile(it.id).length() } < 2_000_000
+        if (small) {
+            pls.forEach { lists[it.id] = store.cached(it.id) }
+            refreshAll { refreshPlaylists(force = false) }
+            return
+        }
+        showMessage("Chargement des chaînes…")
+        lifecycleScope.launch {
+            val m = withContext(Dispatchers.IO) { pls.associate { it.id to store.cached(it.id) } }
+            lists.putAll(m)
+            refreshAll {
+                if (message.text.startsWith("Chargement")) message.visibility = View.GONE
+                refreshPlaylists(force = false)
+            }
+        }
+    }
+
     /** Rassemble les chaînes de toutes les playlists actives (doublons retirés, groupes rangés). */
-    private fun rebuild(byPlaylist: Map<String, List<Channel>>) {
+    private fun compute(input: List<List<Channel>>, hiddenCh: Set<String>, order: List<String>, hiddenG: Set<String>): Built {
         val seen = HashSet<String>()
-        val merged = store.playlists.filter { it.enabled }.flatMap { byPlaylist[it.id].orEmpty() }
-            .filter { seen.add(it.url) }
-            .let { Playlists.noAdult(it) } // interdit partout, même dans les listes ajoutées
+        val merged = Playlists.noAdult(input.flatten().filter { seen.add(it.url) }) // interdit partout, même dans les listes ajoutées
+        val groupNames = merged.map { it.group }.distinct()
+        val orderSet = order.toHashSet()
+        val nameSet = groupNames.toHashSet()
+        val sorted = order.filter { it in nameSet } + groupNames.filter { it !in orderSet }
+        val visibleGroups = sorted.filter { it !in hiddenG }
+        val byG = merged.filter { Playlists.channelKey(it) !in hiddenCh }.groupBy { it.group }
+        val all = visibleGroups.flatMap { byG[it].orEmpty() }
+        val numbers = HashMap<String, Int>(all.size * 2)
+        val byU = HashMap<String, Channel>(all.size * 2)
+        all.forEachIndexed { i, c -> numbers.putIfAbsent(c.url, i + 1); byU.putIfAbsent(c.url, c) }
+        val groups = listOf(ALL, FAVS, RECENTS) + visibleGroups.filter { byG[it].orEmpty().isNotEmpty() }
+        return Built(all, numbers, groups, byG, byU)
+    }
+
+    private fun apply(b: Built) {
+        all = b.all; numbers = b.numbers; groups = b.groups; byGroup = b.byGroup; byUrl = b.byUrl
+        favs = prefs.favorites
+        Current.channels = all
+        playing = playing?.let { p -> byUrl[p.url] ?: p }
+        if (group !in groups) group = ALL
+        showGroups()
+    }
+
+    /** Range à nouveau les chaînes (après un changement de playlist, de groupe, de favori…). */
+    internal fun refreshAll(after: () -> Unit = {}) {
+        val input = store.playlists.filter { it.enabled }.map { lists[it.id].orEmpty() }
         val hiddenCh = prefs.hidden
         val order = store.groupOrder
-        val groupNames = merged.map { it.group }.distinct()
-        val sorted = order.filter { it in groupNames } + groupNames.filter { it !in order }
         val hiddenG = store.hiddenGroups
-        val visibleGroups = sorted.filter { it !in hiddenG }
-        val byGroup = merged.filter { Playlists.channelKey(it) !in hiddenCh }.groupBy { it.group }
-        all = visibleGroups.flatMap { byGroup[it].orEmpty() }
-        numbers = HashMap<String, Int>().also { m -> all.forEachIndexed { i, c -> m.putIfAbsent(c.url, i + 1) } }
-        groups = listOf(ALL, FAVS, RECENTS) + visibleGroups.filter { byGroup[it].orEmpty().isNotEmpty() }
-        Current.channels = all
-        playing = playing?.let { p -> all.firstOrNull { it.url == p.url } ?: p }
+        val gen = ++buildGen
+        if (input.sumOf { it.size } < 3_000) { apply(compute(input, hiddenCh, order, hiddenG)); after(); return }
+        lifecycleScope.launch {
+            val b = withContext(Dispatchers.Default) { compute(input, hiddenCh, order, hiddenG) }
+            if (gen == buildGen && !isFinishing) { apply(b); after() }
+        }
     }
 
     private fun channelsOf(g: String): List<Channel> = when (g) {
         ALL -> all
-        FAVS -> prefs.favorites.let { favs ->
-            val order = store.favOrder
-            all.filter { it.url in favs }.sortedBy { order.indexOf(it.url).let { i -> if (i < 0) Int.MAX_VALUE else i } }
+        FAVS -> {
+            val order = store.favOrder.withIndex().associate { it.value to it.index }
+            favs.mapNotNull { byUrl[it] }.sortedWith(compareBy({ order[it.url] ?: Int.MAX_VALUE }, { numbers[it.url] ?: 0 }))
         }
-        RECENTS -> prefs.recents.mapNotNull { u -> all.firstOrNull { it.url == u } }
-        else -> all.filter { it.group == g }
+        RECENTS -> prefs.recents.mapNotNull { byUrl[it] }
+        else -> byGroup[g].orEmpty()
     }
 
     private fun label(g: String) = when (g) {
@@ -728,8 +783,11 @@ class ProActivity : AppCompatActivity() {
     // ---------- Chargement des playlists ----------
 
     /** Met à jour les playlists dont le délai est passé ([force] : toutes). */
+    /** Demandes reçues pendant un chargement : faites juste après (rien n'est perdu). */
+    private val pending = mutableListOf<Pair<Boolean, String?>>()
+
     private fun refreshPlaylists(force: Boolean, only: String? = null) {
-        if (loading) return
+        if (loading) { pending += force to only; return }
         val now = System.currentTimeMillis()
         val due = store.playlists.filter { p ->
             p.enabled && (only == null || p.id == only) &&
@@ -741,22 +799,25 @@ class ProActivity : AppCompatActivity() {
         lifecycleScope.launch {
             val errors = mutableListOf<String>()
             for (p in due) {
-                val r = withContext(Dispatchers.IO) { runCatching { load(p) } }
+                val r = withContext(Dispatchers.IO) { runCatching { load(p).also { if (it.isNotEmpty()) store.saveCache(p.id, it) } } }
                 r.onSuccess { list ->
-                    if (list.isNotEmpty()) store.saveCache(p.id, list)
+                    if (list.isNotEmpty()) lists[p.id] = list
+                    else if (lists[p.id].isNullOrEmpty()) errors += "${p.name} : aucune chaîne"
                 }.onFailure { e ->
                     // TV Libre pas ouverte sur la box : on garde la copie, sans alerte.
-                    if (p.url != ProStore.TV_LIBRE_LOCAL || store.cached(p.id).isEmpty() && force) errors += "${p.name} : ${e.message ?: e.javaClass.simpleName}"
+                    if (p.url != ProStore.TV_LIBRE_LOCAL || lists[p.id].isNullOrEmpty() && force) errors += "${p.name} : ${e.message ?: e.javaClass.simpleName}"
                 }
+                if (isFinishing) return@launch
             }
-            loading = false
-            rebuild(store.playlists.filter { it.enabled }.associate { it.id to store.cached(it.id) })
-            if (group !in groups) group = ALL
-            showGroups()
-            if (message.text.startsWith("Chargement") || message.text.startsWith("Aucune")) message.visibility = View.GONE
-            if (errors.isNotEmpty() && force) showMessage(errors.joinToString("\n").take(400), 6000)
-            else if (all.isEmpty() && listPanel.visibility == View.VISIBLE) showMessage("Aucune chaîne.\nMenu ☰ > Playlists > ➕ pour ajouter un lien.")
-            refreshEpg(force)
+            refreshAll {
+                loading = false
+                if (message.text.startsWith("Chargement") || message.text.startsWith("Aucune")) message.visibility = View.GONE
+                if (errors.isNotEmpty() && force) showMessage(errors.joinToString("\n").take(400), 6000)
+                else if (all.isEmpty() && listPanel.visibility == View.VISIBLE) showMessage("Aucune chaîne.\nMenu ☰ > Playlists > ➕ pour ajouter un lien.")
+                refreshEpg(force)
+                val next = pending.toList(); pending.clear()
+                if (next.isNotEmpty()) refreshPlaylists(next.any { it.first }, next.map { it.second }.distinct().singleOrNull())
+            }
         }
     }
 
@@ -767,7 +828,18 @@ class ProActivity : AppCompatActivity() {
             store.setHeaderEpg(p.id, M3uParser.epgUrls(text))
             return Playlists.noAdult(M3uParser.parse(text)).map { if (it.group.isBlank()) it.copy(group = p.name) else it }
         }
-        val r = Loader.collect(p.url, emptyList(), emptyList(), "Ce lien n'est pas une liste de chaînes")
+        var r = Loader.collect(p.url, emptyList(), emptyList(), "Ce lien n'est pas une liste de chaînes")
+        // Rien reçu : on essaie l'autre protocole (http <-> https), puis on le garde s'il marche.
+        if (r.channels.isEmpty() && !r.singleStream && p.url != ProStore.TV_LIBRE_LOCAL) {
+            ProStore.otherScheme(p.url)?.let { alt ->
+                val r2 = runCatching { Loader.collect(alt, emptyList(), emptyList(), "Ce lien n'est pas une liste de chaînes") }.getOrNull()
+                if (r2 != null && (r2.channels.isNotEmpty() || r2.singleStream)) {
+                    r = r2
+                    store.update(p.copy(url = alt))
+                    if (r2.singleStream) return listOf(Channel(p.name, alt, group = "Mes liens"))
+                }
+            }
+        }
         if (r.singleStream) return listOf(Channel(p.name, p.url, group = "Mes liens"))
         if (r.channels.isEmpty() && r.errors.isNotEmpty()) throw Exception(r.errors.first())
         store.setHeaderEpg(p.id, r.headerEpg)
@@ -805,11 +877,12 @@ class ProActivity : AppCompatActivity() {
     }
 
     fun channelMenu(c: Channel) {
-        val fav = c.url in prefs.favorites
+        val fav = c.url in favs
         val items = mutableListOf<Pair<String, () -> Unit>>()
         items += "▶ Regarder" to { play(c) }
         items += (if (fav) "☆ Retirer des favoris" else "★ Ajouter aux favoris") to {
             prefs.toggleFavorite(c.url)
+            favs = prefs.favorites
             store.favOrder = if (fav) store.favOrder - c.url else store.favOrder + c.url
             refreshGroupsKeep()
         }
@@ -894,11 +967,6 @@ class ProActivity : AppCompatActivity() {
         if (keep >= 0) channelList.setSelection(keep.coerceAtMost(channelAdapter.count - 1).coerceAtLeast(0))
     }
 
-    internal fun refreshAll() {
-        rebuild(store.playlists.filter { it.enabled }.associate { it.id to store.cached(it.id) })
-        if (group !in groups) group = ALL
-        showGroups()
-    }
 
     // ---------- Replay, programmes, enregistrement ----------
 
@@ -1102,12 +1170,43 @@ class ProActivity : AppCompatActivity() {
         val items = mutableListOf<Pair<String, () -> Unit>>()
         items += "➕ Ajouter une playlist ou un serveur" to { addPlaylist() }
         list.forEach { p ->
-            val n = store.cached(p.id).size
+            val n = lists[p.id]?.size ?: 0
             items += "${if (p.enabled) "✅" else "⬜"} ${p.name}  ($n)" to { playlistMenu(p) }
         }
+        items += "🌐 Chercher de nouvelles listes" to { catalogue() }
         items += "🔄 Tout mettre à jour maintenant" to { refreshPlaylists(force = true) }
         items += "📥 Importer (TV Libre, TiviMate, fichier)" to { importMenu() }
         dialog("☰ Playlists", items)
+    }
+
+    /**
+     * Listes gratuites publiées sur GitHub (fichier playlists/catalogue.txt du dépôt) :
+     * de nouvelles listes arrivent sans mise à jour de l'appli.
+     */
+    private fun catalogue() {
+        showMessage("Recherche de nouvelles listes…")
+        lifecycleScope.launch {
+            val text = withContext(Dispatchers.IO) { runCatching { Loader.download(CATALOGUE_URL) }.getOrNull() }
+            message.visibility = View.GONE
+            val entries = (text ?: CATALOGUE_FALLBACK).lines().map { it.trim() }
+                .filter { it.isNotEmpty() && !it.startsWith("#") && '|' in it }
+                .map { it.substringBefore('|').trim() to it.substringAfter('|').trim() }
+                .filter { (n, u) -> u.startsWith("http") && !Playlists.isAdultText(n) && !Playlists.isAdultText(u) }
+            val have = store.playlists.map { it.url }.toSet()
+            val fresh = entries.filter { it.second !in have }
+            if (fresh.isEmpty()) { Toast.makeText(this@ProActivity, "Tu as déjà toutes les listes proposées.", Toast.LENGTH_LONG).show(); return@launch }
+            val checked = BooleanArray(fresh.size)
+            AlertDialog.Builder(this@ProActivity).setTitle("🌐 Nouvelles listes (${fresh.size})")
+                .setMultiChoiceItems(fresh.map { it.first }.toTypedArray(), checked) { _, i, on -> checked[i] = on }
+                .setPositiveButton("Ajouter") { _, _ ->
+                    var n = 0
+                    fresh.forEachIndexed { i, (name, url) ->
+                        if (checked[i]) { store.add(ProStore.Playlist(store.newId() + i, name, url, autoHours = 24)); n++ }
+                    }
+                    if (n > 0) { Toast.makeText(this@ProActivity, "$n liste(s) ajoutée(s). Chargement…", Toast.LENGTH_LONG).show(); refreshAll(); refreshPlaylists(force = true) }
+                }
+                .setNegativeButton(R.string.cancel, null).show()
+        }
     }
 
     private fun playlistMenu(p: ProStore.Playlist) {
@@ -1122,7 +1221,7 @@ class ProActivity : AppCompatActivity() {
             "📅 Lien du guide TV (EPG) : ${p.epg.ifBlank { "auto" }}" to { askText("Lien XMLTV (vide = automatique)", p.epg) { store.update(p.copy(epg = it)); refreshEpg(true) } },
             "🗑 Supprimer" to {
                 AlertDialog.Builder(this).setTitle(p.name).setMessage("Supprimer cette playlist de M'toussa TV ?")
-                    .setPositiveButton("Supprimer") { _, _ -> store.remove(p.id); refreshAll() }
+                    .setPositiveButton("Supprimer") { _, _ -> store.remove(p.id); lists.remove(p.id); refreshAll() }
                     .setNegativeButton(R.string.cancel, null).show()
             },
         ))
@@ -1168,7 +1267,7 @@ class ProActivity : AppCompatActivity() {
         val name = field("Nom (facultatif)")
         AlertDialog.Builder(this).setTitle("Xtream Codes").setView(box)
             .setPositiveButton("Ajouter") { _, _ ->
-                val s = StreamUrl.withScheme(server.text.toString().trim())
+                val s = ProStore.normalize(server.text.toString())
                 if (!s.startsWith("http") || user.text.isBlank() || pass.text.isBlank()) { Toast.makeText(this, "Serveur, identifiant et mot de passe sont nécessaires", Toast.LENGTH_LONG).show(); return@setPositiveButton }
                 val url = Xtream.m3uUrl(Xtream.Code(Xtream.base(s), user.text.toString().trim(), pass.text.toString().trim()))
                 addUrl(url, name.text.toString().trim())
@@ -1186,13 +1285,18 @@ class ProActivity : AppCompatActivity() {
             refreshAll(); refreshPlaylists(force = true, only = p.id); return
         }
         Xtream.parse(t)?.let { addUrl(Xtream.m3uUrl(it), name); return }
-        val links = Regex("""[a-zA-Z][a-zA-Z0-9+.-]*://[^\s`'"<>]+""").findAll(t).map { it.value }.toList()
-            .ifEmpty { listOf(StreamUrl.withScheme(StreamUrl.clean(t))) }
+        val found = Regex("""[a-zA-Z][a-zA-Z0-9+.-]*://[^\s`'"<>]+""").findAll(t).map { it.value }.toList()
+        val lines = t.lines().map { it.trim() }.filter { it.isNotEmpty() }
+        val links = when {
+            found.size > 1 -> found
+            lines.size > 1 && lines.all { ProStore.normalize(it).let { u -> "://" in u && '.' in u } } -> lines
+            else -> listOf(t) // un seul lien, même mal tapé : nettoyé dans addUrl
+        }
         links.forEach { addUrl(it, if (links.size == 1) name else "") }
     }
 
     private fun addUrl(raw: String, name: String) {
-        val url = StreamUrl.withScheme(raw.trim())
+        val url = ProStore.normalize(raw)
         if (Playlists.isAdultText(url) || Playlists.isAdultText(name)) { Toast.makeText(this, "⛔ Contenu pour adultes interdit.", Toast.LENGTH_LONG).show(); return }
         // Chaîne seule (rtmp, udp, .ts, .mp4…) : dans « Mes liens ».
         val path = url.substringBefore('?').substringBefore('|').lowercase()
@@ -1328,7 +1432,7 @@ class ProActivity : AppCompatActivity() {
     }
 
     private fun realGroups(): List<String> {
-        val byPl = store.playlists.filter { it.enabled }.flatMap { store.cached(it.id) }.map { it.group }.distinct()
+        val byPl = store.playlists.filter { it.enabled }.flatMap { lists[it.id].orEmpty() }.map { it.group }.distinct()
         val order = store.groupOrder
         return order.filter { it in byPl } + byPl.filter { it !in order }
     }

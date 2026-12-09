@@ -41,6 +41,33 @@ class ProStore(private val ctx: Context) {
             else Playlist(f[0], f[1], f[2], f[3], f[4].toIntOrNull() ?: 12, f[5] == "1")
         }.toList()
 
+        private val schemeTypo = Regex("""^(h+t+p*s?|ht+p+s?|rtmps?|rtsp|udp|rtp|mms|srt)\s*[:;.,]*\s*/+""", RegexOption.IGNORE_CASE)
+
+        /**
+         * Adresse tapée ou collée -> adresse propre, sans rien refuser : espaces, guillemets,
+         * « http//», « htp:/ », « HTTPS;// », barres inversées, adresse IP ou domaine sans
+         * http(s)://, avec ou sans port, codes courts (dz, fr, ara…).
+         */
+        fun normalize(raw: String): String {
+            var u = raw.trim().trim('`', '"', '\'', '<', '>', '(', ')', '[', ']', '«', '»').trim()
+            StreamUrl.shortCode(u)?.let { return it }
+            u = u.replace(Regex("""\s+"""), "").replace('\\', '/')
+            schemeTypo.find(u)?.let { m ->
+                val sch = m.groupValues[1].lowercase()
+                val fixed = if (sch.startsWith("h")) (if (sch.endsWith("s")) "https" else "http") else sch
+                u = fixed + "://" + u.substring(m.range.last + 1)
+            }
+            u = u.trimEnd('.', ',', ';')
+            return StreamUrl.withScheme(u.removePrefix("//"))
+        }
+
+        /** http <-> https (serveur qui ne répond que sur l'un des deux, ou certificat périmé). */
+        fun otherScheme(url: String): String? = when {
+            url.startsWith("https://", true) -> "http://" + url.substring(8)
+            url.startsWith("http://", true) -> "https://" + url.substring(7)
+            else -> null
+        }
+
         /** Nom lisible d'un lien (serveur, fichier). */
         fun guessName(url: String): String {
             Xtream.fromUrl(url)?.let { return Playlists.host(it.server) }
