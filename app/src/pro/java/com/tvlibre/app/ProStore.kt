@@ -116,6 +116,10 @@ class ProStore(private val ctx: Context) {
     }
     fun loadedAt(id: String): Long = sp.getLong("loaded:$id", 0)
 
+    /** Dernière erreur d'une playlist (vide : chargée). */
+    fun lastError(id: String): String = sp.getString("err:$id", "").orEmpty()
+    fun setLastError(id: String, e: String) = sp.edit().putString("err:$id", e).apply()
+
     /** Guides annoncés par la playlist (url-tvg). */
     fun headerEpg(id: String): List<String> = sp.getString("epg:$id", "").orEmpty().split('\n').filter { it.isNotBlank() }
     fun setHeaderEpg(id: String, v: List<String>) = sp.edit().putString("epg:$id", v.distinct().joinToString("\n")).apply()

@@ -60,6 +60,17 @@ class MainActivity : AppCompatActivity() {
             prefs.cachedPlaylist = text
             prefs.epgHeader = M3uParser.epgUrls(text)
             prefs.playlistUrl = uri.toString()
+            // Gardée pour toujours dans « Mes playlists » (📝) : elle ne disparaît plus quand une
+            // autre liste est ouverte, et part vers la box (synchro) et M'toussa TV.
+            val chans = M3uParser.parse(text)
+            if (chans.isNotEmpty()) runCatching {
+                val raw = (uri.lastPathSegment ?: "Ma liste").substringAfterLast('/').substringAfterLast(':').substringBeforeLast('.')
+                val name = raw.ifBlank { "Ma liste" }.take(40)
+                val made = MadePlaylists(filesDir)
+                val old = made.read(name)
+                made.save(name, (old + chans).distinctBy { it.url })
+                Toast.makeText(this, "✅ Gardée dans Mes playlists : 📝 $name (${chans.size} chaînes)", Toast.LENGTH_LONG).show()
+            }
             useText(text)
         }
     }
@@ -1077,6 +1088,7 @@ class MainActivity : AppCompatActivity() {
         channels = prefs.userChannels,
         playlists = prefs.userPlaylists.filter { it.startsWith("http") },
         favorites = prefs.favorites,
+        made = MadePlaylists(filesDir).let { m -> m.names().associateWith { m.read(it) } },
     )
 
     /** Ajoute ce que l'autre appareil a ; n'efface rien. Renvoie le nombre de nouveautés. */
@@ -1088,9 +1100,19 @@ class MainActivity : AppCompatActivity() {
         if (added.isNotEmpty()) prefs.userChannels = mine + added
         if (newLists.isNotEmpty()) prefs.userPlaylists = prefs.userPlaylists + newLists
         if (newFav.isNotEmpty()) prefs.favorites = prefs.favorites + newFav
+        // Mes playlists 📝 de l'autre appareil : ajoutées (chaînes manquantes seulement).
+        var madeAdded = 0
+        val m = MadePlaylists(filesDir)
+        b.made.forEach { (name, list) ->
+            if (Playlists.isAdultText(name)) return@forEach
+            val old = m.read(name)
+            val have = old.map { it.url }.toHashSet()
+            val extra = Playlists.noAdult(list).filter { it.url !in have }
+            if (extra.isNotEmpty()) { runCatching { m.save(name, old + extra) }; madeAdded += extra.size }
+        }
         // Chaînes reçues supprimées autrefois sur cet appareil : elles réapparaissent.
         if (added.isNotEmpty()) prefs.hidden = prefs.hidden - added.map { Playlists.channelKey(it) }.toSet()
-        return added.size + newLists.size + newFav.size
+        return added.size + newLists.size + newFav.size + madeAdded
     }
 
     private var syncing = false

@@ -28,7 +28,7 @@ class TransferProvider : ContentProvider() {
         val ctx = context!!
         val id = Binder.clearCallingIdentity()
         try {
-            val text = Transfer.encode(Transfer.collect(Prefs(ctx), MadePlaylists(ctx.filesDir)))
+            val text = Transfer.encode(Transfer.collect(Prefs(ctx), MadePlaylists(ctx.filesDir), ctx.filesDir))
             val f = File(File(ctx.cacheDir, "transfert").apply { mkdirs() }, "tout.json")
             f.writeText(text)
             return ParcelFileDescriptor.open(f, ParcelFileDescriptor.MODE_READ_ONLY)
