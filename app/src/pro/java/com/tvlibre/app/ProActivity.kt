@@ -508,6 +508,12 @@ class ProActivity : AppCompatActivity() {
     }
 
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+        // Son : + / − / muet de la télécommande, barre 🔊 à l'écran.
+        if (Volume.isVolumeKey(event.keyCode)) {
+            val kept = if (event.action == KeyEvent.ACTION_DOWN) Volume.onKey(this, event.keyCode, engine.player) else Volume.consumes(this)
+            if (kept) return true
+            return super.dispatchKeyEvent(event)
+        }
         if (event.action != KeyEvent.ACTION_DOWN) return super.dispatchKeyEvent(event)
         val k = event.keyCode
         if (!introFinished) { (splash as IntroView).skip(); return true }

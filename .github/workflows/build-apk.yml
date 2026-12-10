@@ -192,6 +192,18 @@ jobs:
           adb shell input keyevent KEYCODE_CHANNEL_UP
           sleep 15
           vivant "chaîne suivante" || fail=1
+          # Son : muet puis + (barre 🔊 à l'écran).
+          adb shell input keyevent KEYCODE_VOLUME_MUTE
+          sleep 1
+          adb shell uiautomator dump /sdcard/ui.xml >/dev/null 2>&1
+          if adb shell cat /sdcard/ui.xml | grep -q "Son coupé"; then echo "::notice title=Son::muet affiché"; else echo "::error title=Son::muet non affiché"; fail=1; fi
+          adb shell input keyevent KEYCODE_VOLUME_UP
+          sleep 1
+          adb shell uiautomator dump /sdcard/ui.xml >/dev/null 2>&1
+          vol=$(adb shell cat /sdcard/ui.xml | grep -oE '[0-9]+ %' | head -1)
+          if [ -n "$vol" ]; then echo "::notice title=Son::volume $vol"; else echo "::error title=Son::volume non affiché"; fail=1; fi
+          adb exec-out screencap -p > "ecran-volume.png" || true
+          vivant "son et volume" || fail=1
           adb shell am force-stop com.tvlibre.player
           adb logcat -b all -c
           adb shell monkey -p com.tvlibre.player -c android.intent.category.LAUNCHER 1 >/dev/null 2>&1

@@ -333,6 +333,7 @@ class PlayerActivity : AppCompatActivity() {
         else p.setMediaItem(item)
         p.prepare()
         p.playWhenReady = true
+        Volume.apply(this, p)
     }
 
     /**
@@ -504,6 +505,12 @@ class PlayerActivity : AppCompatActivity() {
      * lecture, suivant/précédent = rien) et la télécommande ne change pas de chaîne.
      */
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+        // Son : + / − / muet de la télécommande, barre 🔊 à l'écran.
+        if (Volume.isVolumeKey(event.keyCode)) {
+            val kept = if (event.action == KeyEvent.ACTION_DOWN) Volume.onKey(this, event.keyCode, player) else Volume.consumes(this)
+            if (kept) return true
+            return super.dispatchKeyEvent(event)
+        }
         if (event.action == KeyEvent.ACTION_DOWN && event.keyCode in ZAP_KEYS && onKeyDown(event.keyCode, event)) return true
         if (event.action == KeyEvent.ACTION_UP && event.keyCode in ZAP_KEYS && list.visibility != View.VISIBLE &&
             !(event.keyCode == KeyEvent.KEYCODE_DPAD_UP || event.keyCode == KeyEvent.KEYCODE_DPAD_DOWN)) return true

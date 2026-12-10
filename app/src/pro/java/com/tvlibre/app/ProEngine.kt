@@ -133,6 +133,7 @@ class ProEngine(
             else player.setMediaItem(item)
             player.prepare()
             player.playWhenReady = true
+            if (!light) Volume.apply(ctx, player)
         } catch (e: Exception) { fail() }
     }
 
