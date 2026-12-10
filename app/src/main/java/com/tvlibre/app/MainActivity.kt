@@ -69,6 +69,7 @@ class MainActivity : AppCompatActivity() {
                 val made = MadePlaylists(filesDir)
                 val old = made.read(name)
                 made.save(name, (old + chans).distinctBy { it.url })
+                prefs.hidden = prefs.hidden - chans.map { Playlists.channelKey(it) }.toSet()
                 Toast.makeText(this, "✅ Gardée dans Mes playlists : 📝 $name (${chans.size} chaînes)", Toast.LENGTH_LONG).show()
             }
             useText(text)
@@ -364,6 +365,8 @@ class MainActivity : AppCompatActivity() {
             prefs.cachedPlaylist = M3uParser.write(result)
             useChannels(result)
             if (preset != null) removeDeadChannels(result)
+            // Liste que je viens d'ajouter : une ancienne suppression d'une chaîne du même nom ne la cache pas.
+            if (isNew) prefs.hidden = prefs.hidden - result.map { Playlists.channelKey(it) }.toSet()
             if (isNew && !isFinishing) AlertDialog.Builder(this@MainActivity)
                 .setTitle("✅ Lien accepté : $what")
                 .setMessage(Countries.summary(result))
