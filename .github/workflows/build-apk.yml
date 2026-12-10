@@ -252,7 +252,12 @@ jobs:
           sleep 45
           if tap "Installer maintenant" || tap "INSTALLER MAINTENANT"; then
             echo "::notice title=Mise à jour dans l'appli::fenêtre affichée toute seule"
-            sleep 25
+            sleep 2
+            adb shell uiautomator dump /sdcard/ui.xml >/dev/null 2>&1
+            signe=$(adb shell cat /sdcard/ui.xml | grep -o 'text="[^"]*TV Libre[^"]*"' | head -2 | tr '\n' ' ')
+            echo "::notice title=Signe de téléchargement::${signe:-non visible (fenêtre d'Android au-dessus)}"
+            adb exec-out screencap -p > "ecran-telechargement.png" || true
+            sleep 23
             adb shell uiautomator dump /sdcard/ui.xml >/dev/null 2>&1
             adb exec-out screencap -p > "ecran-maj.png" || true
             for t in UPDATE Update INSTALL Install "METTRE À JOUR" "Mettre à jour" INSTALLER Installer; do tap "$t" && break; done

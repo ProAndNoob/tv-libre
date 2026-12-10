@@ -238,6 +238,7 @@ class MainActivity : AppCompatActivity() {
             HomeView.Tile("🌍", getString(R.string.home_countries), leave { pickCountry() }),
             HomeView.Tile("🗂", getString(R.string.home_categories), leave { pickCategory() }),
             HomeView.Tile("📁", getString(R.string.home_playlists), leave { choosePlaylist() }),
+            HomeView.Tile("🔑", "Ajouter un serveur Xtream", leave { askXtream() }),
             HomeView.Tile("🔍", getString(R.string.home_search), leave {
                 search.requestFocus()
                 (getSystemService(INPUT_METHOD_SERVICE) as android.view.inputmethod.InputMethodManager)
@@ -314,8 +315,13 @@ class MainActivity : AppCompatActivity() {
         if (key.startsWith(MadePlaylists.KEY)) { showMade(key.removePrefix(MadePlaylists.KEY)); return }
         val preset = Playlists.find(key)
         status.text = getString(R.string.loading)
+        val what = preset?.label ?: PlaylistNames.info(key).label
+        DownloadNotice.progress(this, what)
         lifecycleScope.launch {
             val got = withContext(Dispatchers.IO) { Loader.collect(key, prefs.userPlaylists, prefs.userChannels, getString(R.string.not_playlist)) }
+            if (got.channels.isNotEmpty()) DownloadNotice.done(this@MainActivity, what, "${got.channels.size} chaînes")
+            else if (got.singleStream) DownloadNotice.done(this@MainActivity, what, "Chaîne prête")
+            else DownloadNotice.done(this@MainActivity, what, got.errors.firstOrNull() ?: "Aucune chaîne", ok = false)
             val result = got.channels
             val errors = got.errors
             val headerEpg = got.headerEpg
@@ -1020,11 +1026,13 @@ class MainActivity : AppCompatActivity() {
         // playlists 📝, dernière copie) ; le service télécharge le reste en arrière-plan.
         prefs.tivimateAuto = true
         TiviMateService.start(applicationContext)
+        DownloadNotice.progress(this, "Envoi vers TiviMate")
         lifecycleScope.launch {
             val (n, guides) = withContext(Dispatchers.IO) {
                 TiviMate.serve { TiviMateList.text(applicationContext) }
                 TiviMateList.build(applicationContext).let { (all, epg) -> all.size to epg.size }
             }
+            DownloadNotice.done(this@MainActivity, "Envoi vers TiviMate", "$n chaînes prêtes pour TiviMate")
             val lan = TiviMate.lanUrl()
             val msg = getString(R.string.tm_done, n, TiviMate.localUrl()) +
                 (if (TiviMateList.age(applicationContext) > TiviMateList.MAX_AGE) getString(R.string.tm_more) else "") +

@@ -822,10 +822,15 @@ class ProActivity : AppCompatActivity() {
         lifecycleScope.launch {
             val errors = mutableListOf<String>()
             // Plusieurs serveurs en même temps (des centaines possibles) : un serveur lent ne bloque pas les autres.
+            var doneCount = 0
+            val title = if (due.size == 1) due[0].name else "Chargement de ${due.size} listes"
+            DownloadNotice.progress(this@ProActivity, title, 0)
             for (chunk in due.chunked(6)) {
               val results = chunk.map { p -> p to async(Dispatchers.IO) { runCatching { load(p).also { if (it.isNotEmpty()) store.saveCache(p.id, it) } } } }
               for ((p, job) in results) {
                 val r = job.await()
+                doneCount++
+                DownloadNotice.progress(this@ProActivity, title, doneCount * 100 / due.size)
                 r.onSuccess { list ->
                     if (list.isNotEmpty()) lists[p.id] = list
                     else if (lists[p.id].isNullOrEmpty()) errors += "${p.name} : aucune chaîne"
@@ -838,6 +843,7 @@ class ProActivity : AppCompatActivity() {
             }
             refreshAll {
                 loading = false
+                DownloadNotice.done(this@ProActivity, title, "${all.size} chaînes" + if (errors.isNotEmpty()) " (${errors.size} listes sans réponse)" else "")
                 if (pending.isEmpty()) afterLoad?.let { afterLoad = null; it() }
                 if (message.text.startsWith("Chargement") || message.text.startsWith("Aucune")) message.visibility = View.GONE
                 if (errors.isNotEmpty() && force) showMessage(errors.joinToString("\n").take(400), 6000)

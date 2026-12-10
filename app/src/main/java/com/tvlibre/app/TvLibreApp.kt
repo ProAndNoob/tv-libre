@@ -21,8 +21,8 @@ class TvLibreApp : Application(), ImageLoaderFactory {
         super.onCreate()
         // Rappels d'émissions : vérifiés toutes les 30 s tant que l'appli est ouverte.
         registerActivityLifecycleCallbacks(object : ActivityLifecycleCallbacks {
-            override fun onActivityResumed(a: android.app.Activity) { resumed = a; checkReminders(); AppInstaller.resume(a) }
-            override fun onActivityPaused(a: android.app.Activity) { if (resumed === a) resumed = null }
+            override fun onActivityResumed(a: android.app.Activity) { resumed = a; DownloadNotice.current = a; DownloadNotice.onResumed(a); checkReminders(); AppInstaller.resume(a) }
+            override fun onActivityPaused(a: android.app.Activity) { if (resumed === a) resumed = null; if (DownloadNotice.current === a) DownloadNotice.current = null }
             override fun onActivityCreated(a: android.app.Activity, b: android.os.Bundle?) {}
             override fun onActivityStarted(a: android.app.Activity) {}
             override fun onActivityStopped(a: android.app.Activity) {}
