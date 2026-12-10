@@ -1337,9 +1337,11 @@ class ProActivity : AppCompatActivity() {
         val direct = StreamUrl.vlcOnly(url) || Regex("""\.(ts|mp4|mkv|flv|mov|mpd|webm|mp3|aac)$""").containsMatchIn(path) ||
             (Xtream.fromUrl(url) != null && "/live/" in path || "/movie/" in path)
         if (direct) {
-            store.addSingle(name.ifBlank { ProStore.guessName(url) }, url)
+            val n = name.ifBlank { ProStore.guessName(url) }
+            store.addSingle(n, url)
+            afterLoad = { (byUrl[url] ?: Channel(n, url, group = "Mes liens")).let { if (!isFinishing) play(it) } }
             refreshAll(); refreshPlaylists(force = true, only = ProStore.LINKS_ID)
-            Toast.makeText(this, "Ajoutée dans « Mes liens »", Toast.LENGTH_LONG).show()
+            Toast.makeText(this, "✅ Chaîne acceptée : $n (Mes liens). Ouverture…", Toast.LENGTH_LONG).show()
             return
         }
         if (!url.startsWith("http", true)) { Toast.makeText(this, "Lien non reconnu : $raw", Toast.LENGTH_LONG).show(); return }
@@ -1364,7 +1366,9 @@ class ProActivity : AppCompatActivity() {
         }
         AlertDialog.Builder(this).setTitle("✅ Lien accepté : $name")
             .setMessage(Countries.summary(list))
-            .setPositiveButton(R.string.ok, null).show()
+            // Aller directement sur la chaîne pour voir qu'elle marche.
+            .setPositiveButton("▶ Regarder") { _, _ -> (byUrl[list[0].url] ?: list[0]).let { play(it) } }
+            .setNegativeButton(R.string.ok, null).show()
     }
 
     // ---------- Import ----------

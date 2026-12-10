@@ -337,6 +337,7 @@ class MainActivity : AppCompatActivity() {
             // Le lien est une chaîne (flux vidéo ou .m3u8), pas une liste : on la lit.
             if (preset == null && result.isEmpty() && singleStream) {
                 status.text = ""
+                Toast.makeText(this@MainActivity, "✅ Chaîne acceptée, ajoutée dans « Mes liens ». Ouverture…", Toast.LENGTH_LONG).show()
                 saveAndPlay(key)
                 return@launch
             }
@@ -355,9 +356,10 @@ class MainActivity : AppCompatActivity() {
             if (isNew && !isFinishing) AlertDialog.Builder(this@MainActivity)
                 .setTitle("✅ Lien accepté : $what")
                 .setMessage(Countries.summary(result))
-                .setPositiveButton("🗂 Par catégorie") { _, _ -> pickCategory() }
-                .setNeutralButton("🌍 Par pays") { _, _ -> pickCountry() }
-                .setNegativeButton(R.string.ok, null)
+                // Aller directement sur la chaîne pour voir qu'elle marche.
+                .setPositiveButton("▶ Regarder") { _, _ -> startActivity(PlayerActivity.intent(this@MainActivity, result, 0)) }
+                .setNeutralButton("🗂 Par catégorie") { _, _ -> pickCategory() }
+                .setNegativeButton("🌍 Par pays") { _, _ -> pickCountry() }
                 .show()
         }
     }
