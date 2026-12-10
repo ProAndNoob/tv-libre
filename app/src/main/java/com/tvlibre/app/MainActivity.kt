@@ -199,6 +199,11 @@ class MainActivity : AppCompatActivity() {
         onBackPressedDispatcher.addCallback(this, backToHome)
         if (savedInstanceState == null || savedInstanceState.getBoolean("home")) showHome()
         checkForUpdate()
+        // Version d'essai (jamais publiée) : l'essai automatique ouvre directement une fonction.
+        if (BuildConfig.DEBUG) when (intent.getStringExtra("essai")) {
+            "xtream" -> window.decorView.postDelayed({ hideHome(); askXtream() }, 3000)
+            "tivimate" -> window.decorView.postDelayed({ hideHome(); exportTiviMate() }, 3000)
+        }
     }
 
     // ---------- Écran d'accueil ----------

@@ -237,6 +237,31 @@ jobs:
           echo "::notice title=Transfert TV Libre::$n/3 serveurs, mes liens: $liens, $ch chaînes chargées"
           if [ "$n" != 3 ] || [ "$liens" = 0 ] || [ "$ch" = 0 ]; then echo "::error title=Transfert TV Libre::incomplet"; adb logcat -d | grep -iE "tvlibre|transfert|Security" | tail -40; fail=1; fi
           adb exec-out screencap -p > "ecran-transfert.png" || true
+          # TV Libre : tuile « Ajouter un serveur Xtream » et envoi vers TiviMate (avec le signe ⬇).
+          tlouvrir() { adb shell am force-stop com.tvlibre.app; adb logcat -b all -c; adb shell am start -n com.tvlibre.app/.MainActivity $@ >/dev/null; sleep 25; }
+          tlvivant() {
+            adb logcat -d -b crash > crash.txt 2>/dev/null || true
+            pid=$(adb shell pidof com.tvlibre.app | tr -d '\r')
+            if [ -s crash.txt ] || [ -z "$pid" ]; then echo "::error title=TV Libre : plantage ($1)::pid=$pid"; cat crash.txt; return 1; fi
+            echo "::notice title=TV Libre::$1 OK"
+          }
+          tlouvrir
+          if tap "Ajouter un serveur Xtream"; then sleep 3; echo "::notice title=Tuile Xtream::visible et touchée"; else
+            echo "::notice title=Tuile Xtream::hors de l'écran du petit émulateur, ouverture directe"; tlouvrir --es essai xtream; sleep 4; fi
+          adb shell uiautomator dump /sdcard/ui.xml >/dev/null 2>&1
+          if adb shell cat /sdcard/ui.xml | grep -q "Identifiant"; then echo "::notice title=Serveur Xtream::fenêtre serveur / identifiant / mot de passe OK"; else echo "::error title=Serveur Xtream::fenêtre absente"; fail=1; fi
+          adb exec-out screencap -p > "ecran-xtream.png" || true
+          tlvivant "serveur Xtream" || fail=1
+          tlouvrir --es essai tivimate
+          sleep 3
+          adb shell uiautomator dump /sdcard/ui.xml >/dev/null 2>&1
+          adb exec-out screencap -p > "ecran-tivimate.png" || true
+          tm=$(adb shell cat /sdcard/ui.xml | grep -o 'text="[^"]*chaînes prêtes[^"]*"' | head -1 | cut -c1-80)
+          if [ -n "$tm" ]; then echo "::notice title=Envoi TiviMate::$tm"; else echo "::error title=Envoi TiviMate::pas de résultat"; adb shell cat /sdcard/ui.xml | grep -o 'text="[^"]*"' | head -20; fail=1; fi
+          adb forward tcp:8089 tcp:8089 >/dev/null
+          lignes=$(curl -s --max-time 20 http://127.0.0.1:8089/tvlibre.m3u | grep -c '#EXTINF')
+          if [ "${lignes:-0}" -gt 0 ]; then echo "::notice title=Envoi TiviMate::liste servie, $lignes chaînes"; else echo "::error title=Envoi TiviMate::liste vide"; fail=1; fi
+          tlvivant "envoi TiviMate" || fail=1
           # Mise à jour depuis l'appli (sans Downloader) : une version plus récente est annoncée
           # par un petit serveur d'essai ; la fenêtre doit s'afficher seule, puis « Installer
           # maintenant » télécharge et installe par-dessus (confirmation d'Android).
