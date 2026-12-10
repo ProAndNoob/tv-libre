@@ -10,6 +10,7 @@ class NoBlockTest {
     private val mine = listOf(
         "beIN Sports 1 HD", "beIN SPORTS MAX 4", "Alkass One", "Al Kass Two", "Sky Sports Main Event", "Sky Sports F1",
         "Abu Dhabi Sports 1", "AD Sports Premium", "Sharjah Sports", "OSN Movies Premiere", "OSN Yahala", "SSC 1", "Eurosport 1",
+        "Ushuaïa TV", "Discovery Channel", "BBC Earth", "National Geographic",
     ).mapIndexed { i, n -> Channel(n, "http://srv$i.example:8080/live/xxxuser/sex2024/${1000 + i}.ts", group = "Sport") }
 
     @Test
