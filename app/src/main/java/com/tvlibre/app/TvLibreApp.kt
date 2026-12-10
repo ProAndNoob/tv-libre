@@ -21,8 +21,8 @@ class TvLibreApp : Application(), ImageLoaderFactory {
         super.onCreate()
         // Rappels d'émissions : vérifiés toutes les 30 s tant que l'appli est ouverte.
         registerActivityLifecycleCallbacks(object : ActivityLifecycleCallbacks {
-            override fun onActivityResumed(a: android.app.Activity) { resumed = a; checkReminders() }
-            override fun onActivityPaused(a: android.app.Activity) { if (resumed === a) resumed = null }
+            override fun onActivityResumed(a: android.app.Activity) { resumed = a; DownloadNotice.current = a; DownloadNotice.onResumed(a); checkReminders(); AppInstaller.resume(a) }
+            override fun onActivityPaused(a: android.app.Activity) { if (resumed === a) resumed = null; if (DownloadNotice.current === a) DownloadNotice.current = null }
             override fun onActivityCreated(a: android.app.Activity, b: android.os.Bundle?) {}
             override fun onActivityStarted(a: android.app.Activity) {}
             override fun onActivityStopped(a: android.app.Activity) {}
@@ -30,6 +30,8 @@ class TvLibreApp : Application(), ImageLoaderFactory {
             override fun onActivityDestroyed(a: android.app.Activity) {}
         })
         handler.post(tick)
+        // Mise à jour en ligne : affichée sur l'écran en cours (même pendant une chaîne).
+        handler.postDelayed(updateTick, if (BuildConfig.DEBUG) 20_000L else 3 * 60_000L)
         // Box à petite mémoire : on ne garde rien d'inutile.
         Thread { runCatching { Cleanup.run(this) } }.start()
     }
@@ -39,6 +41,46 @@ class TvLibreApp : Application(), ImageLoaderFactory {
             checkReminders()
             handler.postDelayed(this, 30_000)
         }
+    }
+
+    private val updateTick = object : Runnable {
+        override fun run() {
+            checkUpdate()
+            handler.postDelayed(this, 30 * 60_000L)
+        }
+    }
+
+    private var updateShownAt = 0L
+
+    /**
+     * Nouvelle version en ligne : fenêtre « Mise à jour disponible » par-dessus l'écran regardé
+     * (la chaîne continue). OK = installation directe. Reproposée toutes les 3 h si « Plus tard ».
+     */
+    private fun checkUpdate() {
+        if (!BuildConfig.WITH_PRESETS || resumed == null) return
+        if (System.currentTimeMillis() - updateShownAt < 3 * 3_600_000L) return
+        val pro = BuildConfig.APPLICATION_ID == "com.tvlibre.player"
+        // Version d'essai (jamais publiée) : serveur de mise à jour de l'essai automatique.
+        val test = if (BuildConfig.DEBUG) runCatching { java.io.File(filesDir, "update-base.txt").readText().trim() }.getOrNull() else null
+        val base = test?.takeIf { it.startsWith("http") } ?: ("https://github.com/ProAndNoob/tv-libre/releases/download/" + if (pro) "lecteur" else "latest")
+        Thread {
+            val latest = runCatching { Loader.download("$base/version.txt").trim().toInt() }.getOrNull() ?: return@Thread
+            if (latest <= BuildConfig.VERSION_CODE) return@Thread
+            handler.post {
+                val a = resumed ?: return@post
+                if (a.isFinishing) return@post
+                updateShownAt = System.currentTimeMillis()
+                val name = if (pro) "M'toussa TV" else "TV Libre"
+                runCatching {
+                    androidx.appcompat.app.AlertDialog.Builder(a)
+                        .setTitle("⬆ Mise à jour de $name")
+                        .setMessage("Une nouvelle version est prête (petit fichier). Vos chaînes, serveurs et réglages sont gardés.")
+                        .setPositiveButton("Installer maintenant") { _, _ -> AppInstaller.install(a, "$base/" + if (pro) "Lecteur.apk" else "TVLibre.apk", name) }
+                        .setNegativeButton("Plus tard", null)
+                        .show()
+                }
+            }
+        }.start()
     }
 
     private fun checkReminders() {

@@ -199,6 +199,12 @@ class MainActivity : AppCompatActivity() {
         onBackPressedDispatcher.addCallback(this, backToHome)
         if (savedInstanceState == null || savedInstanceState.getBoolean("home")) showHome()
         checkForUpdate()
+        // Version d'essai (jamais publiée) : l'essai automatique ouvre directement une fonction.
+        if (BuildConfig.DEBUG) when (intent.getStringExtra("essai")) {
+            "xtream" -> window.decorView.postDelayed({ hideHome(); askXtream() }, 3000)
+            "tivimate" -> window.decorView.postDelayed({ hideHome(); exportTiviMate() }, 3000)
+            "lien" -> intent.getStringExtra("url")?.let { u -> window.decorView.postDelayed({ hideHome(); load(u) }, 3000) }
+        }
     }
 
     // ---------- Écran d'accueil ----------
@@ -238,6 +244,7 @@ class MainActivity : AppCompatActivity() {
             HomeView.Tile("🌍", getString(R.string.home_countries), leave { pickCountry() }),
             HomeView.Tile("🗂", getString(R.string.home_categories), leave { pickCategory() }),
             HomeView.Tile("📁", getString(R.string.home_playlists), leave { choosePlaylist() }),
+            HomeView.Tile("🔑", "Ajouter un serveur Xtream", leave { askXtream() }),
             HomeView.Tile("🔍", getString(R.string.home_search), leave {
                 search.requestFocus()
                 (getSystemService(INPUT_METHOD_SERVICE) as android.view.inputmethod.InputMethodManager)
@@ -314,8 +321,15 @@ class MainActivity : AppCompatActivity() {
         if (key.startsWith(MadePlaylists.KEY)) { showMade(key.removePrefix(MadePlaylists.KEY)); return }
         val preset = Playlists.find(key)
         status.text = getString(R.string.loading)
+        val what = preset?.label ?: PlaylistNames.info(key).label
+        DownloadNotice.progress(this, what)
+        // Lien ajouté par moi (nouveau) : « Lien accepté » + chaînes par catégorie et par pays.
+        val isNew = preset == null && key != ALL_MINE && key !in prefs.userPlaylists
         lifecycleScope.launch {
             val got = withContext(Dispatchers.IO) { Loader.collect(key, prefs.userPlaylists, prefs.userChannels, getString(R.string.not_playlist)) }
+            if (got.channels.isNotEmpty()) DownloadNotice.done(this@MainActivity, what, "${got.channels.size} chaînes")
+            else if (got.singleStream) DownloadNotice.done(this@MainActivity, what, "Chaîne prête")
+            else DownloadNotice.done(this@MainActivity, what, got.errors.firstOrNull() ?: "Aucune chaîne", ok = false)
             val result = got.channels
             val errors = got.errors
             val headerEpg = got.headerEpg
@@ -323,11 +337,14 @@ class MainActivity : AppCompatActivity() {
             // Le lien est une chaîne (flux vidéo ou .m3u8), pas une liste : on la lit.
             if (preset == null && result.isEmpty() && singleStream) {
                 status.text = ""
+                Toast.makeText(this@MainActivity, "✅ Chaîne acceptée, ajoutée dans « Mes liens ». Ouverture…", Toast.LENGTH_LONG).show()
                 saveAndPlay(key)
                 return@launch
             }
             if (result.isEmpty() && errors.isNotEmpty()) {
                 status.text = getString(R.string.load_error, errors.first())
+                if (isNew && !isFinishing) AlertDialog.Builder(this@MainActivity).setTitle("❌ Lien refusé")
+                    .setMessage(what + "\n\n" + errors.first()).setPositiveButton(R.string.ok, null).show()
                 return@launch
             }
             prefs.playlistUrl = preset?.id ?: key
@@ -336,6 +353,14 @@ class MainActivity : AppCompatActivity() {
             prefs.cachedPlaylist = M3uParser.write(result)
             useChannels(result)
             if (preset != null) removeDeadChannels(result)
+            if (isNew && !isFinishing) AlertDialog.Builder(this@MainActivity)
+                .setTitle("✅ Lien accepté : $what")
+                .setMessage(Countries.summary(result))
+                // Aller directement sur la chaîne pour voir qu'elle marche.
+                .setPositiveButton("▶ Regarder") { _, _ -> startActivity(PlayerActivity.intent(this@MainActivity, result, 0)) }
+                .setNeutralButton("🗂 Par catégorie") { _, _ -> pickCategory() }
+                .setNegativeButton("🌍 Par pays") { _, _ -> pickCountry() }
+                .show()
         }
     }
 
@@ -1020,11 +1045,13 @@ class MainActivity : AppCompatActivity() {
         // playlists 📝, dernière copie) ; le service télécharge le reste en arrière-plan.
         prefs.tivimateAuto = true
         TiviMateService.start(applicationContext)
+        DownloadNotice.progress(this, "Envoi vers TiviMate")
         lifecycleScope.launch {
             val (n, guides) = withContext(Dispatchers.IO) {
                 TiviMate.serve { TiviMateList.text(applicationContext) }
                 TiviMateList.build(applicationContext).let { (all, epg) -> all.size to epg.size }
             }
+            DownloadNotice.done(this@MainActivity, "Envoi vers TiviMate", "$n chaînes prêtes pour TiviMate")
             val lan = TiviMate.lanUrl()
             val msg = getString(R.string.tm_done, n, TiviMate.localUrl()) +
                 (if (TiviMateList.age(applicationContext) > TiviMateList.MAX_AGE) getString(R.string.tm_more) else "") +

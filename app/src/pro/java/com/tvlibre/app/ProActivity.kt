@@ -822,10 +822,15 @@ class ProActivity : AppCompatActivity() {
         lifecycleScope.launch {
             val errors = mutableListOf<String>()
             // Plusieurs serveurs en même temps (des centaines possibles) : un serveur lent ne bloque pas les autres.
+            var doneCount = 0
+            val title = if (due.size == 1) due[0].name else "Chargement de ${due.size} listes"
+            DownloadNotice.progress(this@ProActivity, title, 0)
             for (chunk in due.chunked(6)) {
               val results = chunk.map { p -> p to async(Dispatchers.IO) { runCatching { load(p).also { if (it.isNotEmpty()) store.saveCache(p.id, it) } } } }
               for ((p, job) in results) {
                 val r = job.await()
+                doneCount++
+                DownloadNotice.progress(this@ProActivity, title, doneCount * 100 / due.size)
                 r.onSuccess { list ->
                     if (list.isNotEmpty()) lists[p.id] = list
                     else if (lists[p.id].isNullOrEmpty()) errors += "${p.name} : aucune chaîne"
@@ -838,6 +843,7 @@ class ProActivity : AppCompatActivity() {
             }
             refreshAll {
                 loading = false
+                DownloadNotice.done(this@ProActivity, title, "${all.size} chaînes" + if (errors.isNotEmpty()) " (${errors.size} listes sans réponse)" else "")
                 if (pending.isEmpty()) afterLoad?.let { afterLoad = null; it() }
                 if (message.text.startsWith("Chargement") || message.text.startsWith("Aucune")) message.visibility = View.GONE
                 if (errors.isNotEmpty() && force) showMessage(errors.joinToString("\n").take(400), 6000)
@@ -1331,17 +1337,38 @@ class ProActivity : AppCompatActivity() {
         val direct = StreamUrl.vlcOnly(url) || Regex("""\.(ts|mp4|mkv|flv|mov|mpd|webm|mp3|aac)$""").containsMatchIn(path) ||
             (Xtream.fromUrl(url) != null && "/live/" in path || "/movie/" in path)
         if (direct) {
-            store.addSingle(name.ifBlank { ProStore.guessName(url) }, url)
+            val n = name.ifBlank { ProStore.guessName(url) }
+            store.addSingle(n, url)
+            afterLoad = { (byUrl[url] ?: Channel(n, url, group = "Mes liens")).let { if (!isFinishing) play(it) } }
             refreshAll(); refreshPlaylists(force = true, only = ProStore.LINKS_ID)
-            Toast.makeText(this, "Ajoutée dans « Mes liens »", Toast.LENGTH_LONG).show()
+            Toast.makeText(this, "✅ Chaîne acceptée : $n (Mes liens). Ouverture…", Toast.LENGTH_LONG).show()
             return
         }
         if (!url.startsWith("http", true)) { Toast.makeText(this, "Lien non reconnu : $raw", Toast.LENGTH_LONG).show(); return }
         val p = ProStore.Playlist(store.newId(), name.ifBlank { ProStore.guessName(url) }, url, autoHours = if (Xtream.fromUrl(url) != null) 12 else 24)
         store.add(p)
-        Toast.makeText(this, "Ajoutée : ${p.name}. Chargement…", Toast.LENGTH_LONG).show()
+        Toast.makeText(this, "Lien accepté : ${p.name}. Téléchargement des chaînes…", Toast.LENGTH_LONG).show()
         refreshAll()
-        refreshPlaylists(force = true, only = store.playlists.firstOrNull { it.url == url }?.id ?: p.id)
+        val id = store.playlists.firstOrNull { it.url == url }?.id ?: p.id
+        afterLoad = { showAdded(p.name, id) }
+        refreshPlaylists(force = true, only = id)
+    }
+
+    /** Après l'ajout d'un lien : accepté (chaînes par catégorie et par pays) ou refusé. */
+    private fun showAdded(name: String, id: String) {
+        if (isFinishing) return
+        val list = lists[id].orEmpty()
+        if (list.isEmpty()) {
+            AlertDialog.Builder(this).setTitle("❌ Lien refusé : $name")
+                .setMessage("Aucune chaîne reçue de ce lien (serveur hors ligne, identifiant ou mot de passe faux, ou ce n'est pas une liste).")
+                .setPositiveButton(R.string.ok, null).show()
+            return
+        }
+        AlertDialog.Builder(this).setTitle("✅ Lien accepté : $name")
+            .setMessage(Countries.summary(list))
+            // Aller directement sur la chaîne pour voir qu'elle marche.
+            .setPositiveButton("▶ Regarder") { _, _ -> (byUrl[list[0].url] ?: list[0]).let { play(it) } }
+            .setNegativeButton(R.string.ok, null).show()
     }
 
     // ---------- Import ----------

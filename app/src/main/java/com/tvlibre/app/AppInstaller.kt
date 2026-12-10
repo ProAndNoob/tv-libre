@@ -41,7 +41,9 @@ object AppInstaller {
             .setCancelable(false)
             .show()
         Thread {
-            val file = runCatching { download(a, apkUrl) { pct -> a.runOnUiThread { dialog.setMessage(a.getString(R.string.update_progress, pct)) } } }
+            DownloadNotice.progress(a, name, 0)
+            val file = runCatching { download(a, apkUrl) { pct -> DownloadNotice.progress(a, name, pct); a.runOnUiThread { dialog.setMessage(a.getString(R.string.update_progress, pct)) } } }
+            file.onSuccess { DownloadNotice.done(a, name, "Téléchargé. Installation…") }.onFailure { DownloadNotice.done(a, name, "Téléchargement échoué", ok = false) }
             a.runOnUiThread {
                 runCatching { dialog.dismiss() }
                 val f = file.getOrNull()

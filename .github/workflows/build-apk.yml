@@ -237,6 +237,73 @@ jobs:
           echo "::notice title=Transfert TV Libre::$n/3 serveurs, mes liens: $liens, $ch chaînes chargées"
           if [ "$n" != 3 ] || [ "$liens" = 0 ] || [ "$ch" = 0 ]; then echo "::error title=Transfert TV Libre::incomplet"; adb logcat -d | grep -iE "tvlibre|transfert|Security" | tail -40; fail=1; fi
           adb exec-out screencap -p > "ecran-transfert.png" || true
+          # TV Libre : tuile « Ajouter un serveur Xtream » et envoi vers TiviMate (avec le signe ⬇).
+          tlouvrir() { adb shell am force-stop com.tvlibre.app; adb logcat -b all -c; adb shell am start -n com.tvlibre.app/.MainActivity $@ >/dev/null; sleep 25; }
+          tlvivant() {
+            adb logcat -d -b crash > crash.txt 2>/dev/null || true
+            pid=$(adb shell pidof com.tvlibre.app | tr -d '\r')
+            if [ -s crash.txt ] || [ -z "$pid" ]; then echo "::error title=TV Libre : plantage ($1)::pid=$pid"; cat crash.txt; return 1; fi
+            echo "::notice title=TV Libre::$1 OK"
+          }
+          tlouvrir
+          if tap "Ajouter un serveur Xtream"; then sleep 3; echo "::notice title=Tuile Xtream::visible et touchée"; else
+            echo "::notice title=Tuile Xtream::hors de l'écran du petit émulateur, ouverture directe"; tlouvrir --es essai xtream; sleep 4; fi
+          adb shell uiautomator dump /sdcard/ui.xml >/dev/null 2>&1
+          if adb shell cat /sdcard/ui.xml | grep -q "Identifiant"; then echo "::notice title=Serveur Xtream::fenêtre serveur / identifiant / mot de passe OK"; else echo "::error title=Serveur Xtream::fenêtre absente"; fail=1; fi
+          adb exec-out screencap -p > "ecran-xtream.png" || true
+          tlvivant "serveur Xtream" || fail=1
+          tlouvrir --es essai tivimate
+          sleep 3
+          adb shell uiautomator dump /sdcard/ui.xml >/dev/null 2>&1
+          adb exec-out screencap -p > "ecran-tivimate.png" || true
+          tm=$(adb shell cat /sdcard/ui.xml | grep -o 'text="[^"]*chaînes prêtes[^"]*"' | head -1 | cut -c1-80)
+          if [ -n "$tm" ]; then echo "::notice title=Envoi TiviMate::$tm"; else echo "::error title=Envoi TiviMate::pas de résultat"; adb shell cat /sdcard/ui.xml | grep -o 'text="[^"]*"' | head -20; fail=1; fi
+          adb forward tcp:8089 tcp:8089 >/dev/null
+          lignes=$(curl -s --max-time 20 http://127.0.0.1:8089/tvlibre.m3u | grep -c '#EXTINF')
+          if [ "${lignes:-0}" -gt 0 ]; then echo "::notice title=Envoi TiviMate::liste servie, $lignes chaînes"; else echo "::error title=Envoi TiviMate::liste vide"; fail=1; fi
+          tlvivant "envoi TiviMate" || fail=1
+          # Nouveau lien ajouté : « Lien accepté » + chaînes par catégorie et par pays.
+          tlouvrir --es essai lien --es url https://iptv-org.github.io/iptv/countries/ch.m3u
+          sleep 20
+          adb shell uiautomator dump /sdcard/ui.xml >/dev/null 2>&1
+          adb exec-out screencap -p > "ecran-lien.png" || true
+          ok=$(adb shell cat /sdcard/ui.xml | grep -o 'text="[^"]*Lien accepté[^"]*"' | head -1)
+          res=$(adb shell cat /sdcard/ui.xml | grep -o '[0-9]* chaînes téléchargées' | head -1)
+          if [ -n "$ok" ] && [ -n "$res" ]; then echo "::notice title=Lien ajouté::$ok $res"; else echo "::error title=Lien ajouté::pas de message"; adb shell cat /sdcard/ui.xml | grep -o 'text="[^"]*"' | head -20; fail=1; fi
+          tlvivant "lien ajouté" || fail=1
+          # Mise à jour depuis l'appli (sans Downloader) : une version plus récente est annoncée
+          # par un petit serveur d'essai ; la fenêtre doit s'afficher seule, puis « Installer
+          # maintenant » télécharge et installe par-dessus (confirmation d'Android).
+          mkdir -p upd && cp "$tl" upd/TVLibre.apk && echo 999 > upd/version.txt
+          (cd upd && python3 -m http.server 8765 >/dev/null 2>&1 &)
+          sleep 2
+          adb shell "run-as com.tvlibre.app sh -c 'echo http://10.0.2.2:8765 > files/update-base.txt'"
+          adb shell appops set com.tvlibre.app REQUEST_INSTALL_PACKAGES allow || true
+          avant=$(adb shell dumpsys package com.tvlibre.app | grep -m1 lastUpdateTime | tr -d '\r ')
+          adb shell am force-stop com.tvlibre.app
+          adb logcat -b all -c
+          adb shell monkey -p com.tvlibre.app -c android.intent.category.LAUNCHER 1 >/dev/null 2>&1
+          sleep 45
+          if tap "Installer maintenant" || tap "INSTALLER MAINTENANT"; then
+            echo "::notice title=Mise à jour dans l'appli::fenêtre affichée toute seule"
+            sleep 2
+            adb shell uiautomator dump /sdcard/ui.xml >/dev/null 2>&1
+            signe=$(adb shell cat /sdcard/ui.xml | grep -o 'text="[^"]*TV Libre[^"]*"' | head -2 | tr '\n' ' ')
+            echo "::notice title=Signe de téléchargement::${signe:-non visible, fenêtre Android au-dessus}"
+            adb exec-out screencap -p > "ecran-telechargement.png" || true
+            sleep 23
+            adb shell uiautomator dump /sdcard/ui.xml >/dev/null 2>&1
+            adb exec-out screencap -p > "ecran-maj.png" || true
+            for t in UPDATE Update INSTALL Install "METTRE À JOUR" "Mettre à jour" INSTALLER Installer; do tap "$t" && break; done
+            sleep 30
+            apres=$(adb shell dumpsys package com.tvlibre.app | grep -m1 lastUpdateTime | tr -d '\r ')
+            if [ -n "$apres" ] && [ "$apres" != "$avant" ]; then echo "::notice title=Mise à jour dans l'appli::installée ($apres)"
+            else echo "::error title=Mise à jour dans l'appli::pas installée ($avant / $apres)"; adb shell cat /sdcard/ui.xml | grep -o 'text="[^"]*"' | head -30; adb logcat -d | grep -iE "PackageInstaller|tvlibre" | tail -30; fail=1; fi
+          else
+            echo "::error title=Mise à jour dans l'appli::fenêtre non affichée"; adb shell cat /sdcard/ui.xml | grep -o 'text="[^"]*"' | head -30; fail=1
+          fi
+          # Arrêt du petit serveur d'essai (sinon l'arrêt de l'émulateur reste bloqué).
+          pkill -f "http.server 8765" || true
           exit $fail
           SH
 
