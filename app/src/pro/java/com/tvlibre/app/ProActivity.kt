@@ -1243,7 +1243,7 @@ class ProActivity : AppCompatActivity() {
             val entries = (text ?: CATALOGUE_FALLBACK).lines().map { it.trim() }
                 .filter { it.isNotEmpty() && !it.startsWith("#") && '|' in it }
                 .map { it.substringBefore('|').trim() to it.substringAfter('|').trim() }
-                .filter { (n, u) -> u.startsWith("http") && !Playlists.isAdultText(n) && !Playlists.isAdultText(u) }
+                .filter { (n, u) -> u.startsWith("http") && !Playlists.isAdultText(n) && !Playlists.isAdultUrl(u) }
             val have = store.playlists.map { it.url }.toSet()
             val fresh = entries.filter { it.second !in have }
             if (fresh.isEmpty()) { Toast.makeText(this@ProActivity, "Tu as déjà toutes les listes proposées.", Toast.LENGTH_LONG).show(); return@launch }
@@ -1349,7 +1349,7 @@ class ProActivity : AppCompatActivity() {
 
     private fun addUrl(raw: String, name: String) {
         val url = ProStore.normalize(raw)
-        if (Playlists.isAdultText(url) || Playlists.isAdultText(name)) { Toast.makeText(this, "⛔ Contenu pour adultes interdit.", Toast.LENGTH_LONG).show(); return }
+        if (Playlists.isAdultUrl(url) || Playlists.isAdultText(name)) { Toast.makeText(this, "⛔ Contenu pour adultes interdit.", Toast.LENGTH_LONG).show(); return }
         // Chaîne seule (rtmp, udp, .ts, .mp4…) : dans « Mes liens ».
         val path = url.substringBefore('?').substringBefore('|').lowercase()
         val direct = StreamUrl.vlcOnly(url) || Regex("""\.(ts|mp4|mkv|flv|mov|mpd|webm|mp3|aac)$""").containsMatchIn(path) ||

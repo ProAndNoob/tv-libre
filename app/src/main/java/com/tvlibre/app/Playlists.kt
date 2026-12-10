@@ -258,8 +258,19 @@ https://amg00378-amg00378c4-freelivesports-emea-5637.playouts.now.amagi.tv/playl
     fun isAdultText(text: String?): Boolean = !text.isNullOrBlank() && adultWords.containsMatchIn(text)
 
     fun isAdult(c: Channel): Boolean =
-        isAdultText(c.name) || isAdultText(c.group) || isAdultText(c.tvgId) ||
-            isAdultText(c.url.substringAfter("://").substringBefore('?').substringBefore('|'))
+        isAdultText(c.name) || isAdultText(c.group) || isAdultText(c.tvgId) || isAdultUrl(c.url)
+
+    /**
+     * Adresse pour adultes : seulement le serveur et le nom du fichier. Identifiant, mot de passe
+     * (Xtream : …/utilisateur/motdepasse/123.ts, get.php?username=…&password=…) ne sont jamais
+     * lus : un mot de passe comme « xxx2024 » ne doit pas faire disparaître un serveur.
+     */
+    fun isAdultUrl(url: String): Boolean {
+        val u = url.substringAfter("://").substringBefore('|').substringBefore('?').substringBefore('#')
+        val host = u.substringBefore('/').substringBefore(':')
+        val file = u.substringAfter('/', "").substringAfterLast('/').substringBeforeLast('.')
+        return isAdultText(host.replace('.', ' ')) || (file.any { it.isLetter() } && isAdultText(file))
+    }
 
     fun noAdult(list: List<Channel>): List<Channel> = list.filterNot(::isAdult)
 

@@ -154,7 +154,7 @@ class ProStore(private val ctx: Context) {
         val fresh = mutableListOf<Playlist>()
         for (it in d.playlists) {
             val url = it.url.trim()
-            if (url.isEmpty() || Playlists.isAdultText(url) || Playlists.isAdultText(it.name)) continue
+            if (url.isEmpty() || Playlists.isAdultUrl(url) || Playlists.isAdultText(it.name)) continue
             if (!known.add(url)) continue
             val name = it.name.ifBlank { guessName(url) }
             fresh += Playlist("tl" + (url.hashCode().toLong() and 0xffffffffL).toString(36), name, url, autoHours = if (Xtream.fromUrl(url) != null) 12 else 24)

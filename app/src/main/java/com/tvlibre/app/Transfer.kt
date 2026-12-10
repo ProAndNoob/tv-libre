@@ -41,7 +41,7 @@ object Transfer {
 
     /** Tout ce que j'ai ajouté dans TV Libre (côté TV Libre). */
     fun collect(prefs: Prefs, made: MadePlaylists, filesDir: java.io.File? = null): Data {
-        val lists = prefs.userPlaylists.map { it.trim() }.filter { it.isNotEmpty() && !Playlists.isAdultText(it) }.distinct()
+        val lists = prefs.userPlaylists.map { it.trim() }.filter { it.isNotEmpty() && !Playlists.isAdultUrl(it) }.distinct()
             .map { Item(PlaylistNames.info(it).label, url = it) }
         val files = buildList {
             val links = Playlists.noAdult(prefs.userChannels)
