@@ -53,4 +53,15 @@ object Countries {
     )
 
     fun genre(group: String): String = GENRES[group.trim().lowercase()] ?: group
+
+    /** Résumé d'une liste ajoutée : « Lien accepté, N chaînes », par catégorie et par pays. */
+    fun summary(list: List<Channel>, max: Int = 8): String {
+        fun top(m: Map<String, Int>) = m.entries.sortedByDescending { it.value }.let { e ->
+            e.take(max).joinToString("\n") { "  • ${it.key} : ${it.value}" } + if (e.size > max) "\n  • … ${e.size - max} autres" else ""
+        }
+        val cats = list.groupingBy { genre(it.group).ifBlank { "Autres" } }.eachCount()
+        val countries = list.groupingBy { of(it).let { c -> if (c.isBlank()) "Autres" else name(c) } }.eachCount()
+        return "📥 ${list.size} chaînes téléchargées\n\n🗂 Par catégorie (${cats.size}) :\n" + top(cats) +
+            "\n\n🌍 Par pays (${countries.size}) :\n" + top(countries)
+    }
 }

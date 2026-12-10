@@ -262,6 +262,15 @@ jobs:
           lignes=$(curl -s --max-time 20 http://127.0.0.1:8089/tvlibre.m3u | grep -c '#EXTINF')
           if [ "${lignes:-0}" -gt 0 ]; then echo "::notice title=Envoi TiviMate::liste servie, $lignes chaînes"; else echo "::error title=Envoi TiviMate::liste vide"; fail=1; fi
           tlvivant "envoi TiviMate" || fail=1
+          # Nouveau lien ajouté : « Lien accepté » + chaînes par catégorie et par pays.
+          tlouvrir --es essai lien --es url https://iptv-org.github.io/iptv/countries/ch.m3u
+          sleep 20
+          adb shell uiautomator dump /sdcard/ui.xml >/dev/null 2>&1
+          adb exec-out screencap -p > "ecran-lien.png" || true
+          ok=$(adb shell cat /sdcard/ui.xml | grep -o 'text="[^"]*Lien accepté[^"]*"' | head -1)
+          res=$(adb shell cat /sdcard/ui.xml | grep -o 'text="📥[^"]*"' | head -1 | cut -c1-160)
+          if [ -n "$ok" ] && [ -n "$res" ]; then echo "::notice title=Lien ajouté::$ok $res"; else echo "::error title=Lien ajouté::pas de message"; adb shell cat /sdcard/ui.xml | grep -o 'text="[^"]*"' | head -20; fail=1; fi
+          tlvivant "lien ajouté" || fail=1
           # Mise à jour depuis l'appli (sans Downloader) : une version plus récente est annoncée
           # par un petit serveur d'essai ; la fenêtre doit s'afficher seule, puis « Installer
           # maintenant » télécharge et installe par-dessus (confirmation d'Android).

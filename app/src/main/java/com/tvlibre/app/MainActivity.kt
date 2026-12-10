@@ -203,6 +203,7 @@ class MainActivity : AppCompatActivity() {
         if (BuildConfig.DEBUG) when (intent.getStringExtra("essai")) {
             "xtream" -> window.decorView.postDelayed({ hideHome(); askXtream() }, 3000)
             "tivimate" -> window.decorView.postDelayed({ hideHome(); exportTiviMate() }, 3000)
+            "lien" -> intent.getStringExtra("url")?.let { u -> window.decorView.postDelayed({ hideHome(); load(u) }, 3000) }
         }
     }
 
@@ -322,6 +323,8 @@ class MainActivity : AppCompatActivity() {
         status.text = getString(R.string.loading)
         val what = preset?.label ?: PlaylistNames.info(key).label
         DownloadNotice.progress(this, what)
+        // Lien ajouté par moi (nouveau) : « Lien accepté » + chaînes par catégorie et par pays.
+        val isNew = preset == null && key != ALL_MINE && key !in prefs.userPlaylists
         lifecycleScope.launch {
             val got = withContext(Dispatchers.IO) { Loader.collect(key, prefs.userPlaylists, prefs.userChannels, getString(R.string.not_playlist)) }
             if (got.channels.isNotEmpty()) DownloadNotice.done(this@MainActivity, what, "${got.channels.size} chaînes")
@@ -339,6 +342,8 @@ class MainActivity : AppCompatActivity() {
             }
             if (result.isEmpty() && errors.isNotEmpty()) {
                 status.text = getString(R.string.load_error, errors.first())
+                if (isNew && !isFinishing) AlertDialog.Builder(this@MainActivity).setTitle("❌ Lien refusé")
+                    .setMessage(what + "\n\n" + errors.first()).setPositiveButton(R.string.ok, null).show()
                 return@launch
             }
             prefs.playlistUrl = preset?.id ?: key
@@ -347,6 +352,13 @@ class MainActivity : AppCompatActivity() {
             prefs.cachedPlaylist = M3uParser.write(result)
             useChannels(result)
             if (preset != null) removeDeadChannels(result)
+            if (isNew && !isFinishing) AlertDialog.Builder(this@MainActivity)
+                .setTitle("✅ Lien accepté : $what")
+                .setMessage(Countries.summary(result))
+                .setPositiveButton("🗂 Par catégorie") { _, _ -> pickCategory() }
+                .setNeutralButton("🌍 Par pays") { _, _ -> pickCountry() }
+                .setNegativeButton(R.string.ok, null)
+                .show()
         }
     }
 

@@ -1345,9 +1345,26 @@ class ProActivity : AppCompatActivity() {
         if (!url.startsWith("http", true)) { Toast.makeText(this, "Lien non reconnu : $raw", Toast.LENGTH_LONG).show(); return }
         val p = ProStore.Playlist(store.newId(), name.ifBlank { ProStore.guessName(url) }, url, autoHours = if (Xtream.fromUrl(url) != null) 12 else 24)
         store.add(p)
-        Toast.makeText(this, "Ajoutée : ${p.name}. Chargement…", Toast.LENGTH_LONG).show()
+        Toast.makeText(this, "Lien accepté : ${p.name}. Téléchargement des chaînes…", Toast.LENGTH_LONG).show()
         refreshAll()
-        refreshPlaylists(force = true, only = store.playlists.firstOrNull { it.url == url }?.id ?: p.id)
+        val id = store.playlists.firstOrNull { it.url == url }?.id ?: p.id
+        afterLoad = { showAdded(p.name, id) }
+        refreshPlaylists(force = true, only = id)
+    }
+
+    /** Après l'ajout d'un lien : accepté (chaînes par catégorie et par pays) ou refusé. */
+    private fun showAdded(name: String, id: String) {
+        if (isFinishing) return
+        val list = lists[id].orEmpty()
+        if (list.isEmpty()) {
+            AlertDialog.Builder(this).setTitle("❌ Lien refusé : $name")
+                .setMessage("Aucune chaîne reçue de ce lien (serveur hors ligne, identifiant ou mot de passe faux, ou ce n'est pas une liste).")
+                .setPositiveButton(R.string.ok, null).show()
+            return
+        }
+        AlertDialog.Builder(this).setTitle("✅ Lien accepté : $name")
+            .setMessage(Countries.summary(list))
+            .setPositiveButton(R.string.ok, null).show()
     }
 
     // ---------- Import ----------
