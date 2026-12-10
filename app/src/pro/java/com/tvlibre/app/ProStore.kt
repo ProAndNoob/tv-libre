@@ -116,6 +116,10 @@ class ProStore(private val ctx: Context) {
     }
     fun loadedAt(id: String): Long = sp.getLong("loaded:$id", 0)
 
+    /** Dernière erreur d'une playlist (vide : chargée). */
+    fun lastError(id: String): String = sp.getString("err:$id", "").orEmpty()
+    fun setLastError(id: String, e: String) = sp.edit().putString("err:$id", e).apply()
+
     /** Guides annoncés par la playlist (url-tvg). */
     fun headerEpg(id: String): List<String> = sp.getString("epg:$id", "").orEmpty().split('\n').filter { it.isNotBlank() }
     fun setHeaderEpg(id: String, v: List<String>) = sp.edit().putString("epg:$id", v.distinct().joinToString("\n")).apply()
@@ -150,7 +154,7 @@ class ProStore(private val ctx: Context) {
         val fresh = mutableListOf<Playlist>()
         for (it in d.playlists) {
             val url = it.url.trim()
-            if (url.isEmpty() || Playlists.isAdultText(url) || Playlists.isAdultText(it.name)) continue
+            if (url.isEmpty() || Playlists.isAdultUrl(url) || Playlists.isAdultText(it.name)) continue
             if (!known.add(url)) continue
             val name = it.name.ifBlank { guessName(url) }
             fresh += Playlist("tl" + (url.hashCode().toLong() and 0xffffffffL).toString(36), name, url, autoHours = if (Xtream.fromUrl(url) != null) 12 else 24)

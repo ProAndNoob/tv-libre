@@ -847,6 +847,15 @@ class ProActivity : AppCompatActivity() {
               }
                 if (isFinishing) return@launch
             }
+            // Listes sans réponse : réessayées une par une (un serveur peut refuser plusieurs
+            // demandes à la fois) avant d'abandonner.
+            for (p in due.filter { lists[it.id].isNullOrEmpty() && it.url != ProStore.TV_LIBRE_LOCAL }) {
+                if (isFinishing) return@launch
+                val r = withContext(Dispatchers.IO) { runCatching { load(p).also { if (it.isNotEmpty()) store.saveCache(p.id, it) } } }
+                r.getOrNull()?.takeIf { it.isNotEmpty() }?.let { l -> lists[p.id] = l; errors.removeAll { e -> e.startsWith(p.name + " :") } }
+                store.setLastError(p.id, if (lists[p.id].isNullOrEmpty()) (r.exceptionOrNull()?.message ?: "aucune chaîne") else "")
+            }
+            due.filter { !lists[it.id].isNullOrEmpty() }.forEach { store.setLastError(it.id, "") }
             refreshAll {
                 loading = false
                 DownloadNotice.done(this@ProActivity, title, "${all.size} chaînes" + if (errors.isNotEmpty()) " (${errors.size} listes sans réponse)" else "")
@@ -1211,8 +1220,11 @@ class ProActivity : AppCompatActivity() {
         items += "➕ Ajouter une playlist ou un serveur" to { addPlaylist() }
         list.forEach { p ->
             val n = lists[p.id]?.size ?: 0
-            items += "${if (p.enabled) "✅" else "⬜"} ${p.name}  ($n)" to { playlistMenu(p) }
+            val err = if (p.enabled && n == 0) store.lastError(p.id) else ""
+            items += "${if (!p.enabled) "⬜" else if (n == 0) "❌" else "✅"} ${p.name}  ($n)" + (if (err.isNotEmpty()) "  ⚠ ${err.take(40)}" else "") to { playlistMenu(p) }
         }
+        val empty = list.filter { it.enabled && lists[it.id].isNullOrEmpty() }
+        if (empty.isNotEmpty()) items.add(1, "🔁 Réessayer les ${empty.size} listes sans chaîne" to { empty.forEach { p -> refreshPlaylists(force = true, only = p.id) } })
         items += "🌐 Chercher de nouvelles listes" to { catalogue() }
         items += "🔄 Tout mettre à jour maintenant" to { refreshPlaylists(force = true) }
         items += "📥 Importer (TV Libre, TiviMate, fichier)" to { importMenu() }
@@ -1231,7 +1243,7 @@ class ProActivity : AppCompatActivity() {
             val entries = (text ?: CATALOGUE_FALLBACK).lines().map { it.trim() }
                 .filter { it.isNotEmpty() && !it.startsWith("#") && '|' in it }
                 .map { it.substringBefore('|').trim() to it.substringAfter('|').trim() }
-                .filter { (n, u) -> u.startsWith("http") && !Playlists.isAdultText(n) && !Playlists.isAdultText(u) }
+                .filter { (n, u) -> u.startsWith("http") && !Playlists.isAdultText(n) && !Playlists.isAdultUrl(u) }
             val have = store.playlists.map { it.url }.toSet()
             val fresh = entries.filter { it.second !in have }
             if (fresh.isEmpty()) { Toast.makeText(this@ProActivity, "Tu as déjà toutes les listes proposées.", Toast.LENGTH_LONG).show(); return@launch }
@@ -1337,7 +1349,7 @@ class ProActivity : AppCompatActivity() {
 
     private fun addUrl(raw: String, name: String) {
         val url = ProStore.normalize(raw)
-        if (Playlists.isAdultText(url) || Playlists.isAdultText(name)) { Toast.makeText(this, "⛔ Contenu pour adultes interdit.", Toast.LENGTH_LONG).show(); return }
+        if (Playlists.isAdultUrl(url) || Playlists.isAdultText(name)) { Toast.makeText(this, "⛔ Contenu pour adultes interdit.", Toast.LENGTH_LONG).show(); return }
         // Chaîne seule (rtmp, udp, .ts, .mp4…) : dans « Mes liens ».
         val path = url.substringBefore('?').substringBefore('|').lowercase()
         val direct = StreamUrl.vlcOnly(url) || Regex("""\.(ts|mp4|mkv|flv|mov|mpd|webm|mp3|aac)$""").containsMatchIn(path) ||

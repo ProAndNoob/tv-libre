@@ -36,6 +36,21 @@ class SyncTest {
     }
 
     @Test
+    fun madePlaylistsTravelToTheOtherDevice() {
+        val made = mapOf(
+            "beIN et Alkass" to listOf(Channel("beIN Sports 1", "http://x.example/b1.ts", group = "Sport"), Channel("Alkass One", "http://x.example/a1.ts", group = "Sport")),
+            "Films" to listOf(Channel("OSN Movies", "http://y.example/osn.m3u8", group = "Cinéma")),
+        )
+        val phoneMade = phone.copy(made = made)
+        val back = Sync.fromParts(Sync.toParts(Sync.encode(phoneMade))).mapNotNull(Sync::decode).single()
+        assertEquals(phone.channels.map { it.url }, back.channels.map { it.url })
+        assertEquals(made.keys, back.made.keys)
+        assertEquals(listOf("beIN Sports 1", "Alkass One"), back.made["beIN et Alkass"]!!.map { it.name })
+        assertFalse(Sync.covers(tv, phoneMade))
+        assertTrue(Sync.covers(Sync.merge(tv, phoneMade), phoneMade))
+    }
+
+    @Test
     fun base64RoundTrip() {
         for (n in 0..10) {
             val d = ByteArray(n) { (it * 37 + 200).toByte() }

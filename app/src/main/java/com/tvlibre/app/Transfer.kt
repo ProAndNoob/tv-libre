@@ -40,8 +40,8 @@ object Transfer {
     }
 
     /** Tout ce que j'ai ajouté dans TV Libre (côté TV Libre). */
-    fun collect(prefs: Prefs, made: MadePlaylists): Data {
-        val lists = prefs.userPlaylists.map { it.trim() }.filter { it.isNotEmpty() && !Playlists.isAdultText(it) }.distinct()
+    fun collect(prefs: Prefs, made: MadePlaylists, filesDir: java.io.File? = null): Data {
+        val lists = prefs.userPlaylists.map { it.trim() }.filter { it.isNotEmpty() && !Playlists.isAdultUrl(it) }.distinct()
             .map { Item(PlaylistNames.info(it).label, url = it) }
         val files = buildList {
             val links = Playlists.noAdult(prefs.userChannels)
@@ -49,6 +49,15 @@ object Transfer {
             made.names().forEach { n ->
                 val ch = Playlists.noAdult(made.read(n)).map { c -> if (c.group.isBlank() || c.group == "Autres") c.copy(group = n) else c }
                 if (ch.isNotEmpty() && !Playlists.isAdultText(n)) add(Item("📝 $n", m3u = M3uParser.write(ch)))
+            }
+            // Chaînes déjà téléchargées par TV Libre sur cette box (même si un serveur ne répond
+            // plus à M'toussa TV) : toutes mes playlists, et la dernière liste affichée.
+            filesDir?.let { java.io.File(it, "tivimate/mes-playlists.m3u") }?.takeIf { it.exists() }?.let { f ->
+                val ch = Playlists.noAdult(M3uParser.parse(f.readText()))
+                if (ch.isNotEmpty()) add(Item("Copie TV Libre : mes playlists", m3u = M3uParser.write(ch)))
+            }
+            prefs.cachedPlaylist?.let { t -> Playlists.noAdult(M3uParser.parse(t)) }?.takeIf { it.isNotEmpty() }?.let { ch ->
+                add(Item("Copie TV Libre : dernière liste", m3u = M3uParser.write(ch)))
             }
         }
         return Data(lists, files, prefs.epgUrls)

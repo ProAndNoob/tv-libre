@@ -25,6 +25,7 @@ object Sync {
     private const val MARK = "#TVLIBRE-SYNC"
     private const val PLAYLIST = "#TVLIBRE-PLAYLIST:"
     private const val FAV = "#TVLIBRE-FAV:"
+    private const val MADE = "#TVLIBRE-MADE:"
     private const val PART = "TVL1"
     private const val CHUNK = 3000
 
@@ -32,6 +33,8 @@ object Sync {
         val channels: List<Channel>,
         val playlists: List<String>,
         val favorites: Set<String>,
+        /** Mes playlists créées ou ouvertes (📝), par nom. */
+        val made: Map<String, List<Channel>> = emptyMap(),
     )
 
     val EMPTY = Bundle(emptyList(), emptyList(), emptySet())
@@ -41,24 +44,44 @@ object Sync {
         channels = (a.channels + b.channels).distinctBy { it.url },
         playlists = (a.playlists + b.playlists).distinct(),
         favorites = a.favorites + b.favorites,
+        made = (a.made.keys + b.made.keys).associateWith { k -> (a.made[k].orEmpty() + b.made[k].orEmpty()).distinctBy { it.url } },
     )
 
     /** b contient déjà tout ce qu'a a : rien à envoyer. */
     fun covers(b: Bundle, a: Bundle): Boolean =
         b.channels.map { it.url }.toSet().containsAll(a.channels.map { it.url }) &&
-            b.playlists.toSet().containsAll(a.playlists) && b.favorites.containsAll(a.favorites)
+            b.playlists.toSet().containsAll(a.playlists) && b.favorites.containsAll(a.favorites) &&
+            a.made.all { (k, v) -> b.made[k].orEmpty().map { it.url }.toSet().containsAll(v.map { it.url }) }
 
     fun encode(b: Bundle): String = buildString {
         appendLine(MARK)
         b.playlists.forEach { appendLine(PLAYLIST + it) }
         b.favorites.forEach { appendLine(FAV + it) }
         append(M3uParser.write(b.channels))
+        b.made.forEach { (name, list) ->
+            appendLine()
+            appendLine(MADE + name.replace('\n', ' '))
+            append(M3uParser.write(list))
+        }
     }
 
     fun decode(text: String): Bundle? {
         if (!text.trimStart().startsWith(MARK)) return null
-        val lines = text.lines()
+        val all = text.lines()
+        val cut = all.indexOfFirst { it.startsWith(MADE) }.let { if (it < 0) all.size else it }
+        val lines = all.subList(0, cut)
+        // Après la liste principale : chaque playlist 📝 (« #TVLIBRE-MADE:nom » puis ses chaînes).
+        val made = LinkedHashMap<String, List<Channel>>()
+        var i = cut
+        while (i < all.size) {
+            val name = all[i].removePrefix(MADE).trim()
+            var j = i + 1
+            while (j < all.size && !all[j].startsWith(MADE)) j++
+            if (name.isNotEmpty()) made[name] = M3uParser.parse(all.subList(i + 1, j).joinToString("\n"))
+            i = j
+        }
         return Bundle(
+            made = made,
             channels = M3uParser.parse(lines.filterNot { it.startsWith(MARK) || it.startsWith(PLAYLIST) || it.startsWith(FAV) }.joinToString("\n")),
             playlists = lines.filter { it.startsWith(PLAYLIST) }.map { it.removePrefix(PLAYLIST).trim() }.filter { it.isNotEmpty() },
             favorites = lines.filter { it.startsWith(FAV) }.map { it.removePrefix(FAV).trim() }.filter { it.isNotEmpty() }.toSet(),
