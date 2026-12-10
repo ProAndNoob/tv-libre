@@ -192,6 +192,19 @@ jobs:
           adb shell input keyevent KEYCODE_CHANNEL_UP
           sleep 15
           vivant "chaîne suivante" || fail=1
+          # Son : muet puis + (barre 🔊 à l'écran ; lue dans le journal, la fenêtre du son
+          # d'Android peut passer devant pour l'outil de capture).
+          adb logcat -c
+          adb shell input keyevent KEYCODE_VOLUME_MUTE
+          sleep 1
+          adb exec-out screencap -p > "ecran-muet.png" || true
+          adb shell input keyevent KEYCODE_VOLUME_UP
+          sleep 1
+          adb exec-out screencap -p > "ecran-volume.png" || true
+          son=$(adb logcat -d -s TVLibreVolume:I | grep -oE "(Son coupé|[0-9]+ %)" | tr '\n' ' ')
+          echo "::notice title=Son::$son"
+          if echo "$son" | grep -q "Son coupé" && echo "$son" | grep -qE "[0-9]+ %"; then echo "::notice title=Son::muet et volume affichés"; else echo "::error title=Son::barre non affichée ($son)"; fail=1; fi
+          vivant "son et volume" || fail=1
           adb shell am force-stop com.tvlibre.player
           adb logcat -b all -c
           adb shell monkey -p com.tvlibre.player -c android.intent.category.LAUNCHER 1 >/dev/null 2>&1
