@@ -108,7 +108,9 @@ object Volume {
             content.addView(box, FrameLayout.LayoutParams(-2, -2, Gravity.TOP or Gravity.CENTER_HORIZONTAL).apply { topMargin = dp(a, 30) })
         }
         box.bringToFront()
-        (box.getChildAt(0) as TextView).text = if (muted) "🔇 Son coupé" else (if (pct == 0) "🔈" else if (pct < 60) "🔉" else "🔊") + " $pct %"
+        val label = if (muted) "🔇 Son coupé" else (if (pct == 0) "🔈" else if (pct < 60) "🔉" else "🔊") + " $pct %"
+        (box.getChildAt(0) as TextView).text = label
+        android.util.Log.i("TVLibreVolume", label)
         (box.getChildAt(1) as ProgressBar).apply { visibility = if (muted) View.GONE else View.VISIBLE; progress = pct }
         box.visibility = View.VISIBLE
         val b = box

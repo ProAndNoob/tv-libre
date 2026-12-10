@@ -192,17 +192,18 @@ jobs:
           adb shell input keyevent KEYCODE_CHANNEL_UP
           sleep 15
           vivant "chaîne suivante" || fail=1
-          # Son : muet puis + (barre 🔊 à l'écran).
+          # Son : muet puis + (barre 🔊 à l'écran ; lue dans le journal, la fenêtre du son
+          # d'Android peut passer devant pour l'outil de capture).
+          adb logcat -c
           adb shell input keyevent KEYCODE_VOLUME_MUTE
           sleep 1
-          adb shell uiautomator dump /sdcard/ui.xml >/dev/null 2>&1
-          if adb shell cat /sdcard/ui.xml | grep -q "Son coupé"; then echo "::notice title=Son::muet affiché"; else echo "::error title=Son::muet non affiché"; fail=1; fi
+          adb exec-out screencap -p > "ecran-muet.png" || true
           adb shell input keyevent KEYCODE_VOLUME_UP
           sleep 1
-          adb shell uiautomator dump /sdcard/ui.xml >/dev/null 2>&1
-          vol=$(adb shell cat /sdcard/ui.xml | grep -oE '[0-9]+ %' | head -1)
-          if [ -n "$vol" ]; then echo "::notice title=Son::volume $vol"; else echo "::error title=Son::volume non affiché"; fail=1; fi
           adb exec-out screencap -p > "ecran-volume.png" || true
+          son=$(adb logcat -d -s TVLibreVolume:I | grep -oE "(Son coupé|[0-9]+ %)" | tr '\n' ' ')
+          echo "::notice title=Son::$son"
+          if echo "$son" | grep -q "Son coupé" && echo "$son" | grep -qE "[0-9]+ %"; then echo "::notice title=Son::muet et volume affichés"; else echo "::error title=Son::barre non affichée ($son)"; fail=1; fi
           vivant "son et volume" || fail=1
           adb shell am force-stop com.tvlibre.player
           adb logcat -b all -c
