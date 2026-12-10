@@ -268,7 +268,7 @@ jobs:
           adb shell uiautomator dump /sdcard/ui.xml >/dev/null 2>&1
           adb exec-out screencap -p > "ecran-lien.png" || true
           ok=$(adb shell cat /sdcard/ui.xml | grep -o 'text="[^"]*Lien accepté[^"]*"' | head -1)
-          res=$(adb shell cat /sdcard/ui.xml | grep -o 'text="📥[^"]*"' | head -1 | cut -c1-160)
+          res=$(adb shell cat /sdcard/ui.xml | grep -o '[0-9]* chaînes téléchargées' | head -1)
           if [ -n "$ok" ] && [ -n "$res" ]; then echo "::notice title=Lien ajouté::$ok $res"; else echo "::error title=Lien ajouté::pas de message"; adb shell cat /sdcard/ui.xml | grep -o 'text="[^"]*"' | head -20; fail=1; fi
           tlvivant "lien ajouté" || fail=1
           # Mise à jour depuis l'appli (sans Downloader) : une version plus récente est annoncée
