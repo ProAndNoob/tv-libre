@@ -268,8 +268,14 @@ https://amg00378-amg00378c4-freelivesports-emea-5637.playouts.now.amagi.tv/playl
     fun isAdultUrl(url: String): Boolean {
         val u = url.substringAfter("://").substringBefore('|').substringBefore('?').substringBefore('#')
         val host = u.substringBefore('/').substringBefore(':')
-        val file = u.substringAfter('/', "").substringAfterLast('/').substringBeforeLast('.')
-        return isAdultText(host.replace('.', ' ')) || (file.any { it.isLetter() } && isAdultText(file))
+        val segs = u.substringAfter('/', "").split('/').filter { it.isNotEmpty() }.toMutableList()
+        if (segs.isNotEmpty()) segs[segs.size - 1] = segs.last().substringBeforeLast('.')
+        val skip = HashSet<Int>()
+        // Xtream : …/live|movie|series|timeshift/identifiant/motdepasse/… et …/identifiant/motdepasse/123
+        segs.forEachIndexed { i, x -> if (x.lowercase() in setOf("live", "movie", "movies", "series", "timeshift")) { skip += i + 1; skip += i + 2 } }
+        if (segs.size >= 3 && segs.last().all { it.isDigit() }) { skip += segs.size - 2; skip += segs.size - 3 }
+        val path = segs.filterIndexed { i, x -> i !in skip && x.any { it.isLetter() } }.joinToString(" ")
+        return isAdultText(host.replace('.', ' ')) || isAdultText(path)
     }
 
     fun noAdult(list: List<Channel>): List<Channel> = list.filterNot(::isAdult)
