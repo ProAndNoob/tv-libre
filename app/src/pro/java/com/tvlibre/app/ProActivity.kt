@@ -831,7 +831,9 @@ class ProActivity : AppCompatActivity() {
             var doneCount = 0
             val title = if (due.size == 1) due[0].name else "Chargement de ${due.size} listes"
             DownloadNotice.progress(this@ProActivity, title, 0)
-            for (chunk in due.chunked(6)) {
+            // Petite mémoire (box) : moins de listes à la fois, sinon une très grosse liste ferme l'appli.
+            val atOnce = if (Runtime.getRuntime().maxMemory() < 400_000_000L) 2 else 6
+            for (chunk in due.chunked(atOnce)) {
               val results = chunk.map { p -> p to async(Dispatchers.IO) { runCatching { load(p).also { if (it.isNotEmpty()) store.saveCache(p.id, it) } } } }
               for ((p, job) in results) {
                 val r = job.await()

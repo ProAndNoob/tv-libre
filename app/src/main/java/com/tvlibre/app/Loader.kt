@@ -14,7 +14,23 @@ object Loader {
     class Collected(val channels: List<Channel>, val errors: List<String>, val headerEpg: List<String>, val singleStream: Boolean)
 
     /** Télécharge et prépare les chaînes d'une playlist (à appeler hors du fil principal). */
-    fun collect(key: String, userPlaylists: List<String>, userChannels: List<Channel>, notPlaylist: String): Collected {
+    fun collect(key: String, userPlaylists: List<String>, userChannels: List<Channel>, notPlaylist: String): Collected = try {
+        collectUnsafe(key, userPlaylists, userChannels, notPlaylist)
+    } catch (e: Throwable) {
+        // Jamais de plantage de l'appli à cause d'un serveur : la liste est seulement marquée en erreur.
+        Collected(emptyList(), listOf(problem(e)), emptyList(), false)
+    }
+
+    /** Message court pour une erreur de serveur (mémoire, pile, réseau…). */
+    fun problem(e: Throwable): String = when (e) {
+        is OutOfMemoryError, is TooBig -> TooBig().message!!
+        is StackOverflowError -> "Réponse du serveur illisible"
+        is java.net.UnknownHostException -> "Serveur introuvable (adresse morte)"
+        is java.net.SocketTimeoutException -> "Le serveur ne répond pas"
+        else -> e.message?.takeIf { it.isNotBlank() } ?: e.javaClass.simpleName
+    }
+
+    private fun collectUnsafe(key: String, userPlaylists: List<String>, userChannels: List<Channel>, notPlaylist: String): Collected {
         val preset = Playlists.find(key)
         val sources = preset?.sources ?: if (key == ALL_MINE) userPlaylists.filter { it.startsWith("http") }.map { Source(it) } else listOf(Source(key))
         val errors = mutableListOf<String>()
@@ -48,8 +64,9 @@ object Loader {
                     } catch (e: IsStream) {
                         singleStream = true
                         emptyList()
-                    } catch (e: Exception) {
-                        errors += e.message ?: e.javaClass.simpleName
+                    } catch (e: Throwable) {
+                        // Serveur mort, trop lent, réponse énorme ou illisible : cette liste seulement est en erreur.
+                        errors += problem(e)
                         emptyList()
                     }
                 }.let { if (preset != null) Playlists.cleanUp(if (preset.id == "demo") it else onlyAllowedLanguages(it, downloaded)) else Playlists.mergeDuplicates(Playlists.noAdult(
@@ -134,6 +151,18 @@ object Loader {
     class HttpError(val code: Int) : Exception("HTTP $code")
     /** L'adresse donne une vidéo (flux en direct), pas une liste de chaînes. */
     class IsStream : Exception("flux vidéo")
+    /** Réponse trop grande pour la mémoire de l'appareil (la box ne plante plus, la liste est ignorée). */
+    class TooBig : Exception("Liste trop grande pour la mémoire de cette box")
+    class TooSlow : Exception("Le serveur ne répond pas (trop lent)")
+
+    /** Plus de 3 min pour une liste : serveur qui envoie au compte-gouttes, abandonné. */
+    private const val MAX_MILLIS = 180_000L
+
+    /** Plafond d'une liste selon la mémoire de l'appareil (petite box : plus petit). */
+    private fun maxBytes(): Long = (Runtime.getRuntime().maxMemory() / 8).coerceIn(12_000_000L, 80_000_000L)
+
+    /** Mémoire encore libre pour l'appli. */
+    private fun freeMemory(): Long = Runtime.getRuntime().let { it.maxMemory() - (it.totalMemory() - it.freeMemory()) }
 
     private fun downloadAs(url: String, agent: String): String {
         var current = URL(StreamUrl.rawGithub(url))
@@ -149,16 +178,24 @@ object Loader {
                     in 200..299 -> {
                         val type = conn.contentType.orEmpty().lowercase()
                         if (type.startsWith("video/") || type.startsWith("audio/") || "mp2t" in type) throw IsStream()
-                        // Lecture limitée (80 Mo) : un flux en direct ne finit jamais.
+                        // Lecture limitée (taille selon la mémoire, 3 min) : un flux en direct ne finit jamais,
+                        // et une réponse énorme ne doit pas remplir la mémoire (sinon l'appli se ferme).
+                        val limit = maxBytes()
+                        val start = System.currentTimeMillis()
                         val bytes = conn.inputStream.use { s ->
                             val out = java.io.ByteArrayOutputStream()
                             val buf = ByteArray(65536)
+                            var first = -1
                             while (true) {
                                 val n = s.read(buf); if (n < 0) break
+                                if (first < 0 && n > 0) first = buf[0].toInt() and 0xff
                                 out.write(buf, 0, n)
                                 // Pas du texte au début (octet 0x47 = paquet MPEG-TS) : c'est une vidéo.
-                                if (out.size() >= 188 && out.size() - n < 188 && out.toByteArray()[0] == 0x47.toByte()) throw IsStream()
-                                if (out.size() > 80_000_000) throw IsStream()
+                                if (out.size() >= 188 && first == 0x47) throw IsStream()
+                                val text = first == '#'.code || first == '{'.code || first == '['.code || first == '<'.code || first == 0x1f || first == 'P'.code
+                                if (out.size() > limit) throw if (text) TooBig() else IsStream()
+                                if (out.size() > 4_000_000 && freeMemory() < out.size() * 4L) throw TooBig()
+                                if (System.currentTimeMillis() - start > MAX_MILLIS) throw TooSlow()
                             }
                             out.toByteArray()
                         }
