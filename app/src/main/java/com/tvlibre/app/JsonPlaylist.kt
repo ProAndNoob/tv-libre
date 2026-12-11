@@ -63,6 +63,9 @@ object JsonPlaylist {
     /** Lecteur JSON : objets -> Map, tableaux -> List, textes, nombres, true/false/null. */
     internal class Reader(val s: String) {
         var i = 0
+        /** Profondeur : une réponse de serveur cassée ([[[[…) ne fait pas déborder la pile. */
+        private var depth = 0
+        private fun enter() { if (++depth > 200) throw IllegalStateException("réponse trop imbriquée") }
         fun ws() { while (i < s.length && s[i].isWhitespace()) i++ }
         fun value(): Any? {
             ws()
@@ -79,25 +82,29 @@ object JsonPlaylist {
         }
         fun obj(): Map<String, Any?> {
             val m = LinkedHashMap<String, Any?>()
+            enter()
             i++; ws()
-            if (s[i] == '}') { i++; return m }
+            if (s[i] == '}') { i++; depth--; return m }
             while (true) {
                 ws(); val k = string(); ws()
                 i++ // ':'
                 m[k] = value(); ws()
                 if (s[i] == ',') { i++; continue }
                 i++ // '}'
+                depth--
                 return m
             }
         }
         fun arr(): List<Any?> {
             val l = ArrayList<Any?>()
+            enter()
             i++; ws()
-            if (s[i] == ']') { i++; return l }
+            if (s[i] == ']') { i++; depth--; return l }
             while (true) {
                 l += value(); ws()
                 if (s[i] == ',') { i++; continue }
                 i++ // ']'
+                depth--
                 return l
             }
         }

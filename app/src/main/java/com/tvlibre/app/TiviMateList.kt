@@ -43,7 +43,8 @@ object TiviMateList {
         if (urls.isNotEmpty()) {
             // Toutes mes playlists en même temps (8 à la fois), chacune au plus 2 min :
             // un serveur lent ou mort ne bloque plus les autres.
-            val pool = java.util.concurrent.Executors.newFixedThreadPool(8)
+            // Petite mémoire (box) : 2 à la fois, sinon une très grosse liste ferme l'appli.
+            val pool = java.util.concurrent.Executors.newFixedThreadPool(if (Runtime.getRuntime().maxMemory() < 400_000_000L) 2 else 8)
             try {
                 val jobs = urls.map { u -> pool.submit<Loader.Collected> { Loader.collect(u, playlists, emptyList(), msg) } }
                 val got = jobs.mapNotNull { runCatching { it.get(120, java.util.concurrent.TimeUnit.SECONDS) }.getOrNull() }
