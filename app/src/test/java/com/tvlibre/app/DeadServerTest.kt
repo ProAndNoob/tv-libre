@@ -1,43 +1,54 @@
 package com.tvlibre.app
 
-import com.sun.net.httpserver.HttpServer
 import org.junit.After
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
-import java.net.InetSocketAddress
+import java.net.InetAddress
+import java.net.ServerSocket
+import java.net.Socket
+import kotlin.concurrent.thread
 
 /**
  * Serveurs morts ou cassés (comme premium.org11.com) : le chargement rend une erreur pour
  * cette liste, sans jamais lancer d'exception ni d'erreur (sinon l'appli se ferme).
  */
 class DeadServerTest {
-    private lateinit var srv: HttpServer
-    private val base get() = "http://127.0.0.1:${srv.address.port}"
+    private lateinit var srv: ServerSocket
+    private val base get() = "http://127.0.0.1:${srv.localPort}"
 
+    /** Tout petit serveur web (ServerSocket) : une réponse par adresse. */
     @Before fun start() {
-        srv = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0)
-        // Liste sans fin (le serveur n'arrête jamais d'envoyer).
-        srv.createContext("/sansfin.m3u") { ex ->
-            ex.sendResponseHeaders(200, 0)
-            val line = "#EXTINF:-1,Chaîne\nhttp://x.invalid/1.ts\n".repeat(2000).toByteArray()
-            runCatching { ex.responseBody.use { o -> o.write("#EXTM3U\n".toByteArray()); while (true) o.write(line) } }
+        srv = ServerSocket(0, 50, InetAddress.getByName("127.0.0.1"))
+        thread(isDaemon = true) {
+            while (!srv.isClosed) {
+                val sock = runCatching { srv.accept() }.getOrNull() ?: break
+                thread(isDaemon = true) { runCatching { answer(sock) }; runCatching { sock.close() } }
+            }
         }
-        // Réponse Xtream cassée : [[[[[[… (débordait la pile).
-        srv.createContext("/player_api.php") { ex ->
-            val b = ("[".repeat(200_000)).toByteArray()
-            ex.sendResponseHeaders(200, b.size.toLong()); ex.responseBody.use { it.write(b) }
-        }
-        srv.createContext("/get.php") { ex -> ex.sendResponseHeaders(500, -1); ex.close() }
-        srv.createContext("/page.m3u") { ex ->
-            val b = "<html><body>Compte expiré</body></html>".toByteArray()
-            ex.sendResponseHeaders(200, b.size.toLong()); ex.responseBody.use { it.write(b) }
-        }
-        srv.executor = java.util.concurrent.Executors.newCachedThreadPool()
-        srv.start()
     }
 
-    @After fun stop() = srv.stop(0)
+    private fun answer(sock: Socket) {
+        val path = sock.getInputStream().bufferedReader().readLine().orEmpty().split(' ').getOrElse(1) { "/" }
+        val o = sock.getOutputStream()
+        fun head(code: Int, len: Int? = null) =
+            o.write(("HTTP/1.1 $code X\r\nConnection: close\r\n" + (len?.let { "Content-Length: $it\r\n" } ?: "") + "\r\n").toByteArray())
+        when {
+            // Liste sans fin (le serveur n'arrête jamais d'envoyer).
+            path.startsWith("/sansfin") -> {
+                head(200); o.write("#EXTM3U\n".toByteArray())
+                val line = "#EXTINF:-1,Chaîne\nhttp://x.invalid/1.ts\n".repeat(2000).toByteArray()
+                while (true) o.write(line)
+            }
+            // Réponse Xtream cassée : [[[[[[… (débordait la pile).
+            path.startsWith("/player_api.php") -> { val b = "[".repeat(200_000).toByteArray(); head(200, b.size); o.write(b) }
+            path.startsWith("/get.php") -> head(500, 0)
+            else -> { val b = "<html><body>Compte expiré</body></html>".toByteArray(); head(200, b.size); o.write(b) }
+        }
+        o.flush()
+    }
+
+    @After fun stop() = srv.close()
 
     private fun load(url: String) = Loader.collect(url, emptyList(), emptyList(), "pas une liste")
 
