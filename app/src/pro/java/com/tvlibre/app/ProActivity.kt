@@ -619,6 +619,26 @@ class ProActivity : AppCompatActivity() {
         val liveGroups: List<String>,
     )
 
+    /** Lit les copies des playlists : tout de suite si elles sont petites, sinon en arrière-plan. */
+    private fun loadSaved() {
+        val pls = store.playlists
+        val small = pls.sumOf { store.cacheFile(it.id).length() } < 2_000_000
+        if (small) {
+            pls.forEach { lists[it.id] = store.cached(it.id) }
+            refreshAll { refreshPlaylists(force = false) }
+            return
+        }
+        showMessage("Chargement des chaînes…")
+        lifecycleScope.launch {
+            val m = withContext(Dispatchers.IO) { pls.associate { it.id to store.cached(it.id) } }
+            lists.putAll(m)
+            refreshAll {
+                if (message.text.startsWith("Chargement")) message.visibility = View.GONE
+                refreshPlaylists(force = false)
+            }
+        }
+    }
+
     /** Tous les groupes en direct (masqués compris), pour les réglages des groupes. */
     private var liveGroups: List<String> = emptyList()
 
