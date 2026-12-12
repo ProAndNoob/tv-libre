@@ -41,3 +41,15 @@ class ProGroupsTest {
         assertEquals(list.map { it.url }, M3uParser.parseLines(sb.toString().lineSequence()).map { it.url })
     }
 }
+
+class ProSearchTest {
+    @Test fun findsWithoutAccentsCaseOrSpaces() {
+        val f = ProGroups.fold("beIN SPORTS 1 HD | AR | BEIN SPORTS")
+        assertTrue(ProGroups.Query("bein 1").matches(f))
+        assertTrue(ProGroups.Query("BeIN1").matches(f))
+        assertTrue(ProGroups.Query("sports").matches(f))
+        assertTrue(!ProGroups.Query("mbc").matches(f))
+        assertTrue(ProGroups.Query("algerie").matches(ProGroups.fold("Canal Algérie | DZ | Nationales")))
+        assertTrue(ProGroups.Query("canal+").matches(ProGroups.fold("Canal+ Sport | FR")))
+    }
+}

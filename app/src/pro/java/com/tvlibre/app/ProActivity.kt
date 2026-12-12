@@ -48,6 +48,7 @@ class ProActivity : AppCompatActivity() {
         const val FAVS = "\u0001favoris"
         const val RECENTS = "\u0001recents"
         const val ALL = "\u0001toutes"
+        const val SEARCH = "\u0001recherche"
         private const val RELEASE = "https://github.com/ProAndNoob/tv-libre/releases/download/lecteur"
         const val UPDATE_VERSION_URL = "$RELEASE/version.txt"
         const val UPDATE_APK_URL = "$RELEASE/Lecteur.apk"
@@ -700,12 +701,13 @@ class ProActivity : AppCompatActivity() {
         val byU = HashMap<String, Channel>(byG.values.sumOf { it.size } * 2)
         all.forEachIndexed { i, c -> numbers.putIfAbsent(c.url, i + 1) }
         for (l in byG.values) for (c in l) byU.putIfAbsent(c.url, c)
-        val groups = listOf(ALL, FAVS, RECENTS) + visible
+        val groups = listOf(SEARCH, ALL, FAVS, RECENTS) + visible
         return Built(all, numbers, groups, byG, byU, liveNames)
     }
 
     private fun applyBuilt(b: Built) {
         all = b.all; numbers = b.numbers; groups = b.groups; byGroup = b.byGroup; byUrl = b.byUrl; liveGroups = b.liveGroups
+        if (BuildConfig.DEBUG) android.util.Log.i("MtoussaGroupes", "${all.size} en direct ; " + groups.drop(4).take(40).joinToString(" ¦ "))
         favs = prefs.favorites
         Current.channels = all
         playing = playing?.let { p -> byUrl[p.url] ?: p }
@@ -736,25 +738,28 @@ class ProActivity : AppCompatActivity() {
             favs.mapNotNull { byUrl[it] }.sortedWith(compareBy({ order[it.url] ?: Int.MAX_VALUE }, { numbers[it.url] ?: 0 }))
         }
         RECENTS -> prefs.recents.mapNotNull { byUrl[it] }
+        SEARCH -> emptyList()
         else -> byGroup[g].orEmpty()
     }
 
     private fun label(g: String) = when (g) {
-        ALL -> "Toutes les chaînes"; FAVS -> "Favoris"; RECENTS -> "Récents"; else -> g
+        ALL -> "Toutes les chaînes"; FAVS -> "Favoris"; RECENTS -> "Récents"; SEARCH -> "Rechercher"; else -> g
     }
 
     private fun icon(g: String) = when (g) {
-        ALL -> "📺"; FAVS -> "★"; RECENTS -> "🕘"; else -> if (isLockedGroup(g)) "🔒" else if (Playlists.isSport(Channel(g, "", group = g))) "⚽" else "▸"
+        ALL -> "📺"; FAVS -> "★"; RECENTS -> "🕘"; SEARCH -> "🔍"; else -> if (isLockedGroup(g)) "🔒" else if (Playlists.isSport(Channel(g, "", group = g))) "⚽" else "▸"
     }
 
     private fun showGroups() {
         groupAdapter.rows = groups.map { g ->
-            ProUi.SimpleAdapter.Row(icon(g), label(g), channelsOf(g).size.toString(), accent = g == group)
+            ProUi.SimpleAdapter.Row(icon(g), label(g), if (g == SEARCH) "" else channelsOf(g).size.toString(), accent = g == group)
         }
         selectGroup(group, focusChannels = false)
     }
 
     internal fun selectGroup(g: String, focusChannels: Boolean) {
+        // « Rechercher » : ouvert seulement quand on appuie dessus (pas en passant avec les flèches).
+        if (g == SEARCH) { if (focusChannels) search(); return }
         if (isLockedGroup(g) && !unlocked) {
             askPin { unlocked = true; selectGroup(g, focusChannels) }
             return
@@ -765,7 +770,7 @@ class ProActivity : AppCompatActivity() {
         groupTitle.text = "${label(g)}  ·  ${list.size}"
         channelAdapter.playingUrl = playing?.url
         channelAdapter.rows = list
-        groupAdapter.rows = groups.map { ProUi.SimpleAdapter.Row(icon(it), label(it), channelsOf(it).size.toString(), accent = it == g) }
+        groupAdapter.rows = groups.map { ProUi.SimpleAdapter.Row(icon(it), label(it), if (it == SEARCH) "" else channelsOf(it).size.toString(), accent = it == g) }
         val i = list.indexOfFirst { it.url == playing?.url }
         channelList.setSelection(if (i >= 0) i else 0)
         if (focusChannels && list.isNotEmpty()) channelList.requestFocus()
@@ -982,22 +987,25 @@ class ProActivity : AppCompatActivity() {
         return r.channels
     }
 
-    private fun epgSources(): List<String> = buildList {
+    private fun epgSources(list: List<Channel>): List<String> = buildList {
         addAll(prefs.epgUrls)
         store.playlists.filter { it.enabled }.forEach { p ->
             if (p.epg.isNotBlank()) add(p.epg)
             addAll(store.headerEpg(p.id))
             Xtream.fromUrl(p.url)?.let { add(Xtream.epgUrl(it)) }
         }
-        if (prefs.epgBuiltIn) addAll(EpgStore.builtIn(all))
+        if (prefs.epgBuiltIn) addAll(EpgStore.builtIn(list))
     }.map { it.trim() }.filter { it.startsWith("http") }.distinct()
 
     private fun refreshEpg(force: Boolean) {
         val list = all
         if (list.isEmpty()) return
-        val sources = epgSources()
         lifecycleScope.launch {
-            val n = runCatching { EpgStore.refresh(applicationContext, list, sources, force) }.getOrDefault(0)
+            // Hors de l'écran : avec des dizaines de milliers de chaînes, ce calcul bloquait l'appli (« ne répond pas »).
+            val n = runCatching {
+                val sources = withContext(Dispatchers.Default) { epgSources(list) }
+                EpgStore.refresh(applicationContext, list, sources, force)
+            }.getOrElse { e -> Guard.record(applicationContext, "guide TV", e); 0 }
             if (force) Toast.makeText(this@ProActivity, "Guide TV : $n chaînes sur ${list.size}", Toast.LENGTH_LONG).show()
         }
     }
@@ -1056,6 +1064,7 @@ class ProActivity : AppCompatActivity() {
     }
 
     internal fun groupMenu(g: String) {
+        if (g == SEARCH) { search(); return }
         if (g == ALL || g == RECENTS) { dialog(label(g), listOf("📅 Guide TV de ce groupe" to { openGuide() })); return }
         if (g == FAVS) { dialog(label(g), listOf("↕ Ranger les favoris" to { channelsOf(FAVS).firstOrNull()?.let { moveFavorite(it) } ?: Unit }, "📅 Guide des favoris" to { group = FAVS; openGuide() })); return }
         val locked = isLockedGroup(g)
@@ -1070,7 +1079,7 @@ class ProActivity : AppCompatActivity() {
     }
 
     private fun moveGroup(g: String, delta: Int) {
-        val visible = groups.filter { it != ALL && it != FAVS && it != RECENTS }
+        val visible = groups.filter { it != ALL && it != FAVS && it != RECENTS && it != SEARCH }
         val names = visible.toMutableList()
         val i = names.indexOf(g); if (i < 0) return
         names.removeAt(i)
@@ -1287,22 +1296,92 @@ class ProActivity : AppCompatActivity() {
         startActivity(Intent(this, MultiViewActivity::class.java))
     }
 
-    private fun search() {
-        val input = EditText(this).apply { hint = "Nom de chaîne ou d'émission"; setSingleLine() }
-        AlertDialog.Builder(this).setTitle("🔍 Recherche").setView(input)
-            .setPositiveButton("Chercher") { _, _ ->
-                val q = input.text.toString().trim()
-                if (q.isEmpty()) return@setPositiveButton
-                val nq = Epg.norm(q)
-                val res = all.filter { Epg.norm(it.name).contains(nq) || it.name.contains(q, true) || Epg.matches(it, q) }.take(300)
-                if (res.isEmpty()) Toast.makeText(this, "Rien trouvé pour « $q »", Toast.LENGTH_LONG).show()
-                else dialog("🔍 $q  (${res.size})", res.map { c ->
-                    val now = Epg.nowNext(c).first
-                    "${numbers[c.url] ?: ""}  ${c.name}" + (now?.let { "  ·  ${Epg.title(it)}" } ?: "") to { play(c) }
-                })
-            }
-            .setNegativeButton(R.string.cancel, null).show()
+    /** Index de recherche (texte simplifié de chaque chaîne), refait quand les chaînes changent. */
+    private var searchCache: Pair<Map<String, List<Channel>>, List<Pair<Channel, String>>>? = null
+    private var lastQuery = ""
+
+    private fun searchIndex(): List<Pair<Channel, String>> {
+        val src = byGroup
+        searchCache?.takeIf { it.first === src }?.let { return it.second }
+        // Chaînes en direct d'abord, puis films et séries ; aussi celles des groupes masqués.
+        val seen = HashSet<String>()
+        val idx = ArrayList<Pair<Channel, String>>()
+        for (c in all) if (seen.add(c.url)) idx += c to ProGroups.fold(c.name + " | " + c.group)
+        for (l in src.values) for (c in l) if (seen.add(c.url)) idx += c to ProGroups.fold(c.name + " | " + c.group)
+        searchCache = src to idx
+        return idx
     }
+
+    private fun find(text: String): List<Channel> {
+        val q = ProGroups.Query(text)
+        if (q.isEmpty) return emptyList()
+        val idx = searchIndex()
+        val out = ArrayList<Channel>()
+        for ((c, f) in idx) { if (q.matches(f)) { out += c; if (out.size >= 3000) break } }
+        // Émission en cours ou suivante (guide TV) : chaînes en direct.
+        if (out.size < 3000 && text.trim().length >= 3) {
+            val have = out.mapTo(HashSet()) { it.url }
+            for (c in all) if (c.url !in have && runCatching { Epg.matches(c, text.trim()) }.getOrDefault(false)) { out += c; if (out.size >= 3000) break }
+        }
+        return out
+    }
+
+    /**
+     * Recherche dans toutes les chaînes chargées (direct, films, séries, groupes masqués compris) :
+     * résultats à mesure qu'on tape, sans accents ni majuscules, par nom, groupe ou émission.
+     */
+    private fun search() {
+        val results = ProUi.ChannelAdapter(this, { numbers[it.url] ?: 0 }, { store.showNumbers }) { c -> if (c.url in favs) "★ " else "" }
+        val count = ProUi.text(this, 14f, ProUi.GOLD).apply { setPadding(dp(4), dp(6), dp(4), dp(6)) }
+        val input = EditText(this).apply {
+            hint = "Nom de chaîne, groupe ou émission"
+            setSingleLine()
+            imeOptions = android.view.inputmethod.EditorInfo.IME_ACTION_SEARCH
+            setText(lastQuery)
+            setSelection(text.length)
+        }
+        val list = ListView(this).apply { adapter = results; isFocusable = true }
+        val box = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(16), dp(8), dp(16), 0)
+            addView(input)
+            addView(count)
+            addView(list, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, (resources.displayMetrics.heightPixels * 0.55f).toInt()))
+        }
+        val d = AlertDialog.Builder(this).setTitle("🔍 Rechercher  ·  ${searchTotal()} chaînes").setView(box)
+            .setNegativeButton("Fermer", null).create()
+        var job: kotlinx.coroutines.Job? = null
+        fun run(now: Boolean) {
+            val q = input.text.toString()
+            lastQuery = q
+            job?.cancel()
+            if (q.isBlank()) { results.rows = emptyList(); count.text = "Tapez quelques lettres (ex. bein, canal algerie, mbc 2)"; return }
+            job = lifecycleScope.launch {
+                if (!now) kotlinx.coroutines.delay(300)
+                count.text = "Recherche…"
+                val r = runCatching { withContext(Dispatchers.Default) { find(q) } }.getOrDefault(emptyList())
+                results.rows = r
+                count.text = when {
+                    r.isEmpty() -> "Rien trouvé pour « ${q.trim()} »"
+                    r.size >= 3000 -> "Plus de 3000 résultats : précisez"
+                    else -> "${r.size} résultat(s)  ·  OK pour regarder, appui long pour le menu"
+                }
+            }
+        }
+        input.addTextChangedListener(object : android.text.TextWatcher {
+            override fun beforeTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
+            override fun onTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
+            override fun afterTextChanged(e: android.text.Editable?) = run(false)
+        })
+        input.setOnEditorActionListener { _, _, _ -> run(true); list.requestFocus(); true }
+        list.setOnItemClickListener { _, _, pos, _ -> results.rows.getOrNull(pos)?.let { d.dismiss(); play(it) } }
+        list.setOnItemLongClickListener { _, _, pos, _ -> results.rows.getOrNull(pos)?.let { channelMenu(it) }; true }
+        d.setOnDismissListener { job?.cancel() }
+        d.show()
+        run(true)
+    }
+
+    private fun searchTotal(): Int = byGroup.values.sumOf { it.size }
 
     // ---------- Playlists ----------
 

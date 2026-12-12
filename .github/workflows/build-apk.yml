@@ -374,6 +374,20 @@ jobs:
           for t in 40 30 30 30; do sleep $t; encore com.tvlibre.player "M'toussa serveurs morts" || { fail=1; break; }; done
           adb exec-out screencap -p > "ecran-mtoussa-serveurs-morts.png" || true
           pkill -f "morts.py" || true
+          # « L'appli ne répond pas » à l'écran : erreur + ce que faisait l'appli (traces Android).
+          bloque() {
+            adb shell uiautomator dump /sdcard/ui.xml >/dev/null 2>&1
+            if adb shell cat /sdcard/ui.xml | grep -qiE "isn.t responding|ne répond pas"; then
+              echo "::error title=M'toussa ne répond pas::fenêtre ANR"
+              adb root >/dev/null 2>&1; sleep 3
+              t=$(adb shell 'ls -t /data/anr/ 2>/dev/null | head -1' | tr -d '\r')
+              [ -n "$t" ] && adb shell "cat /data/anr/$t" | grep -A45 '^"main"' | head -50
+              adb logcat -d | grep -E "ANR in|Reason:" | tail -5
+              adb shell input keyevent KEYCODE_BACK
+              return 1
+            fi
+            return 0
+          }
           # Très grosses listes (comme des centaines de serveurs) : groupes en désordre, films et
           # séries mélangés aux chaînes, chaînes mortes. M'toussa doit rester ouverte, ranger les
           # groupes, ne pas laisser un écran noir, et ne pas relancer une chaîne morte à l'ouverture.
@@ -432,8 +446,11 @@ jobs:
           adb exec-out screencap -p > "ecran-gros-liste.png" || true
           textes=$(adb shell cat /sdcard/ui.xml | grep -o 'text="[^"]*"' | grep -v 'text=""' | head -90 | tr '\n' ' ')
           echo "::notice title=M'toussa grosses listes (écran)::$(echo "$textes" | cut -c1-600)"
-          if echo "$textes" | grep -q "FR | SPORT"; then echo "::notice title=Rangement::groupes FR | SPORT fusionnés"; else echo "::error title=Rangement::groupe FR | SPORT absent"; fail=1; fi
-          if echo "$textes" | grep -qE "FR - Sport|fr: sport|\|FR\| SPORT"; then echo "::error title=Rangement::groupes en double"; fail=1; fi
+          grp=$(adb logcat -d -s MtoussaGroupes:I | grep -o "[0-9]* en direct.*" | tail -1)
+          echo "::notice title=Rangement (groupes)::$(echo "$grp" | cut -c1-700)"
+          if echo "$grp" | grep -q "FR | SPORT"; then echo "::notice title=Rangement::groupes FR | SPORT fusionnés"; else echo "::error title=Rangement::groupe FR | SPORT absent"; fail=1; fi
+          if echo "$grp" | grep -qE "FR - Sport|fr: sport|\|FR\| SPORT"; then echo "::error title=Rangement::groupes en double"; fail=1; fi
+          bloque || fail=1
           nb=$(echo "$textes" | grep -oE "Toutes les chaînes  ·  [0-9]+" | head -1)
           echo "::notice title=Rangement::${nb:-compteur non visible} (attendu 36000 en direct, films et séries à part)"
           # Chaîne morte : pas d'écran noir laissé à l'écran, l'appli reste ouverte.
@@ -441,6 +458,7 @@ jobs:
           adb shell input keyevent KEYCODE_DPAD_CENTER
           sleep 75
           encore com.tvlibre.player "M'toussa chaîne morte" || fail=1
+          bloque || fail=1
           adb exec-out screencap -p > "ecran-chaine-morte.png" || true
           adb shell input keyevent KEYCODE_BACK
           sleep 8
@@ -453,11 +471,13 @@ jobs:
           adb shell monkey -p com.tvlibre.player -c android.intent.category.LAUNCHER 1 >/dev/null 2>&1
           sleep 45
           encore com.tvlibre.player "M'toussa réouverture après chaîne morte" || fail=1
+          bloque || fail=1
           adb shell uiautomator dump /sdcard/ui.xml >/dev/null 2>&1
           adb exec-out screencap -p > "ecran-reouverture.png" || true
           if adb shell cat /sdcard/ui.xml | grep -q "Toutes les chaînes"; then echo "::notice title=Réouverture::la liste s'affiche (pas d'écran noir)"; else echo "::error title=Réouverture::liste absente"; adb shell cat /sdcard/ui.xml | grep -o 'text="[^"]*"' | head -20; fail=1; fi
           adb shell run-as com.tvlibre.player cat files/erreurs.txt 2>/dev/null | head -30 | while read -r l; do echo "::notice title=Journal des erreurs::$l"; done
           pkill -f "gros.py" || true
+          adb shell am force-stop com.tvlibre.player
           # Mise à jour depuis l'appli (sans Downloader) : une version plus récente est annoncée
           # par un petit serveur d'essai ; la fenêtre doit s'afficher seule, puis « Installer
           # maintenant » télécharge et installe par-dessus (confirmation d'Android).

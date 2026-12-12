@@ -129,5 +129,40 @@ object ProGroups {
         k
     }
 
+    // ---------- Recherche ----------
+
+    /** Texte simplifié pour chercher : minuscules, sans accents, mots séparés par une espace. */
+    fun fold(text: String): String {
+        val n = java.text.Normalizer.normalize(text.lowercase(), java.text.Normalizer.Form.NFD)
+        val sb = StringBuilder(n.length)
+        var space = true
+        for (ch in n) {
+            when {
+                Character.getType(ch) == Character.NON_SPACING_MARK.toInt() -> Unit
+                ch.isLetterOrDigit() || ch == '+' -> { sb.append(ch); space = false }
+                else -> if (!space) { sb.append(' '); space = true }
+            }
+        }
+        return sb.toString().trim()
+    }
+
+    /** Recherche : chaque mot tapé est dans le nom (ou le groupe), ou bien tout collé (« bein1 » = « beIN 1 »). */
+    class Query(text: String) {
+        // « bein1 » = « bein » + « 1 » ; « mbc2 » = « mbc » + « 2 ».
+        val words = fold(text).split(' ').flatMap { w ->
+            val parts = mutableListOf<String>(); val cur = StringBuilder()
+            for (ch in w) {
+                if (cur.isNotEmpty() && cur.last().isDigit() != ch.isDigit()) { parts += cur.toString(); cur.clear() }
+                cur.append(ch)
+            }
+            if (cur.isNotEmpty()) parts += cur.toString()
+            parts
+        }.filter { it.isNotEmpty() }
+        private val compact = words.joinToString("")
+        val isEmpty get() = words.isEmpty()
+        fun matches(folded: String): Boolean =
+            words.isNotEmpty() && (words.all { it in folded } || (compact.length >= 3 && compact in folded.replace(" ", "")))
+    }
+
     val byName: Comparator<Channel> = Comparator { a, b -> natural.compare(a.name, b.name) }
 }
