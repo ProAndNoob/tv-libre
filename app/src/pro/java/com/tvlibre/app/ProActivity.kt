@@ -19,6 +19,7 @@ import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.ListView
 import android.widget.ProgressBar
+import android.widget.ScrollView
 import android.widget.TextView
 import android.widget.Toast
 import androidx.activity.OnBackPressedCallback
@@ -100,7 +101,7 @@ class ProActivity : AppCompatActivity() {
     private val menuAdapter by lazy { ProUi.SimpleAdapter(this) }
     private val channelAdapter by lazy {
         ProUi.ChannelAdapter(this, { numbers[it.url] ?: 0 }, { store.showNumbers }) { c ->
-            (if (c.url in favs) "★ " else "") + (if (c.group in store.lockedGroups) "🔒 " else "") + (if (Catchup.has(c)) "⏪ " else "")
+            (if (c.url in favs) "★ " else "") + (if (isLockedGroup(c.group)) "🔒 " else "") + (if (Catchup.has(c)) "⏪ " else "")
         }
     }
 
@@ -115,7 +116,10 @@ class ProActivity : AppCompatActivity() {
         prefs = Prefs(this)
         Quality.mode = prefs.quality
         buildUi()
-        engine = ProEngine(this, onGiveUp = ::openAdvanced, onAdult = ::cutAdult, onPlaying = { message.visibility = View.GONE })
+        engine = ProEngine(this, onGiveUp = ::openAdvanced, onAdult = ::cutAdult, onPlaying = {
+            if (message.text.startsWith("⏳")) message.visibility = View.GONE
+            if (!store.lastPlayOk) store.lastPlayOk = true
+        })
         playerView.player = engine.player
 
         onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
@@ -161,7 +165,8 @@ class ProActivity : AppCompatActivity() {
         val last = prefs.lastChannel?.let { l -> all.firstOrNull { it.url == l.url } }
         when {
             intent.getStringExtra(EXTRA_OPEN) == "recordings" -> recordings()
-            store.startOnLast && last != null -> play(last)
+            // Dernière chaîne restée noire la fois d'avant : la liste, pas un nouvel écran noir.
+            store.startOnLast && last != null && store.lastPlayOk -> play(last)
             else -> showList()
         }
     }
@@ -238,11 +243,15 @@ class ProActivity : AppCompatActivity() {
     private var resumedOnce = false
     /** Retour d'un autre écran (guide, films…) : la chaîne reprend. Pas après le lecteur avancé (sinon boucle). */
     private var resumeOnReturn = false
+    private var fromAdvanced = false
     override fun onResume() {
         super.onResume()
         // Retour du lecteur avancé, du guide ou des films : on reprend la chaîne.
         if (resumedOnce && engine.channel == null && resumeOnReturn) playing?.let { if (!isLockedFor(it) && !isAdultNow(it)) engine.play(it) }
+        // Retour du lecteur avancé : plus rien ne joue ici, la liste plutôt qu'un écran noir.
+        else if (fromAdvanced && engine.channel == null && introFinished && store.activated) showList()
         resumeOnReturn = false
+        fromAdvanced = false
         resumedOnce = true
         AppInstaller.resume(this)
     }
@@ -456,6 +465,7 @@ class ProActivity : AppCompatActivity() {
     // ---------- Panneaux ----------
 
     private fun showList() {
+        if (message.text.startsWith("⏳")) message.visibility = View.GONE
         menuPanel.visibility = View.GONE
         infoBar.visibility = View.GONE
         listPanel.visibility = View.VISIBLE
@@ -602,52 +612,84 @@ class ProActivity : AppCompatActivity() {
     private var buildGen = 0
 
     /** Résultat du rangement (calculé hors du fil principal pour les grandes listes). */
-    private class Built(val all: List<Channel>, val numbers: Map<String, Int>, val groups: List<String>, val byGroup: Map<String, List<Channel>>, val byUrl: Map<String, Channel>)
+    private class Built(
+        val all: List<Channel>, val numbers: Map<String, Int>, val groups: List<String>,
+        val byGroup: Map<String, List<Channel>>, val byUrl: Map<String, Channel>,
+        /** Tous les groupes en direct (masqués compris), dans l'ordre affiché. */
+        val liveGroups: List<String>,
+    )
 
-    /** Lit les copies des playlists : tout de suite si elles sont petites, sinon en arrière-plan. */
-    private fun loadSaved() {
-        val pls = store.playlists
-        val small = pls.sumOf { store.cacheFile(it.id).length() } < 2_000_000
-        if (small) {
-            pls.forEach { lists[it.id] = store.cached(it.id) }
-            refreshAll { refreshPlaylists(force = false) }
-            return
-        }
-        showMessage("Chargement des chaînes…")
-        lifecycleScope.launch {
-            val m = withContext(Dispatchers.IO) { pls.associate { it.id to store.cached(it.id) } }
-            lists.putAll(m)
-            refreshAll {
-                if (message.text.startsWith("Chargement")) message.visibility = View.GONE
-                refreshPlaylists(force = false)
-            }
-        }
-    }
+    /** Tous les groupes en direct (masqués compris), pour les réglages des groupes. */
+    private var liveGroups: List<String> = emptyList()
 
-    /** Rassemble les chaînes de toutes les playlists actives (doublons retirés, groupes rangés). */
-    private fun compute(input: List<List<Channel>>, hiddenCh: Set<String>, order: List<String>, hiddenG: Set<String>): Built {
+    /**
+     * Rassemble les chaînes de toutes les playlists actives : doublons retirés, groupes nettoyés et
+     * fusionnés, ordre fixe (voir [ProGroups]), films et séries des serveurs à part, à la fin.
+     */
+    private fun compute(input: List<List<Channel>>, hiddenCh: Set<String>, order: List<String>, hiddenG: Set<String>, tidy: Boolean): Built {
         val seen = HashSet<String>()
-        val merged = Playlists.noAdult(input.flatten().filter { seen.add(it.url) }) // interdit partout, même dans les listes ajoutées
-        val groupNames = merged.map { it.group }.distinct()
-        val orderSet = order.toHashSet()
-        val nameSet = groupNames.toHashSet()
-        val sorted = order.filter { it in nameSet } + groupNames.filter { it !in orderSet }
-        val visibleGroups = sorted.filter { it !in hiddenG }
-        val byG = merged.filter { Playlists.channelKey(it) !in hiddenCh }.groupBy { it.group }
-        val all = visibleGroups.flatMap { byG[it].orEmpty() }
+        val display = HashMap<String, String>() // clé -> nom affiché (le premier vu)
+        val firstSeen = HashMap<String, Int>()
+        val byKey = LinkedHashMap<String, MutableList<Channel>>()
+        val names = HashMap<String, String>() // nom brut -> nom propre (peu de groupes, beaucoup de chaînes)
+        for (list in input) for (c in list) {
+            if (!seen.add(c.url)) continue
+            if (Playlists.isAdult(c)) continue // interdit partout, même dans les listes ajoutées
+            if (Playlists.channelKey(c) in hiddenCh) continue
+            val kind = ProGroups.kind(c)
+            val raw = c.group.ifBlank { "Autres" }
+            val clean = names.getOrPut(raw) { if (tidy) ProGroups.clean(raw) else raw }
+            val shown = when (kind) {
+                ProGroups.Kind.LIVE -> clean
+                ProGroups.Kind.MOVIE -> ProGroups.MOVIE_PREFIX + clean
+                ProGroups.Kind.SERIES -> ProGroups.SERIES_PREFIX + clean
+            }
+            val k = if (tidy) kind.ordinal.toString() + ProGroups.key(shown) else shown
+            val name = display.getOrPut(k) { shown }
+            firstSeen.getOrPut(k) { firstSeen.size }
+            val ch = if (c.group == name) c else c.copy(group = name)
+            if (Playlists.channelKey(ch) in hiddenCh) continue
+            byKey.getOrPut(k) { mutableListOf() } += ch
+        }
+        val keyOf = { g: String -> if (tidy) ProGroups.key(g) else g }
+        val orderIdx = HashMap<String, Int>()
+        order.forEachIndexed { i, g -> orderIdx.putIfAbsent(keyOf(g), i) }
+        val hiddenKeys = hiddenG.mapTo(HashSet()) { keyOf(it) }
+        val keys = byKey.keys.toList()
+        fun kindOf(k: String) = if (tidy) k[0] - '0' else ProGroups.kind(byKey[k]!!.first()).ordinal
+        fun userKey(k: String) = if (tidy) k.substring(1) else k
+        // Ordre : celui choisi par l'utilisateur d'abord, puis (rangement) pays / genre / nom, sinon ordre d'arrivée.
+        val sortedKeys = keys.sortedWith(
+            compareBy<String>({ kindOf(it) }, { orderIdx[userKey(it)] ?: Int.MAX_VALUE })
+                .thenComparator { a, b ->
+                    if (tidy) ProGroups.groupOrder.compare(display[a]!!.removePrefix(ProGroups.MOVIE_PREFIX).removePrefix(ProGroups.SERIES_PREFIX), display[b]!!.removePrefix(ProGroups.MOVIE_PREFIX).removePrefix(ProGroups.SERIES_PREFIX))
+                    else firstSeen[a]!!.compareTo(firstSeen[b]!!)
+                }
+        )
+        val byG = LinkedHashMap<String, List<Channel>>()
+        for (k in sortedKeys) {
+            val l = byKey[k]!!
+            byG[display[k]!!] = if (tidy) l.sortedWith(ProGroups.byName) else l
+        }
+        val liveNames = sortedKeys.filter { kindOf(it) == 0 }.map { display[it]!! }
+        val visible = sortedKeys.filter { userKey(it) !in hiddenKeys }.map { display[it]!! }
+        // « Toutes les chaînes » : seulement le direct (les films et séries ont leurs groupes à part).
+        val liveSet = liveNames.toHashSet()
+        val all = visible.filter { it in liveSet }.flatMap { byG[it].orEmpty() }
         val numbers = HashMap<String, Int>(all.size * 2)
-        val byU = HashMap<String, Channel>(all.size * 2)
-        all.forEachIndexed { i, c -> numbers.putIfAbsent(c.url, i + 1); byU.putIfAbsent(c.url, c) }
-        val groups = listOf(ALL, FAVS, RECENTS) + visibleGroups.filter { byG[it].orEmpty().isNotEmpty() }
-        return Built(all, numbers, groups, byG, byU)
+        val byU = HashMap<String, Channel>(byG.values.sumOf { it.size } * 2)
+        all.forEachIndexed { i, c -> numbers.putIfAbsent(c.url, i + 1) }
+        for (l in byG.values) for (c in l) byU.putIfAbsent(c.url, c)
+        val groups = listOf(ALL, FAVS, RECENTS) + visible
+        return Built(all, numbers, groups, byG, byU, liveNames)
     }
 
     private fun applyBuilt(b: Built) {
-        all = b.all; numbers = b.numbers; groups = b.groups; byGroup = b.byGroup; byUrl = b.byUrl
+        all = b.all; numbers = b.numbers; groups = b.groups; byGroup = b.byGroup; byUrl = b.byUrl; liveGroups = b.liveGroups
         favs = prefs.favorites
         Current.channels = all
         playing = playing?.let { p -> byUrl[p.url] ?: p }
-        if (group !in groups || group in store.lockedGroups && !unlocked) group = ALL
+        if (group !in groups || isLockedGroup(group) && !unlocked) group = ALL
         showGroups()
     }
 
@@ -657,10 +699,12 @@ class ProActivity : AppCompatActivity() {
         val hiddenCh = prefs.hidden
         val order = store.groupOrder
         val hiddenG = store.hiddenGroups
+        val tidy = store.tidy
         val gen = ++buildGen
-        if (input.sumOf { it.size } < 3_000) { applyBuilt(compute(input, hiddenCh, order, hiddenG)); after(); return }
+        if (input.sumOf { it.size } < 3_000) { applyBuilt(compute(input, hiddenCh, order, hiddenG, tidy)); after(); return }
         lifecycleScope.launch {
-            val b = withContext(Dispatchers.Default) { compute(input, hiddenCh, order, hiddenG) }
+            val b = runCatching { withContext(Dispatchers.Default) { compute(input, hiddenCh, order, hiddenG, tidy) } }
+                .getOrElse { e -> Guard.record(applicationContext, "rangement", e); showMessage("⚠ Trop de chaînes pour la mémoire de l'appareil.\nDésactivez quelques playlists (Réglages > Playlists).", 8000); after(); return@launch }
             if (gen == buildGen && !isFinishing) { applyBuilt(b); after() }
         }
     }
@@ -680,7 +724,7 @@ class ProActivity : AppCompatActivity() {
     }
 
     private fun icon(g: String) = when (g) {
-        ALL -> "📺"; FAVS -> "★"; RECENTS -> "🕘"; else -> if (g in store.lockedGroups) "🔒" else if (Playlists.isSport(Channel(g, "", group = g))) "⚽" else "▸"
+        ALL -> "📺"; FAVS -> "★"; RECENTS -> "🕘"; else -> if (isLockedGroup(g)) "🔒" else if (Playlists.isSport(Channel(g, "", group = g))) "⚽" else "▸"
     }
 
     private fun showGroups() {
@@ -691,7 +735,7 @@ class ProActivity : AppCompatActivity() {
     }
 
     internal fun selectGroup(g: String, focusChannels: Boolean) {
-        if (g in store.lockedGroups && !unlocked) {
+        if (isLockedGroup(g) && !unlocked) {
             askPin { unlocked = true; selectGroup(g, focusChannels) }
             return
         }
@@ -726,7 +770,16 @@ class ProActivity : AppCompatActivity() {
 
     // ---------- Lecture ----------
 
-    private fun isLockedFor(c: Channel) = c.group in store.lockedGroups && !unlocked
+    private fun isLockedFor(c: Channel) = isLockedGroup(c.group) && !unlocked
+
+    /** Groupe verrouillé (nom gardé avant ou après le rangement : comparé par sa clé). */
+    private fun isLockedGroup(g: String): Boolean {
+        val l = store.lockedGroups
+        if (l.isEmpty()) return false
+        if (g in l) return true
+        val k = ProGroups.key(g)
+        return l.any { ProGroups.key(it) == k }
+    }
 
     fun play(c: Channel) {
         if (!store.activated) { askActivation(); return }
@@ -744,18 +797,30 @@ class ProActivity : AppCompatActivity() {
         message.visibility = View.GONE
         channelAdapter.playingUrl = c.url
         if (isAdultNow(c)) { cutAdult(); return }
-        engine.play(c)
+        store.lastPlayOk = false
+        try {
+            engine.play(c)
+        } catch (e: Throwable) {
+            Guard.record(this, "lecture ${c.name}", e)
+            showMessage("Chaîne indisponible pour le moment.", 4000); showList(); return
+        }
+        showMessage("⏳ ${c.name}…")
         showInfo(5000)
     }
 
     /** ExoPlayer n'y arrive pas : le lecteur avancé (VLC, liens de secours) prend la chaîne. */
     private fun openAdvanced(c: Channel) {
+        if (isFinishing) return
+        if (message.text.startsWith("⏳")) message.visibility = View.GONE
+        fromAdvanced = true
         val list = channelsOf(group).ifEmpty { listOf(c) }
         val i = list.indexOfFirst { it.url == c.url }
         try {
             startActivity(if (i >= 0) PlayerActivity.intent(this, list, i) else PlayerActivity.intent(this, listOf(c), 0))
         } catch (e: Exception) {
+            fromAdvanced = false
             showMessage("Chaîne indisponible pour le moment.", 4000)
+            showList()
         }
     }
 
@@ -973,7 +1038,7 @@ class ProActivity : AppCompatActivity() {
     internal fun groupMenu(g: String) {
         if (g == ALL || g == RECENTS) { dialog(label(g), listOf("📅 Guide TV de ce groupe" to { openGuide() })); return }
         if (g == FAVS) { dialog(label(g), listOf("↕ Ranger les favoris" to { channelsOf(FAVS).firstOrNull()?.let { moveFavorite(it) } ?: Unit }, "📅 Guide des favoris" to { group = FAVS; openGuide() })); return }
-        val locked = g in store.lockedGroups
+        val locked = isLockedGroup(g)
         dialog(g, listOf(
             "▲ Monter le groupe" to { moveGroup(g, -1) },
             "▼ Descendre le groupe" to { moveGroup(g, +1) },
@@ -1182,9 +1247,17 @@ class ProActivity : AppCompatActivity() {
 
     private fun vod() {
         val shelves = prefs.vodShelves
-        if (shelves.isEmpty()) { showMessage("Ajoute d'abord un serveur (Xtream) dans Playlists.", 4000); return }
+        // Films et séries venus des playlists : rangés dans leurs groupes, après les chaînes en direct.
+        val movieG = groups.firstOrNull { it.startsWith(ProGroups.MOVIE_PREFIX) }
+        val seriesG = groups.firstOrNull { it.startsWith(ProGroups.SERIES_PREFIX) }
+        val items = shelves.map { s -> "${s.icon}  ${s.name}" to { engine.stop(); resumeOnReturn = true; VodActivity.open(this, s.id) } } +
+            listOfNotNull(
+                movieG?.let { g -> "🎬  Films des playlists" to { showList(); selectGroup(g, focusChannels = false); groupList.setSelection(groups.indexOf(g)); groupList.requestFocus(); Unit } },
+                seriesG?.let { g -> "🎞  Séries des playlists" to { showList(); selectGroup(g, focusChannels = false); groupList.setSelection(groups.indexOf(g)); groupList.requestFocus(); Unit } },
+            )
+        if (items.isEmpty()) { showMessage("Ajoutez d'abord un serveur (Xtream) dans Playlists.", 4000); return }
         Current.channels = all
-        dialog("🎬 Films et séries", shelves.map { s -> "${s.icon}  ${s.name}" to { engine.stop(); resumeOnReturn = true; VodActivity.open(this, s.id) } })
+        dialog("🎬 Films et séries", items)
     }
 
     private fun multiView() {
@@ -1518,6 +1591,12 @@ class ProActivity : AppCompatActivity() {
             "▶ Ouvrir sur la dernière chaîne : ${onOff(store.startOnLast)}" to { store.startOnLast = !store.startOnLast; settings() },
             "🔢 Numéros des chaînes : ${onOff(store.showNumbers)}" to { store.showNumbers = !store.showNumbers; channelAdapter.notifyDataSetChanged(); settings() },
             "⇅ Haut = chaîne ${if (store.upIsNext) "suivante" else "précédente"}" to { store.upIsNext = !store.upIsNext; settings() },
+            "🗂 Rangement automatique des chaînes : ${onOff(store.tidy)}" to {
+                store.tidy = !store.tidy
+                refreshAll()
+                Toast.makeText(this, if (store.tidy) "Groupes fusionnés et rangés, chaînes par nom" else "Ordre des serveurs", Toast.LENGTH_LONG).show()
+            },
+            "🧾 Journal des erreurs" to { errorLog() },
             "⬆ Mise à jour de l'appli" to { checkForUpdate(manual = true) },
             "ℹ À propos" to {
                 AlertDialog.Builder(this).setTitle(getString(R.string.app_name))
@@ -1525,6 +1604,24 @@ class ProActivity : AppCompatActivity() {
                     .setPositiveButton(R.string.ok, null).show()
             },
         ))
+    }
+
+    /** Dernières erreurs (fermetures, écrans noirs, serveurs cassés) : à photographier pour les corriger. */
+    private fun errorLog() {
+        val text = Guard.journal(this).ifEmpty { "Aucune erreur notée." }
+        val view = ScrollView(this).apply {
+            addView(TextView(this@ProActivity).apply {
+                this.text = text
+                textSize = 12f
+                setTextIsSelectable(true)
+                setPadding(dp(16), dp(8), dp(16), dp(8))
+                isFocusable = true
+            })
+        }
+        AlertDialog.Builder(this).setTitle("🧾 Journal des erreurs").setView(view)
+            .setPositiveButton(R.string.ok, null)
+            .setNeutralButton("Effacer") { _, _ -> Guard.clear(this) }
+            .show()
     }
 
     private fun epgSettings() {
@@ -1544,21 +1641,24 @@ class ProActivity : AppCompatActivity() {
         ))
     }
 
-    private fun realGroups(): List<String> {
-        val byPl = store.playlists.filter { it.enabled }.flatMap { lists[it.id].orEmpty() }.map { it.group }.distinct()
-        val order = store.groupOrder
-        return order.filter { it in byPl } + byPl.filter { it !in order }
+    /** Groupes en direct (masqués compris), tels qu'affichés, dans l'ordre affiché. */
+    private fun realGroups(): List<String> = liveGroups
+
+    private fun isHiddenGroup(g: String, hidden: Set<String>): Boolean {
+        if (g in hidden) return true
+        val k = ProGroups.key(g)
+        return hidden.any { ProGroups.key(it) == k }
     }
 
     private fun hideGroups() {
         val names = realGroups()
         if (names.isEmpty()) return
         val hidden = store.hiddenGroups
-        val checked = BooleanArray(names.size) { names[it] !in hidden }
+        val checked = BooleanArray(names.size) { !isHiddenGroup(names[it], hidden) }
         AlertDialog.Builder(this).setTitle("Groupes affichés")
             .setMultiChoiceItems(names.toTypedArray(), checked) { _, i, on -> checked[i] = on }
             .setPositiveButton(R.string.ok) { _, _ ->
-                store.hiddenGroups = names.filterIndexed { i, _ -> !checked[i] }.toSet() + hidden.filter { it !in names }
+                store.hiddenGroups = names.filterIndexed { i, _ -> !checked[i] }.toSet() + hidden.filter { h -> names.none { ProGroups.key(it) == ProGroups.key(h) } }
                 refreshAll()
             }
             .setNegativeButton(R.string.cancel, null).show()
@@ -1619,7 +1719,8 @@ class ProActivity : AppCompatActivity() {
     private fun toggleLock(g: String) {
         if (store.pin.isEmpty()) { setPin { toggleLock(g) }; return }
         askPin {
-            store.lockedGroups = if (g in store.lockedGroups) store.lockedGroups - g else store.lockedGroups + g
+            val k = ProGroups.key(g)
+            store.lockedGroups = if (isLockedGroup(g)) store.lockedGroups.filter { it != g && ProGroups.key(it) != k }.toSet() else store.lockedGroups + g
             unlocked = false
             refreshAll()
         }
@@ -1629,7 +1730,7 @@ class ProActivity : AppCompatActivity() {
         if (store.pin.isEmpty()) { setPin { lockGroups() }; return }
         val names = realGroups()
         val locked = store.lockedGroups
-        val checked = BooleanArray(names.size) { names[it] in locked }
+        val checked = BooleanArray(names.size) { isLockedGroup(names[it]) }
         AlertDialog.Builder(this).setTitle("Groupes verrouillés")
             .setMultiChoiceItems(names.toTypedArray(), checked) { _, i, on -> checked[i] = on }
             .setPositiveButton(R.string.ok) { _, _ ->

@@ -72,12 +72,38 @@ class ProEngine(
                         .any { Playlists.isAdultText(it?.toString()) }) onAdult()
             }
             override fun onIsPlayingChanged(isPlaying: Boolean) {
-                if (isPlaying) { tsRetries = 0; handler.removeCallbacksAndMessages(WATCH); onPlaying() }
+                if (isPlaying) {
+                    tsRetries = 0; handler.removeCallbacksAndMessages(WATCH); onPlaying()
+                    // Le son sans l'image (écran noir) : si aucune image n'arrive, autre lien ou VLC.
+                    if (!firstFrame) {
+                        val c = channel
+                        handler.postAtTime({ if (channel === c && !firstFrame && hasVideo()) noPicture() }, WATCH, android.os.SystemClock.uptimeMillis() + 10_000)
+                    }
+                }
+            }
+            override fun onRenderedFirstFrame() { firstFrame = true }
+            override fun onTracksChanged(tracks: androidx.media3.common.Tracks) {
+                // Image dans un format que l'appareil ne sait pas décoder (HEVC 10 bits…) : écran noir assuré.
+                if (channel != null && tracks.containsType(androidx.media3.common.C.TRACK_TYPE_VIDEO) &&
+                    !tracks.isTypeSupported(androidx.media3.common.C.TRACK_TYPE_VIDEO, true)) noPicture()
             }
             override fun onPlaybackStateChanged(state: Int) {
                 if (state == Player.STATE_ENDED && channel != null && !isFile()) retryTs()
             }
         })
+    }
+
+    private var firstFrame = false
+
+    private fun hasVideo(): Boolean = runCatching { player.currentTracks.containsType(androidx.media3.common.C.TRACK_TYPE_VIDEO) }.getOrDefault(false)
+
+    /** Pas d'image : pas la peine de réessayer le même lien, on passe au lien suivant ou à VLC. */
+    private fun noPicture() {
+        val c = channel ?: return
+        handler.removeCallbacksAndMessages(WATCH)
+        val alts = StreamUrl.alternatives(c.url)
+        if (alt + 1 < alts.size) { alt++; asFile = false; tsRetries = 0; tsAsHls = false; playAlt(); return }
+        giveUp(c)
     }
 
     private fun isFile() = channel?.url?.let { it.startsWith("file:") || it.startsWith("content:") } == true
@@ -128,13 +154,14 @@ class ProEngine(
         handler.removeCallbacksAndMessages(WATCH)
         handler.postAtTime({ if (!player.isPlaying && channel === c) fail() }, WATCH, android.os.SystemClock.uptimeMillis() + 15_000)
         val item = MediaItem.fromUri(url)
+        firstFrame = false
         try {
             if (!asFile && !isFile() && (StreamUrl.isHls(url) || url != raw)) player.setMediaSource(hlsSources.createMediaSource(item))
             else player.setMediaItem(item)
             player.prepare()
             player.playWhenReady = true
             if (!light) Volume.apply(ctx, player)
-        } catch (e: Exception) { fail() }
+        } catch (e: Throwable) { Guard.record(ctx, "lecture", e); handler.post { fail() } }
     }
 
     private fun retryTs(): Boolean {
