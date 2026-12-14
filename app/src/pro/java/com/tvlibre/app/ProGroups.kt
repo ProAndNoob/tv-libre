@@ -40,8 +40,10 @@ object ProGroups {
 
     /** Clé de fusion : lettres et chiffres seulement, sans casse ni accents. */
     fun key(name: String): String {
-        val n = java.text.Normalizer.normalize(clean(name).lowercase(), java.text.Normalizer.Form.NFD)
-        val sb = StringBuilder(n.length)
+        // Films / séries : clé à part (masquer « 🎬 FR | Action » ne masque pas le direct « FR | Action »).
+        val p = when { name.startsWith(MOVIE_PREFIX) -> "m:"; name.startsWith(SERIES_PREFIX) -> "s:"; else -> "" }
+        val n = java.text.Normalizer.normalize(clean(name.removePrefix(MOVIE_PREFIX).removePrefix(SERIES_PREFIX)).lowercase(), java.text.Normalizer.Form.NFD)
+        val sb = StringBuilder(p)
         for (ch in n) if (Character.isLetterOrDigit(ch)) sb.append(ch)
         return sb.toString()
     }
