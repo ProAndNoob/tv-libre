@@ -393,7 +393,7 @@ jobs:
           # groupes, ne pas laisser un écran noir, et ne pas relancer une chaîne morte à l'ouverture.
           cat > gros.py <<'PY'
           from http.server import ThreadingHTTPServer, BaseHTTPRequestHandler
-          G = ["|FR| SPORT", "FR - Sport", "fr: sport", "AR| BEIN SPORTS", "DZ | Nationales", "★ ALGERIE ★", "UK | News", "VIP ITALIA", "Kids", "FR| CINEMA", "FR | INFO", "TN| Tunisie", "MBC"]
+          G = ["|FR| INFO", "FR - Info", "fr: info", "AR| BEIN SPORTS", "DZ | Nationales", "★ ALGERIE ★", "UK | News", "VIP ITALIA", "Kids", "FR| CINEMA", "FR | INFO", "TN| Tunisie", "MBC"]
           def liste(n):
               out = ["#EXTM3U"]
               for i in range(12000):
@@ -448,8 +448,8 @@ jobs:
           echo "::notice title=M'toussa grosses listes (écran)::$(echo "$textes" | cut -c1-600)"
           grp=$(adb logcat -d -s MtoussaGroupes:I | grep -o "[0-9]* en direct.*" | tail -1)
           echo "::notice title=Rangement (groupes)::$(echo "$grp" | cut -c1-700)"
-          if echo "$grp" | grep -q "FR | SPORT"; then echo "::notice title=Rangement::groupes FR | SPORT fusionnés"; else echo "::error title=Rangement::groupe FR | SPORT absent"; fail=1; fi
-          if echo "$grp" | grep -qE "FR - Sport|fr: sport|\|FR\| SPORT"; then echo "::error title=Rangement::groupes en double"; fail=1; fi
+          if [ "$(echo "$grp" | grep -o "FR | INFO" | wc -l)" = 1 ]; then echo "::notice title=Rangement::4 écritures de FR | INFO fusionnées en un groupe"; else echo "::error title=Rangement::groupe FR | INFO absent ou en double"; fail=1; fi
+          if echo "$grp" | grep -qiE "FR - Info|fr: info|\|FR\| INFO"; then echo "::error title=Rangement::groupes en double"; fail=1; fi
           bloque || fail=1
           nb=$(echo "$textes" | grep -oE "Toutes les chaînes  ·  [0-9]+" | head -1)
           echo "::notice title=Rangement::${nb:-compteur non visible} (attendu 36000 en direct, films et séries à part)"
