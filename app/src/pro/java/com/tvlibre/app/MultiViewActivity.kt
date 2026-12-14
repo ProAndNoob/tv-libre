@@ -136,12 +136,12 @@ class MultiViewActivity : AppCompatActivity() {
 
     override fun onStop() {
         super.onStop()
-        cells.forEach { it.engine.player.pause() }
+        cells.forEach { it.engine.pause() }
     }
 
     override fun onStart() {
         super.onStart()
-        cells.forEach { if (it.channel != null) it.engine.player.play() }
+        cells.forEach { it.engine.resume() }
     }
 
     override fun onDestroy() {

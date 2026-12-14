@@ -109,9 +109,16 @@ class ProStore(private val ctx: Context) {
     // ---------- Chaînes de chaque playlist (copie sur l'appareil : ouverture immédiate) ----------
 
     fun cacheFile(id: String) = File(dir, "$id.m3u")
-    fun cached(id: String): List<Channel> = runCatching { M3uParser.parse(cacheFile(id).readText()) }.getOrDefault(emptyList())
+    fun cached(id: String): List<Channel> = runCatching {
+        val f = cacheFile(id)
+        if (!f.exists()) emptyList() else f.bufferedReader().useLines { lines -> M3uParser.parseLines(lines.map { it.removePrefix("\uFEFF") }) }
+    }.getOrElse { e -> Guard.record(ctx, "copie de la playlist $id", e); emptyList() }
     fun saveCache(id: String, list: List<Channel>) {
-        runCatching { cacheFile(id).writeText(M3uParser.write(list)) }
+        runCatching {
+            val tmp = File(dir, "$id.m3u.tmp")
+            tmp.bufferedWriter().use { M3uParser.writeTo(it, list) }
+            if (!tmp.renameTo(cacheFile(id))) { cacheFile(id).delete(); tmp.renameTo(cacheFile(id)) }
+        }.onFailure { Guard.record(ctx, "copie de la playlist $id", it) }
         sp.edit().putLong("loaded:$id", System.currentTimeMillis()).apply()
     }
     fun loadedAt(id: String): Long = sp.getLong("loaded:$id", 0)
@@ -226,6 +233,19 @@ class ProStore(private val ctx: Context) {
     var startOnLast: Boolean
         get() = sp.getBoolean("startOnLast", true)
         set(v) = sp.edit().putBoolean("startOnLast", v).apply()
+
+    /**
+     * Dernière chaîne ouverte au lancement qui n'a jamais donné d'image : au prochain lancement on
+     * ouvre la liste au lieu de la relancer (sinon écran noir à chaque ouverture).
+     */
+    var lastPlayOk: Boolean
+        get() = sp.getBoolean("lastPlayOk", true)
+        set(v) = sp.edit().putBoolean("lastPlayOk", v).apply()
+
+    /** Rangement automatique (groupes fusionnés et ordonnés, chaînes par nom) ou ordre des serveurs. */
+    var tidy: Boolean
+        get() = sp.getBoolean("tidy", true)
+        set(v) = sp.edit().putBoolean("tidy", v).apply()
 
     var showNumbers: Boolean
         get() = sp.getBoolean("showNumbers", true)

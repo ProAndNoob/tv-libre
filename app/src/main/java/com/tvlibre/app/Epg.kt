@@ -34,9 +34,12 @@ object Epg {
     private val qualityWords = Regex("""\b(uhd|fhd|hd|sd|hq|4k|8k|\d{3,4}p|hevc|h265|h264|backup|geo-blocked|not 24/7)\b""")
 
     /** Nom simplifié : « France 2 HD (720p) » -> « france2 ». */
+    private val marks = Regex("\\p{Mn}+")
+    private val brackets = Regex("""\(.*?\)|\[.*?]""")
+
     fun norm(name: String): String {
-        var s = Normalizer.normalize(name.lowercase(), Normalizer.Form.NFD).replace(Regex("\\p{Mn}+"), "")
-        s = s.replace(Regex("""\(.*?\)|\[.*?]"""), " ")
+        var s = Normalizer.normalize(name.lowercase(), Normalizer.Form.NFD).replace(marks, "")
+        s = s.replace(brackets, " ")
         s = s.replace('+', 'p') // Canal+ -> canalp (garde la différence avec « Canal »)
         s = s.replace(qualityWords, " ")
         return s.filter { it.isLetterOrDigit() }

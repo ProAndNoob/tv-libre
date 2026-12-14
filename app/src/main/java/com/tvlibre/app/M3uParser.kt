@@ -51,13 +51,18 @@ object M3uParser {
         val text = input.removePrefix("\uFEFF")
         // Liste au format JSON (ex. iptv-org « streams.json ») : lue aussi.
         if (JsonPlaylist.looksLikeJson(text)) return JsonPlaylist.parse(text)
+        return parseLines(text.lineSequence())
+    }
+
+    /** Même lecture, ligne par ligne (gros fichier lu sans le charger en entier en mémoire). */
+    fun parseLines(lines: Sequence<String>): List<Channel> {
         val result = mutableListOf<Channel>()
         var pending: Channel? = null
         var referer = ""
         var agent = ""
         var extra = "" // autres en-têtes (Origin, Cookie…) au format "|Nom=valeur"
 
-        for (raw in text.lineSequence()) {
+        for (raw in lines) {
             val line = raw.trim()
             if (line.isEmpty()) continue
             when {
@@ -133,7 +138,10 @@ object M3uParser {
     }
 
     /** Écrit une liste de chaînes au format M3U (pour le cache). */
-    fun write(channels: List<Channel>): String = buildString {
+    fun write(channels: List<Channel>): String = buildString { writeTo(this, channels) }
+
+    /** Même écriture, directement dans un fichier (grosse liste sans tout garder en mémoire). */
+    fun writeTo(out: Appendable, channels: List<Channel>) = with(out) {
         appendLine("#EXTM3U")
         for (c in channels) {
             fun q(v: String) = v.replace("\"", "'")
