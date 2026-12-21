@@ -19,6 +19,7 @@ class TvLibreApp : Application(), ImageLoaderFactory {
 
     override fun onCreate() {
         super.onCreate()
+        Guard.install(this)
         // Rappels d'émissions : vérifiés toutes les 30 s tant que l'appli est ouverte.
         registerActivityLifecycleCallbacks(object : ActivityLifecycleCallbacks {
             override fun onActivityResumed(a: android.app.Activity) { resumed = a; DownloadNotice.current = a; DownloadNotice.onResumed(a); checkReminders(); AppInstaller.resume(a) }

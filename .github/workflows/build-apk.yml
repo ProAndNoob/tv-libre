@@ -98,7 +98,7 @@ jobs:
   essai:
     needs: build
     runs-on: ubuntu-latest
-    timeout-minutes: 40
+    timeout-minutes: 55
     steps:
       - uses: actions/download-artifact@v4
         with:
@@ -302,6 +302,182 @@ jobs:
           res=$(adb shell cat /sdcard/ui.xml | grep -o '[0-9]* chaînes téléchargées' | head -1)
           if [ -n "$ok" ] && [ -n "$res" ]; then echo "::notice title=Lien ajouté::$ok $res"; else echo "::error title=Lien ajouté::pas de message"; adb shell cat /sdcard/ui.xml | grep -o 'text="[^"]*"' | head -20; fail=1; fi
           tlvivant "lien ajouté" || fail=1
+          # Serveurs morts ou cassés (comme premium.org11.com) : TV Libre et M'toussa TV doivent
+          # rester ouvertes (adresse morte, liste sans fin, serveur au compte-gouttes, Xtream cassé).
+          cat > morts.py <<'PY'
+          import time
+          from http.server import ThreadingHTTPServer, BaseHTTPRequestHandler
+          class H(BaseHTTPRequestHandler):
+              def log_message(self, *a): pass
+              def do_GET(self):
+                  p = self.path
+                  try:
+                      if p.startswith("/sansfin"):
+                          self.send_response(200); self.end_headers()
+                          self.wfile.write(b"#EXTM3U\n")
+                          line = b"#EXTINF:-1 group-title=\"Sport\",Chaine essai\nhttp://10.0.2.2:8766/x.ts\n" * 2000
+                          while True: self.wfile.write(line)
+                      elif p.startswith("/lent"):
+                          self.send_response(200); self.end_headers()
+                          for _ in range(40): self.wfile.write(b"#"); self.wfile.flush(); time.sleep(10)
+                      elif p.startswith("/player_api.php"):
+                          b = b"[" * 300000
+                          self.send_response(200); self.send_header("Content-Length", str(len(b))); self.end_headers(); self.wfile.write(b)
+                      elif p.startswith("/get.php"):
+                          self.send_response(500); self.end_headers()
+                      else:
+                          b = b"<html>Compte expire</html>"
+                          self.send_response(200); self.end_headers(); self.wfile.write(b)
+                  except Exception:
+                      pass
+          ThreadingHTTPServer(("0.0.0.0", 8766), H).serve_forever()
+          PY
+          (python3 morts.py >/dev/null 2>&1 &)
+          sleep 2
+          cat > morts.xml <<'XML'
+          <?xml version='1.0' encoding='utf-8' standalone='yes' ?>
+          <map>
+          <string name="playlist">mes-playlists-toutes</string>
+          <string name="userPlaylists">http://premium.org11.invalid/get.php?username=essai&amp;password=essai&amp;type=m3u_plus
+          http://10.0.2.2:8766/sansfin.m3u
+          http://10.0.2.2:8766/lent.m3u
+          http://10.0.2.2:8766/get.php?username=essai&amp;password=essai&amp;type=m3u_plus
+          http://10.0.2.2:8766/page.m3u
+          https://raw.githubusercontent.com/proandnoob/tv-libre/main/playlists/suisse.m3u</string>
+          <int name="defaults" value="2" />
+          </map>
+          XML
+          adb push morts.xml /data/local/tmp/morts.xml >/dev/null
+          adb shell chmod 644 /data/local/tmp/morts.xml
+          adb shell am force-stop com.tvlibre.app
+          adb shell "run-as com.tvlibre.app sh -c 'cat /data/local/tmp/morts.xml > shared_prefs/tvlibre.xml'"
+          encore() { # $1 = paquet, $2 = titre : l'appli tourne encore et reste à l'écran
+            pid=$(adb shell pidof "$1" | tr -d '\r')
+            top=$(adb shell dumpsys activity activities | grep -m1 -E "topResumedActivity|mResumedActivity" | tr -d '\r')
+            adb logcat -d -s TVLibreGarde:E | grep -m3 -E "Erreur|Exception|Error" | while read -r l; do echo "::notice title=Erreur évitée ($2)::$l"; done
+            if [ -z "$pid" ] || ! echo "$top" | grep -q "$1"; then
+              echo "::error title=$2 : fermée par un serveur mort::pid=$pid top=$top"
+              adb logcat -d -b crash | tail -40; adb logcat -d | grep -E "AndroidRuntime|FATAL|OutOfMemory|tvlibre" | tail -40
+              return 1
+            fi
+            echo "::notice title=$2::reste ouverte avec des serveurs morts (pid $pid)"
+          }
+          adb logcat -b all -c
+          adb shell monkey -p com.tvlibre.app -c android.intent.category.LAUNCHER 1 >/dev/null 2>&1
+          for t in 30 30 30 30; do sleep $t; encore com.tvlibre.app "TV Libre serveurs morts" || { fail=1; break; }; done
+          adb exec-out screencap -p > "ecran-serveurs-morts.png" || true
+          adb shell uiautomator dump /sdcard/ui.xml >/dev/null 2>&1
+          echo "::notice title=TV Libre serveurs morts (écran)::$(adb shell cat /sdcard/ui.xml | grep -o 'text="[^"]*"' | grep -v 'text=""' | head -8 | tr '\n' ' ' | cut -c1-300)"
+          adb shell am force-stop com.tvlibre.player
+          adb logcat -b all -c
+          adb shell monkey -p com.tvlibre.player -c android.intent.category.LAUNCHER 1 >/dev/null 2>&1
+          for t in 40 30 30 30; do sleep $t; encore com.tvlibre.player "M'toussa serveurs morts" || { fail=1; break; }; done
+          adb exec-out screencap -p > "ecran-mtoussa-serveurs-morts.png" || true
+          pkill -f "morts.py" || true
+          # « L'appli ne répond pas » à l'écran : erreur + ce que faisait l'appli (traces Android).
+          bloque() {
+            adb shell uiautomator dump /sdcard/ui.xml >/dev/null 2>&1
+            if adb shell cat /sdcard/ui.xml | grep -qiE "isn.t responding|ne répond pas"; then
+              echo "::error title=M'toussa ne répond pas::fenêtre ANR"
+              adb root >/dev/null 2>&1; sleep 3
+              t=$(adb shell 'ls -t /data/anr/ 2>/dev/null | head -1' | tr -d '\r')
+              [ -n "$t" ] && adb shell "cat /data/anr/$t" | grep -A45 '^"main"' | head -50
+              adb logcat -d | grep -E "ANR in|Reason:" | tail -5
+              adb shell input keyevent KEYCODE_BACK
+              return 1
+            fi
+            return 0
+          }
+          # Très grosses listes (comme des centaines de serveurs) : groupes en désordre, films et
+          # séries mélangés aux chaînes, chaînes mortes. M'toussa doit rester ouverte, ranger les
+          # groupes, ne pas laisser un écran noir, et ne pas relancer une chaîne morte à l'ouverture.
+          cat > gros.py <<'PY'
+          from http.server import ThreadingHTTPServer, BaseHTTPRequestHandler
+          G = ["|FR| INFO", "FR - Info", "fr: info", "AR| BEIN SPORTS", "DZ | Nationales", "★ ALGERIE ★", "UK | News", "VIP ITALIA", "Kids", "FR| CINEMA", "FR | INFO", "TN| Tunisie", "MBC"]
+          def liste(n):
+              out = ["#EXTM3U"]
+              for i in range(12000):
+                  out.append('#EXTINF:-1 tvg-id="c%d.%d" tvg-logo="http://10.0.2.2:8767/logos/un/chemin/assez/long/pour/la/memoire/%d-%d.png" group-title="%s",Chaine %d-%d' % (n, i, n, i, G[(i + n) % len(G)], n, i))
+                  out.append("http://10.0.2.2:8767/live/u/p/%d%05d.ts" % (n, i))
+              for i in range(12000):
+                  out.append('#EXTINF:-1 tvg-logo="http://10.0.2.2:8767/affiches/%d-%d.jpg" group-title="VOD | Action",Film %d-%d (2024)' % (n, i, n, i))
+                  out.append("http://10.0.2.2:8767/movie/u/p/%d%05d.mkv" % (n, i))
+              for i in range(4000):
+                  out.append('#EXTINF:-1 group-title="SERIES | Drame",Serie %d-%d S01 E01' % (n, i))
+                  out.append("http://10.0.2.2:8767/series/u/p/%d%05d.mp4" % (n, i))
+              return ("\n".join(out) + "\n").encode()
+          CACHE = {}
+          class H(BaseHTTPRequestHandler):
+              def log_message(self, *a): pass
+              def do_GET(self):
+                  try:
+                      if self.path.startswith("/gros"):
+                          n = int(self.path[5])
+                          b = CACHE.setdefault(n, liste(n))
+                          self.send_response(200); self.send_header("Content-Length", str(len(b))); self.end_headers(); self.wfile.write(b)
+                      else:
+                          self.send_response(404); self.end_headers()
+                  except Exception:
+                      pass
+          ThreadingHTTPServer(("0.0.0.0", 8767), H).serve_forever()
+          PY
+          (python3 gros.py >/dev/null 2>&1 &)
+          sleep 3
+          adb shell am force-stop com.tvlibre.player
+          adb shell run-as com.tvlibre.player cat shared_prefs/sabeg.xml > sabeg.xml
+          python3 - <<'PY2'
+          import re
+          s = open("sabeg.xml", encoding="utf-8").read()
+          s = re.sub(r'<string name="playlists">.*?</string>\s*', "", s, flags=re.S)
+          s = re.sub(r'<boolean name="lastPlayOk" value="[a-z]+" />\s*', "", s)
+          pl = "&#10;".join("gros%d&#9;Gros serveur %d&#9;http://10.0.2.2:8767/gros%d.m3u&#9;&#9;12&#9;1" % (n, n, n) for n in (1, 2, 3))
+          s = s.replace("</map>", '    <string name="playlists">%s</string>\n</map>' % pl)
+          open("sabeg.xml", "w", encoding="utf-8").write(s)
+          PY2
+          adb push sabeg.xml /data/local/tmp/sabeg.xml >/dev/null
+          adb shell chmod 644 /data/local/tmp/sabeg.xml
+          adb shell "run-as com.tvlibre.player sh -c 'rm -f files/sabeg/*.m3u; cat /data/local/tmp/sabeg.xml > shared_prefs/sabeg.xml'"
+          adb logcat -b all -c
+          adb shell monkey -p com.tvlibre.player -c android.intent.category.LAUNCHER 1 >/dev/null 2>&1
+          for t in 40 30 30 30; do sleep $t; encore com.tvlibre.player "M'toussa grosses listes" || { fail=1; break; }; done
+          mem=$(adb shell dumpsys meminfo com.tvlibre.player | grep -E "Java Heap|TOTAL PSS|TOTAL:" | tr -s ' ' | tr '\n' ' ')
+          echo "::notice title=M'toussa grosses listes (mémoire)::$mem"
+          adb shell uiautomator dump /sdcard/ui.xml >/dev/null 2>&1
+          adb exec-out screencap -p > "ecran-gros-liste.png" || true
+          textes=$(adb shell cat /sdcard/ui.xml | grep -o 'text="[^"]*"' | grep -v 'text=""' | head -90 | tr '\n' ' ')
+          echo "::notice title=M'toussa grosses listes (écran)::$(echo "$textes" | cut -c1-600)"
+          grp=$(adb logcat -d -s MtoussaGroupes:I | grep -o "[0-9]* en direct.*" | tail -1)
+          echo "::notice title=Rangement (groupes)::$(echo "$grp" | cut -c1-700)"
+          if [ "$(echo "$grp" | grep -oi "FR | INFO" | wc -l)" = 1 ]; then echo "::notice title=Rangement::4 écritures de FR | INFO fusionnées en un groupe"; else echo "::error title=Rangement::groupe FR | INFO absent ou en double"; fail=1; fi
+          if echo "$grp" | grep -qiE "FR - Info|fr: info|\|FR\| INFO"; then echo "::error title=Rangement::groupes en double"; fail=1; fi
+          bloque || fail=1
+          nb=$(echo "$textes" | grep -oE "Toutes les chaînes  ·  [0-9]+" | head -1)
+          echo "::notice title=Rangement::${nb:-compteur non visible} (attendu 36000 en direct, films et séries à part)"
+          # Chaîne morte : pas d'écran noir laissé à l'écran, l'appli reste ouverte.
+          adb shell input keyevent KEYCODE_DPAD_RIGHT
+          adb shell input keyevent KEYCODE_DPAD_CENTER
+          sleep 75
+          encore com.tvlibre.player "M'toussa chaîne morte" || fail=1
+          bloque || fail=1
+          adb exec-out screencap -p > "ecran-chaine-morte.png" || true
+          adb shell input keyevent KEYCODE_BACK
+          sleep 8
+          encore com.tvlibre.player "M'toussa retour du lecteur avancé" || fail=1
+          ok=$(adb shell run-as com.tvlibre.player cat shared_prefs/sabeg.xml | grep -o '<boolean name="lastPlayOk" value="[a-z]*"')
+          echo "::notice title=Chaîne morte::$ok"
+          # Réouverture : la chaîne morte n'est pas relancée (pas d'écran noir au démarrage).
+          adb shell am force-stop com.tvlibre.player
+          adb logcat -b all -c
+          adb shell monkey -p com.tvlibre.player -c android.intent.category.LAUNCHER 1 >/dev/null 2>&1
+          sleep 45
+          encore com.tvlibre.player "M'toussa réouverture après chaîne morte" || fail=1
+          bloque || fail=1
+          adb shell uiautomator dump /sdcard/ui.xml >/dev/null 2>&1
+          adb exec-out screencap -p > "ecran-reouverture.png" || true
+          if adb shell cat /sdcard/ui.xml | grep -q "Toutes les chaînes"; then echo "::notice title=Réouverture::la liste s'affiche (pas d'écran noir)"; else echo "::error title=Réouverture::liste absente"; adb shell cat /sdcard/ui.xml | grep -o 'text="[^"]*"' | head -20; fail=1; fi
+          adb shell run-as com.tvlibre.player cat files/erreurs.txt 2>/dev/null | head -30 | while read -r l; do echo "::notice title=Journal des erreurs::$l"; done
+          pkill -f "gros.py" || true
+          adb shell am force-stop com.tvlibre.player
           # Mise à jour depuis l'appli (sans Downloader) : une version plus récente est annoncée
           # par un petit serveur d'essai ; la fenêtre doit s'afficher seule, puis « Installer
           # maintenant » télécharge et installe par-dessus (confirmation d'Android).

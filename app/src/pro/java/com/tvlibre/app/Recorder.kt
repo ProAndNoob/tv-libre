@@ -68,9 +68,23 @@ object Recorder {
         }
         try {
             if (c.responseCode !in 200..299) throw Exception("HTTP ${c.responseCode}")
-            c.inputStream.use { it.readBytes() }
+            // Un flux vidéo sans fin (lien Xtream sans extension) n'est pas une playlist : on ne le garde pas en mémoire.
+            if (c.contentType?.startsWith("video/", true) == true) throw NotPlaylist()
+            c.inputStream.use { s ->
+                val o = java.io.ByteArrayOutputStream()
+                val buf = ByteArray(65536)
+                while (true) {
+                    val n = s.read(buf); if (n < 0) break
+                    o.write(buf, 0, n)
+                    if (o.size() > 8_000_000) throw NotPlaylist()
+                }
+                o.toByteArray()
+            }
         } finally { c.disconnect() }
     }
+
+    /** Réponse qui n'est pas une playlist HLS (flux direct) : enregistrée telle quelle. */
+    class NotPlaylist : Exception("flux direct")
 
     /** Lit une playlist HLS : segments, clé, durée cible, fin. */
     class Media(
@@ -148,8 +162,9 @@ object Recorder {
             val (url, headers) = StreamUrl.split(alt)
             try {
                 if (!url.startsWith("http", true)) throw Exception("Format non enregistrable")
-                return if (StreamUrl.isHls(url)) recordHls(url, headers, out, stopAt, stop, fetch, sleep, now)
-                else recordDirect(url, headers, out, stopAt, stop, now)
+                return if (StreamUrl.isHls(url)) {
+                    try { recordHls(url, headers, out, stopAt, stop, fetch, sleep, now) } catch (e: NotPlaylist) { recordDirect(url, headers, out, stopAt, stop, now) }
+                } else recordDirect(url, headers, out, stopAt, stop, now)
             } catch (e: Exception) { lastError = e }
         }
         throw lastError ?: Exception("Aucun lien")
@@ -209,13 +224,16 @@ object Recorder {
             }
             try {
                 if (c.responseCode !in 200..299) throw Exception("HTTP ${c.responseCode}")
+                val len = c.contentLengthLong
+                var got = 0L
                 c.inputStream.use { s ->
                     val buf = ByteArray(65536)
                     while (!stop() && now() < stopAt) {
                         val n = s.read(buf); if (n < 0) break
-                        out.write(buf, 0, n); written += n
+                        out.write(buf, 0, n); written += n; got += n
                     }
                 }
+                if (len > 0 && got >= len) break // fichier complet (film) : pas de deuxième copie
             } catch (e: Exception) {
                 if (written == 0L && tries > 2) throw e
             } finally { c.disconnect() }
@@ -314,15 +332,28 @@ class RecordService : Service() {
         Recorder.running[job.id] = flag
         val t = Thread {
             val file = File(Recorder.folder(this), Recorder.fileName(job))
+            // Box ou téléphone en veille : l'enregistrement continue.
+            val wl = runCatching {
+                (getSystemService(POWER_SERVICE) as android.os.PowerManager).newWakeLock(android.os.PowerManager.PARTIAL_WAKE_LOCK, "mtoussa:rec:${job.id}")
+                    .apply { acquire((job.stop - System.currentTimeMillis() + 120_000).coerceAtLeast(60_000)) }
+            }.getOrNull()
+            @Suppress("DEPRECATION")
+            val wifi = runCatching {
+                (applicationContext.getSystemService(WIFI_SERVICE) as android.net.wifi.WifiManager)
+                    .createWifiLock(android.net.wifi.WifiManager.WIFI_MODE_FULL_HIGH_PERF, "mtoussa:rec:${job.id}").apply { acquire() }
+            }.getOrNull()
             try {
-                file.outputStream().buffered(1 shl 16).use { out ->
+                // À la suite (appli relancée pendant l'enregistrement) : ce qui est déjà enregistré est gardé.
+                java.io.FileOutputStream(file, true).buffered(1 shl 16).use { out ->
                     Recorder.record(job.url, out, job.stop, { flag.get() })
                 }
-            } catch (e: Exception) {
+            } catch (e: Throwable) {
                 android.os.Handler(mainLooper).post {
                     android.widget.Toast.makeText(this, "⏺ ${job.channel} : ${e.message}", android.widget.Toast.LENGTH_LONG).show()
                 }
             } finally {
+                runCatching { if (wl?.isHeld == true) wl.release() }
+                runCatching { if (wifi?.isHeld == true) wifi.release() }
                 if (file.length() == 0L) file.delete()
                 Recorder.running.remove(job.id)
                 val store = ProStore(this)
@@ -362,8 +393,26 @@ class RecordService : Service() {
             .setContentIntent(open)
             .setOngoing(true)
             .build()
-        if (Build.VERSION.SDK_INT >= 29) startForeground(7, n, android.content.pm.ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC)
-        else startForeground(7, n)
+        try {
+            // Android 14+ : type « usage spécial » (pas la limite de 6 h par jour du type « synchronisation »).
+            when {
+                Build.VERSION.SDK_INT >= 34 -> startForeground(7, n, android.content.pm.ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE)
+                Build.VERSION.SDK_INT >= 29 -> startForeground(7, n, android.content.pm.ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC)
+                else -> startForeground(7, n)
+            }
+        } catch (e: Exception) {
+            // Refusé par Android : arrêt propre au lieu d'une fermeture de l'appli.
+            Guard.record(this, "enregistrement", e)
+            Recorder.running.values.forEach { it.set(true) }
+            stopSelf()
+        }
+    }
+
+    /** Durée permise dépassée (Android 15) : on arrête proprement, sinon Android ferme l'appli. */
+    override fun onTimeout(startId: Int, fgsType: Int) {
+        Recorder.running.values.forEach { it.set(true) }
+        if (Build.VERSION.SDK_INT >= 24) stopForeground(STOP_FOREGROUND_REMOVE) else @Suppress("DEPRECATION") stopForeground(true)
+        stopSelf()
     }
 
     override fun onDestroy() {

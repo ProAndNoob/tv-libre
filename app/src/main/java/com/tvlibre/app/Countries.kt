@@ -26,13 +26,16 @@ object Countries {
         "qa" to listOf("qatar", "قطر"), "eg" to listOf("égypte", "egypte", "egypt", "مصر"),
     )
 
+    /** Expressions préparées une fois (des dizaines de milliers de chaînes à classer). */
+    private val WORD_RX = WORDS.mapValues { (_, ws) -> ws.map { Regex("""(^|\W)""" + Regex.escape(it) + """(\W|$)""") } }
+
     fun of(c: Channel): String {
         val code = Playlists.country(c).let { if (it == "gb") "uk" else it }
         if (code.length == 2) return code
         val text = (c.group + " " + c.name).lowercase()
         // La catégorie d'abord (« Algérie », « TNT France »…), puis le nom.
         WORDS.forEach { (k, ws) -> if (ws.any { it in c.group.lowercase() }) return k }
-        WORDS.forEach { (k, ws) -> if (ws.any { Regex("""(^|\W)""" + Regex.escape(it) + """(\W|$)""").containsMatchIn(text) }) return k }
+        WORD_RX.forEach { (k, rxs) -> if (rxs.any { it.containsMatchIn(text) }) return k }
         return if (c.group.equals("TNT", true)) "fr" else ""
     }
 

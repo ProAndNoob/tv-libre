@@ -39,7 +39,7 @@ object StreamCheck {
                 bytes > 10_000
             }
         }
-    } catch (e: Exception) {
+    } catch (e: Throwable) {
         false
     }
 
@@ -124,7 +124,7 @@ object StreamCheck {
         code
     } catch (e: java.net.MalformedURLException) {
         0 // rtmp://, udp://… : impossible à tester ici
-    } catch (e: Exception) {
+    } catch (e: Throwable) {
         -1
     }
 
