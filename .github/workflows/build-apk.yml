@@ -293,6 +293,32 @@ jobs:
           lignes=$(curl -s --max-time 20 http://127.0.0.1:8089/tvlibre.m3u | grep -c '#EXTINF')
           if [ "${lignes:-0}" -gt 0 ]; then echo "::notice title=Envoi TiviMate::liste servie, $lignes chaînes"; else echo "::error title=Envoi TiviMate::liste vide"; fail=1; fi
           tlvivant "envoi TiviMate" || fail=1
+          # Envoi depuis le téléphone (QR code) : page, lien, fichier M3U et vidéo TS reçus par la box.
+          tlouvrir --es essai telephone
+          adresse=$(adb logcat -d -s TVLibreTelephone | grep -o 'http://[^ ]*' | tail -1 | tr -d '\r')
+          port=$(echo "$adresse" | sed -E 's#http://[^:]*:([0-9]+)/.*#\1#'); jeton=$(echo "$adresse" | sed -E 's#http://[^/]*/([^/]*)/.*#\1#')
+          adb exec-out screencap -p > "ecran-telephone.png" || true
+          if [ -z "$port" ] || [ -z "$jeton" ]; then echo "::error title=QR code téléphone::adresse absente ($adresse)"; fail=1; else
+            adb forward tcp:$port tcp:$port >/dev/null
+            base="http://127.0.0.1:$port/$jeton"
+            if curl -s --max-time 10 "$base/" | grep -q "Envoyer à la box"; then echo "::notice title=QR code téléphone::page servie ($adresse)"; else echo "::error title=QR code téléphone::page absente"; fail=1; fi
+            printf '#EXTM3U\n#EXTINF:-1 group-title="Essai",Chaine A\nhttp://10.0.2.2:9/a.m3u8\n#EXTINF:-1 group-title="Essai",Chaine B\nhttp://10.0.2.2:9/b.m3u8\n' > envoi.m3u
+            python3 -c "import sys; b=bytearray(188*2000); b[::188]=b'G'*2000; open('video.ts','wb').write(b)"
+            r1=$(curl -s --max-time 30 -T envoi.m3u "$base/fichier?nom=liste-essai.m3u")
+            r2=$(curl -s --max-time 60 -T video.ts "$base/fichier?nom=video-essai.ts")
+            echo "::notice title=Envois du téléphone::$r1 | $r2"
+            sleep 6
+            adb shell uiautomator dump /sdcard/ui.xml >/dev/null 2>&1
+            adb exec-out screencap -p > "ecran-telephone-recu.png" || true
+            recu=$(adb shell cat /sdcard/ui.xml | grep -o 'liste-essai : 2 chaînes' | head -1)
+            video=$(adb shell cat /sdcard/ui.xml | grep -o 'video-essai[^"]*Mes vidéos' | head -1)
+            if echo "$r1$r2" | grep -q '"ok":false' || [ -z "$recu" ] || [ -z "$video" ]; then echo "::error title=Envois du téléphone::reçus mal affichés ($recu / $video)"; adb shell cat /sdcard/ui.xml | grep -o 'text="[^"]*"' | head -20; fail=1
+            else echo "::notice title=Envois du téléphone::$recu ; $video"; fi
+            r3=$(curl -s --max-time 10 --data-urlencode "serveur=http://10.0.2.2:9" --data-urlencode "id=moi" --data-urlencode "mdp=secret" "$base/xtream")
+            if echo "$r3" | grep -q '"ok":true'; then echo "::notice title=Compte Xtream du téléphone::$r3"; else echo "::error title=Compte Xtream du téléphone::$r3"; fail=1; fi
+            sleep 5
+          fi
+          tlvivant "envoi depuis le téléphone" || fail=1
           # Nouveau lien ajouté : « Lien accepté » + chaînes par catégorie et par pays.
           tlouvrir --es essai lien --es url https://iptv-org.github.io/iptv/countries/ch.m3u
           sleep 20

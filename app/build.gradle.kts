@@ -11,8 +11,8 @@ android {
         applicationId = "com.tvlibre.app"
         minSdk = 21
         targetSdk = 36
-        versionCode = 51
-        versionName = "2.16"
+        versionCode = 52
+        versionName = "2.17"
         // Moteur VLC en version ARM 32 bits seulement (APK ~2 fois plus léger) : elle tourne aussi
         // sur presque tous les appareils 64 bits (Fire TV, box, téléphones).
         ndk { abiFilters += listOf("armeabi-v7a") }
@@ -53,8 +53,8 @@ android {
         create("pro") {
             dimension = "store"
             applicationId = "com.tvlibre.player"
-            versionCode = 13
-            versionName = "2.0"
+            versionCode = 14
+            versionName = "2.1"
             buildConfigField("boolean", "WITH_PRESETS", "true")
             signingConfig = signingConfigs.getByName(if (uploadKeystore != null) "upload" else "debug")
         }
@@ -114,6 +114,8 @@ dependencies {
     implementation("io.coil-kt:coil:2.7.0")
     implementation("io.coil-kt:coil-svg:2.7.0")
     implementation("com.squareup.okhttp3:okhttp:4.12.0")
+    // QR code affiché sur la télé (envoi depuis le téléphone).
+    implementation("com.google.zxing:core:3.5.3")
 
     testImplementation("junit:junit:4.13.2")
     // M'toussa TV : chaque écran et chaque bouton essayés sur ordinateur (Android simulé).

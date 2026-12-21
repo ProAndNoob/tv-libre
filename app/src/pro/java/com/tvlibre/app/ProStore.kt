@@ -98,12 +98,45 @@ class ProStore(private val ctx: Context) {
 
     fun newId(): String = "p" + System.currentTimeMillis().toString(36)
 
-    @Synchronized fun add(p: Playlist) { playlists = playlists.filter { it.url != p.url || p.url.startsWith(FILE) } + p }
+    @Synchronized fun add(p: Playlist) {
+        playlists = playlists.filter { it.url != p.url || p.url.startsWith(FILE) } + p
+        // Effacé autrefois puis rajouté à la main : il revient.
+        if (p.url in removedUrls) removedUrls = removedUrls - p.url
+    }
     @Synchronized fun update(p: Playlist) { playlists = playlists.map { if (it.id == p.id) p else it } }
-    fun remove(id: String) {
-        playlists.firstOrNull { it.id == id }?.takeIf { it.isFile }?.let { File(it.url.removePrefix(FILE)).delete() }
+    @Synchronized fun remove(id: String) {
+        val p = playlists.firstOrNull { it.id == id }
+        p?.takeIf { it.isFile }?.let { File(it.url.removePrefix(FILE)).delete() }
         playlists = playlists.filter { it.id != id }
         cacheFile(id).delete()
+        // Effacé par moi : l'import automatique depuis TV Libre ne le remet pas.
+        if (p != null && !p.isFile) removedUrls = removedUrls + p.url
+        removedIds = removedIds + id
+    }
+
+    /** Serveurs effacés (adresses) : jamais réimportés de TV Libre. */
+    var removedUrls: Set<String>
+        get() = sp.getStringSet("removedUrls", emptySet())!!.toSet()
+        set(v) = sp.edit().putStringSet("removedUrls", v).apply()
+
+    /** Listes effacées (identifiants, ex. listes 📝 venues de TV Libre) : jamais réimportées. */
+    var removedIds: Set<String>
+        get() = sp.getStringSet("removedIds", emptySet())!!.toSet()
+        set(v) = sp.edit().putStringSet("removedIds", v).apply()
+
+    /**
+     * Fichier reçu (du téléphone) : déplacé dans l'appli sans le lire en entier en mémoire
+     * (listes très grosses) ; un .zip / .gz est d'abord décompressé.
+     */
+    fun adoptFile(name: String, received: File): Playlist {
+        val id = newId()
+        val f = File(dir, "$id-source.m3u")
+        val head = ByteArray(2)
+        val n = received.inputStream().use { it.read(head) }
+        val packed = n == 2 && ((head[0] == 'P'.code.toByte() && head[1] == 'K'.code.toByte()) || (head[0] == 0x1f.toByte() && head[1] == 0x8b.toByte()))
+        if (packed) { f.writeText(Archive.text(received.readBytes())); received.delete() }
+        else if (!received.renameTo(f)) { received.copyTo(f, overwrite = true); received.delete() }
+        return Playlist(id, name, FILE + f.absolutePath, autoHours = 0).also { add(it) }
     }
 
     // ---------- Chaînes de chaque playlist (copie sur l'appareil : ouverture immédiate) ----------
@@ -157,7 +190,9 @@ class ProStore(private val ctx: Context) {
      */
     @Synchronized fun merge(d: Transfer.Data): Merged {
         val old = playlists
-        val known = old.map { it.url }.toHashSet()
+        // Ce que j'ai effacé dans M'toussa TV n'est jamais remis.
+        val known = old.map { it.url }.toHashSet().apply { addAll(removedUrls) }
+        val goneIds = removedIds
         val fresh = mutableListOf<Playlist>()
         for (it in d.playlists) {
             val url = it.url.trim()
@@ -169,6 +204,8 @@ class ProStore(private val ctx: Context) {
         var updated = 0
         for (it in d.files) {
             if (Playlists.isAdultText(it.name)) continue
+            val id0 = "tlf" + (it.name.hashCode().toLong() and 0xffffffffL).toString(36)
+            if (id0 in goneIds) continue
             val id = "tlf" + (it.name.hashCode().toLong() and 0xffffffffL).toString(36)
             val f = File(dir, "$id-source.m3u")
             val text = M3uParser.write(Playlists.noAdult(M3uParser.parse(it.m3u)))
@@ -246,6 +283,14 @@ class ProStore(private val ctx: Context) {
     var tidy: Boolean
         get() = sp.getBoolean("tidy", true)
         set(v) = sp.edit().putBoolean("tidy", v).apply()
+
+    /**
+     * Même chaîne sur plusieurs serveurs : une seule ligne affichée, les autres serveurs servent
+     * de secours (lien suivant si le premier ne marche pas). Rien n'est effacé.
+     */
+    var hideDuplicates: Boolean
+        get() = sp.getBoolean("hideDuplicates", true)
+        set(v) = sp.edit().putBoolean("hideDuplicates", v).apply()
 
     var showNumbers: Boolean
         get() = sp.getBoolean("showNumbers", true)

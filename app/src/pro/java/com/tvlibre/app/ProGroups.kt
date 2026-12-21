@@ -12,6 +12,19 @@ package com.tvlibre.app
 object ProGroups {
     enum class Kind { LIVE, MOVIE, SERIES }
 
+    /**
+     * Clé d'une chaîne pour reconnaître la même chaîne sur plusieurs serveurs : « TF1 HD »,
+     * « TF1 FHD (backup) » et « tf1 » -> « tf1 » ; « France 2 » et « France 3 » restent
+     * différentes. Nom en arabe : ses lettres, sans espaces ni ponctuation.
+     */
+    fun dupKey(name: String): String {
+        // Nom avec des lettres arabes (ou autres) : on garde toutes ses lettres, sans la qualité.
+        if (name.any { it.isLetter() && it.code > 0x24F }) return name.lowercase().replace(qualityTag, " ").filter { it.isLetterOrDigit() }
+        return Playlists.variantKey(name)
+    }
+
+    private val qualityTag = Regex("""\b(4k|uhd|fhd|hd|sd|hq|hevc|h\.?265|1080p?|720p?|576p?|480p?|backup)\b""", RegexOption.IGNORE_CASE)
+
     const val MOVIE_PREFIX = "🎬 "
     const val SERIES_PREFIX = "🎞 "
 
