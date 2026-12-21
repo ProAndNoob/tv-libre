@@ -619,7 +619,7 @@ class ProActivity : AppCompatActivity() {
         return c.copy(url = urls.joinToString(StreamUrl.ALT))
     }
     private var favs: Set<String> = emptySet()
-    private var buildGen = 0
+    @Volatile private var buildGen = 0
 
     /** Résultat du rangement (calculé hors du fil principal pour les grandes listes). */
     private class Built(
@@ -658,7 +658,7 @@ class ProActivity : AppCompatActivity() {
      * Rassemble les chaînes de toutes les playlists actives : doublons retirés, groupes nettoyés et
      * fusionnés, ordre fixe (voir [ProGroups]), films et séries des serveurs à part, à la fin.
      */
-    private fun compute(input: List<List<Channel>>, hiddenCh: Set<String>, order: List<String>, hiddenG: Set<String>, tidy: Boolean, hideDup: Boolean = false): Built {
+    private fun compute(input: List<List<Channel>>, hiddenCh: Set<String>, order: List<String>, hiddenG: Set<String>, tidy: Boolean, hideDup: Boolean = false, alive: () -> Boolean = { true }): Built? {
         val seen = HashSet<String>()
         // Doublons entre serveurs (chaînes en direct) : la première vue est gardée, les autres deviennent ses secours.
         val firstOf = HashMap<String, String>() // clé de la chaîne -> adresse gardée
@@ -669,7 +669,10 @@ class ProActivity : AppCompatActivity() {
         val byKey = LinkedHashMap<String, MutableList<Channel>>()
         val names = HashMap<String, String>() // nom brut -> nom propre (peu de groupes, beaucoup de chaînes)
         val keyCache = HashMap<String, String>()
+        var count = 0
         for (list in input) for (c in list) {
+            // Un rangement plus récent a commencé : celui-ci s'arrête (pas deux copies en mémoire).
+            if ((++count and 4095) == 0 && !alive()) return null
             if (!seen.add(c.url)) continue
             if (Playlists.isAdult(c)) continue // interdit partout, même dans les listes ajoutées
             if (hiddenCh.isNotEmpty() && Playlists.channelKey(c) in hiddenCh) continue
@@ -749,11 +752,11 @@ class ProActivity : AppCompatActivity() {
         val tidy = store.tidy
         val hideDup = store.hideDuplicates
         val gen = ++buildGen
-        if (input.sumOf { it.size } < 3_000) { applyBuilt(compute(input, hiddenCh, order, hiddenG, tidy, hideDup)); after(); return }
+        if (input.sumOf { it.size } < 3_000) { compute(input, hiddenCh, order, hiddenG, tidy, hideDup)?.let { applyBuilt(it) }; after(); return }
         lifecycleScope.launch {
-            val b = runCatching { withContext(Dispatchers.Default) { compute(input, hiddenCh, order, hiddenG, tidy, hideDup) } }
+            val b = runCatching { withContext(Dispatchers.Default) { compute(input, hiddenCh, order, hiddenG, tidy, hideDup) { gen == buildGen } } }
                 .getOrElse { e -> if (e is kotlinx.coroutines.CancellationException) throw e; Guard.record(applicationContext, "rangement", e); showMessage("⚠ Trop de chaînes pour la mémoire de l'appareil.\nDésactivez quelques playlists (Réglages > Playlists).", 8000); after(); return@launch }
-            if (!isFinishing) { if (gen == buildGen) applyBuilt(b); after() }
+            if (!isFinishing) { if (b != null && gen == buildGen) applyBuilt(b); after() }
         }
     }
 

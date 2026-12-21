@@ -18,12 +18,42 @@ object ProGroups {
      * différentes. Nom en arabe : ses lettres, sans espaces ni ponctuation.
      */
     fun dupKey(name: String): String {
-        // Nom avec des lettres arabes (ou autres) : on garde toutes ses lettres, sans la qualité.
-        if (name.any { it.isLetter() && it.code > 0x24F }) return name.lowercase().replace(qualityTag, " ").filter { it.isLetterOrDigit() }
-        return Playlists.variantKey(name)
+        // Un seul passage, sans expression régulière : appelé pour des dizaines de milliers de chaînes.
+        val out = StringBuilder(name.length)
+        val word = StringBuilder()
+        var depth = 0
+        var first = true
+        fun flush() {
+            if (word.isEmpty()) return
+            val w = word.toString()
+            word.setLength(0)
+            if (!first && w in qualityWords) return
+            // « Chaîne 1-15 » et « Chaîne 11-5 » restent différentes.
+            if (out.isNotEmpty() && out.last().isDigit() && w[0].isDigit()) out.append('-')
+            out.append(w)
+            first = false
+        }
+        for (c in name) {
+            when (c) {
+                '(', '[' -> { flush(); depth++; continue }
+                ')', ']' -> { flush(); if (depth > 0) depth--; continue }
+            }
+            if (depth > 0 || c == '.') continue
+            val ch = if (c.code in 0xC0..0x24F) baseLetter(c) else c
+            if (ch.isLetterOrDigit()) word.append(ch.lowercaseChar()) else flush()
+        }
+        flush()
+        return out.toString()
     }
 
-    private val qualityTag = Regex("""\b(4k|uhd|fhd|hd|sd|hq|hevc|h\.?265|1080p?|720p?|576p?|480p?|backup)\b""", RegexOption.IGNORE_CASE)
+    /** é -> e, ç -> c… */
+    private fun baseLetter(c: Char): Char =
+        java.text.Normalizer.normalize(c.toString(), java.text.Normalizer.Form.NFD).firstOrNull() ?: c
+
+    private val qualityWords = hashSetOf(
+        "4k", "uhd", "fhd", "hd", "sd", "hq", "hevc", "h265", "1080", "1080p", "720", "720p", "576", "576p",
+        "480", "480p", "360", "360p", "backup", "secours", "mirror", "vip",
+    )
 
     const val MOVIE_PREFIX = "🎬 "
     const val SERIES_PREFIX = "🎞 "
