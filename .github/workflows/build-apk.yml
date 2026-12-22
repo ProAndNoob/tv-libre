@@ -329,8 +329,11 @@ jobs:
             sleep 2
             if node pw/pw.js "http://localhost:8099/envoi.html#t=$canal" "$PWD/relais-essai.m3u" "https://iptv-org.github.io/iptv/countries/be.m3u"; then
               echo "::notice title=Page Envoyer à la box::fichier et lien envoyés par ppng.io, « Reçu par la box » affiché deux fois"
-              sleep 20
-              adb shell uiautomator dump /sdcard/ui.xml >/dev/null 2>&1
+              for i in 1 2 3 4 5 6 7 8 9 10 11 12; do
+                sleep 5
+                adb shell uiautomator dump /sdcard/ui.xml >/dev/null 2>&1
+                adb shell cat /sdcard/ui.xml | grep -q 'Lien accepté' && break
+              done
               adb exec-out screencap -p > "ecran-relais-lien.png" || true
               if adb shell cat /sdcard/ui.xml | grep -q 'Lien accepté'; then echo "::notice title=Envoi par Internet::lien reçu et accepté par la box"; else echo "::error title=Envoi par Internet::lien non chargé sur la box"; adb shell cat /sdcard/ui.xml | grep -o 'text="[^"]*"' | head -20; fail=1; fi
               adb shell input keyevent KEYCODE_BACK; sleep 2
