@@ -50,7 +50,7 @@ object PhoneSendDialog {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_HORIZONTAL
             addView(qrBlock("🌐 Par Internet (conseillé)", relayNow.url,
-                "Lien M3U, compte Xtream ou fichiers (15 Mo au plus). La page affiche « Reçu par la box »."))
+                "Lien M3U, compte Xtream ou fichiers (même gros). La page affiche « Reçu par la box »."))
             if (lan != null) addView(qrBlock("📶 Même Wi-Fi (gros fichiers)", lan, lan))
         }
         val box = LinearLayout(a).apply {

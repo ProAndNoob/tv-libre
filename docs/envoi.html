@@ -30,10 +30,10 @@ progress{width:100%;height:14px}
 <input id="xu" placeholder="Identifiant" autocapitalize="off" autocorrect="off" spellcheck="false">
 <input id="xp" placeholder="Mot de passe" autocapitalize="off" autocorrect="off" spellcheck="false">
 <button id="bx" onclick="xt()">Envoyer</button><div id="xm" class="m"></div></div>
-<div class="c"><h2>📄 Fichiers M3U ou TS (15 Mo au plus chacun)</h2>
+<div class="c"><h2>📄 Fichiers M3U ou TS (un ou plusieurs)</h2>
 <input id="fi" type="file" multiple>
 <button id="bf" onclick="up()">Envoyer</button><div id="fl"></div></div>
-<p style="font-size:14px;color:#aab">Fichier plus gros : utilisez le QR code « Même Wi-Fi » de la télé.</p>
+<p style="font-size:14px;color:#aab">Gardez cette page et la fenêtre du QR code ouvertes jusqu’à « Reçu par la box ».</p>
 </div>
 <script>
 var NTFY = 'https://ntfy.sh/';
@@ -66,27 +66,42 @@ function wait(e) {
   w.timer = setTimeout(function () {
     var i = waiting.indexOf(w); if (i >= 0) waiting.splice(i, 1);
     show(e, 'ko', 'La box n\'a pas répondu. La fenêtre du QR code est-elle encore ouverte sur la télé ? La box est-elle reliée à Internet ?');
-  }, 60000);
+  }, 120000);
   waiting.push(w);
   if (waiting.length === 1) listen();
 }
-// Envoi « simple » (sans en-têtes spéciaux) : accepté par ntfy.sh depuis n'importe quelle page.
-function send(query, body, e, progress, done) {
-  var x = new XMLHttpRequest();
-  x.open('POST', NTFY + topic + query);
-  if (progress) x.upload.onprogress = function (ev) { if (ev.lengthComputable) progress.value = ev.loaded * 100 / ev.total; };
+// Envoi par ppng.io (fait pour les navigateurs) : la box reçoit pendant que le téléphone envoie.
+// Un envoi à la fois sur le canal : les suivants attendent leur tour.
+var PIPE = 'https://ppng.io/';
+var queue = [], busy = false;
+function send(name, body, e, progress, done) {
+  queue.push({ name: name, body: body, e: e, progress: progress, done: done });
+  show(e, 'at', '⏳ En attente…');
+  next();
+}
+function next() {
+  if (busy || !queue.length) return;
+  busy = true;
+  var j = queue.shift(), x = new XMLHttpRequest();
+  show(j.e, 'at', '⏳ Envoi… (gardez la fenêtre du QR code ouverte sur la télé)');
+  x.open('POST', PIPE + topic);
+  if (j.name) x.setRequestHeader('Content-Disposition', 'attachment; filename="' + j.name.replace(/[^\x20-\x7e]|"/g, '_') + '"; filename*=UTF-8\'\'' + encodeURIComponent(j.name));
+  else x.setRequestHeader('Content-Type', 'text/plain; charset=utf-8');
+  if (j.progress) x.upload.onprogress = function (ev) { if (ev.lengthComputable) j.progress.value = ev.loaded * 100 / ev.total; };
   x.onload = function () {
-    if (x.status >= 200 && x.status < 300) { show(e, 'at', '⏳ Envoyé, en attente de la box…'); wait(e); if (done) done(); }
-    else show(e, 'ko', x.status === 413 ? 'Fichier trop gros (15 Mo au plus).' : 'Envoi refusé (' + x.status + '). Réessayez.');
+    busy = false;
+    if (x.status >= 200 && x.status < 300) { if (j.progress) j.progress.value = 100; show(j.e, 'at', '⏳ Envoyé, en attente de la box…'); wait(j.e); if (j.done) j.done(); }
+    else show(j.e, 'ko', 'Envoi refusé (' + x.status + '). Réessayez.');
+    setTimeout(next, 1500);
   };
-  x.onerror = function () { show(e, 'ko', 'Pas de connexion Internet sur le téléphone ?'); };
-  x.send(body);
+  x.onerror = function () { busy = false; show(j.e, 'ko', 'Pas de connexion Internet sur le téléphone ? Réessayez.'); setTimeout(next, 1500); };
+  x.send(j.body);
 }
 function lien() {
   var t = el('t').value.trim();
   if (!t) return show(el('tm'), 'ko', 'Collez d\'abord un lien.');
   var n = el('tn').value.trim();
-  send(n ? '?title=' + encodeURIComponent(n) : '', t, el('tm'), null, function () { el('t').value = ''; });
+  send('', (n ? '#NOM: ' + n.replace(/\n/g, ' ') + '\n' : '') + t, el('tm'), null, function () { el('t').value = ''; });
 }
 function xt() {
   var s = el('xs').value.trim().replace(/\s+/g, ''), u = el('xu').value.trim(), p = el('xp').value.trim();
@@ -104,9 +119,7 @@ function up() {
     d.innerHTML = '<div class="m"></div><progress max="100" value="0"></progress>';
     d.firstChild.textContent = f.name;
     l.appendChild(d);
-    if (f.size > 15000000) return show(d.firstChild, 'ko', f.name + ' : trop gros (15 Mo au plus). Utilisez le QR code « Même Wi-Fi ».');
-    // Sans type : envoi accepté par ntfy.sh sans vérification préalable du navigateur.
-    send('?filename=' + encodeURIComponent(f.name), f.slice(0, f.size, ''), d.firstChild, d.lastChild);
+    send(f.name, f, d.firstChild, d.lastChild);
   });
 }
 </script>

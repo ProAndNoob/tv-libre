@@ -328,7 +328,7 @@ jobs:
             (cd src/docs && python3 -m http.server 8099 >/dev/null 2>&1 &)
             sleep 2
             if node pw/pw.js "http://localhost:8099/envoi.html#t=$canal" "$PWD/relais-essai.m3u" "https://iptv-org.github.io/iptv/countries/be.m3u"; then
-              echo "::notice title=Page Envoyer à la box::fichier et lien envoyés, « Reçu par la box » affiché deux fois"
+              echo "::notice title=Page Envoyer à la box::fichier et lien envoyés par ppng.io, « Reçu par la box » affiché deux fois"
               sleep 20
               adb shell uiautomator dump /sdcard/ui.xml >/dev/null 2>&1
               adb exec-out screencap -p > "ecran-relais-lien.png" || true
