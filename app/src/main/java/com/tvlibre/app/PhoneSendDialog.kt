@@ -19,53 +19,53 @@ object PhoneSendDialog {
         val d = a.resources.displayMetrics.density
         fun dp(v: Int) = (v * d).toInt()
         val log = TextView(a).apply { textSize = 15f; setTextColor(Color.rgb(126, 224, 126)) }
-        val send = PhoneSend(File(a.filesDir, "recus"), export) { item ->
+        val deliver: (PhoneSend.Item) -> Unit = { item ->
             a.runOnUiThread {
-                if (a.isFinishing) return@runOnUiThread
-                val line = runCatching { onItem(item) }.getOrElse { e -> Guard.record(a, "envoi du téléphone", e); "⚠ ${e.message ?: "erreur"}" }
-                log.text = (line + "\n" + log.text).take(2000)
+                if (!a.isFinishing) {
+                    val line = runCatching { onItem(item) }.getOrElse { e -> Guard.record(a, "envoi du téléphone", e); "⚠ ${e.message ?: "erreur"}" }
+                    log.text = (line + "\n" + log.text).take(2000)
+                }
             }
         }
-        val url = send.start()
-        if (url == null) {
-            AlertDialog.Builder(a).setTitle(title)
-                .setMessage("La box n'est reliée à aucun Wi-Fi ni câble réseau. Branchez-la au même Wi-Fi que le téléphone, puis réessayez.")
-                .setPositiveButton(R.string.ok, null).show()
-            return
-        }
-        if (BuildConfig.DEBUG) android.util.Log.i("TVLibreTelephone", url)
-        val side = (minOf(a.resources.displayMetrics.widthPixels, a.resources.displayMetrics.heightPixels) * 0.55).toInt()
-        val qr = ImageView(a).apply {
-            setImageBitmap(QrCode.bitmap(url, side))
-            setBackgroundColor(Color.WHITE)
-            adjustViewBounds = true
-        }
-        val help = TextView(a).apply {
-            textSize = 15f
-            text = "1. Téléphone sur le même Wi-Fi que la box.\n" +
-                "2. Ouvrez l'appareil photo et visez ce QR code, puis touchez le lien.\n" +
-                "3. Sur la page : collez un lien M3U, un compte Xtream, ou choisissez des fichiers M3U / TS (plusieurs, même gros).\n\n" +
-                "Sans QR code, tapez dans le navigateur du téléphone :\n$url\n\n" +
-                "Laissez cette fenêtre ouverte pendant l'envoi."
-        }
-        val right = LinearLayout(a).apply {
+        val dir = File(a.filesDir, "recus")
+        // Par Internet : marche même si le téléphone ne peut pas joindre la box sur le Wi-Fi.
+        val relay = PhoneRelay(dir, deliver).also { it.start() }
+        // Même Wi-Fi : sans limite de taille (gros fichiers TS).
+        val send = PhoneSend(dir, export, deliver)
+        val lan = send.start()
+        if (BuildConfig.DEBUG) android.util.Log.i("TVLibreTelephone", "${lan ?: "-"} ${relay.url}")
+        val side = (minOf(a.resources.displayMetrics.widthPixels, a.resources.displayMetrics.heightPixels) * 0.42).toInt()
+        fun qrBlock(caption: String, link: String, under: String) = LinearLayout(a).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(dp(16), 0, 0, 0)
-            addView(log) // ce qui arrive, en premier (bien visible)
-            addView(help)
-        }
-        val wide = a.resources.displayMetrics.widthPixels > a.resources.displayMetrics.heightPixels
-        val box = LinearLayout(a).apply {
-            orientation = if (wide) LinearLayout.HORIZONTAL else LinearLayout.VERTICAL
             gravity = Gravity.CENTER_HORIZONTAL
-            setPadding(dp(16), dp(8), dp(16), 0)
-            addView(qr, LinearLayout.LayoutParams(side, side))
-            addView(right, LinearLayout.LayoutParams(if (wide) 0 else -1, -2, 1f))
+            setPadding(dp(8), 0, dp(8), 0)
+            addView(TextView(a).apply { text = caption; textSize = 16f; setTypeface(typeface, android.graphics.Typeface.BOLD); gravity = Gravity.CENTER })
+            addView(ImageView(a).apply { setImageBitmap(QrCode.bitmap(link, side)); setBackgroundColor(Color.WHITE); adjustViewBounds = true }, LinearLayout.LayoutParams(side, side))
+            addView(TextView(a).apply { text = under; textSize = 12f; gravity = Gravity.CENTER }, LinearLayout.LayoutParams(side, -2))
+        }
+        val codes = LinearLayout(a).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_HORIZONTAL
+            addView(qrBlock("🌐 Par Internet (conseillé)", relay.url,
+                "Sur la page : collez le lien M3U ou le message Xtream en bas, puis ➤. Fichier : 📎 (15 Mo au plus)."))
+            if (lan != null) addView(qrBlock("📶 Même Wi-Fi (gros fichiers)", lan, lan))
+        }
+        val box = LinearLayout(a).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER_HORIZONTAL
+            setPadding(dp(16), dp(4), dp(16), 0)
+            addView(log) // ce qui arrive, en premier (bien visible)
+            addView(codes)
+            addView(TextView(a).apply {
+                textSize = 13f
+                text = "Visez un QR code avec l'appareil photo du téléphone, puis touchez le lien. Laissez cette fenêtre ouverte pendant l'envoi."
+                setPadding(0, dp(6), 0, 0)
+            })
         }
         AlertDialog.Builder(a).setTitle(title)
             .setView(ScrollView(a).apply { addView(box) })
             .setPositiveButton("Fermer", null)
-            .setOnDismissListener { send.stop() }
+            .setOnDismissListener { send.stop(); relay.stop() }
             .show()
     }
 }

@@ -302,6 +302,9 @@ jobs:
             adb forward tcp:$port tcp:$port >/dev/null
             base="http://127.0.0.1:$port/$jeton"
             if curl -s --max-time 10 "$base/" | grep -q "Envoyer à la box"; then echo "::notice title=QR code téléphone::page servie ($adresse)"; else echo "::error title=QR code téléphone::page absente"; fail=1; fi
+            # Chrome essaie d'abord https:// : la box doit refuser tout de suite (pas de page blanche qui tourne).
+            t0=$(date +%s); curl -sk --max-time 10 "https://127.0.0.1:$port/$jeton/" >/dev/null 2>&1; t1=$(date +%s)
+            if [ $((t1 - t0)) -le 2 ] && curl -s --max-time 10 "$base/" | grep -q "Envoyer à la box"; then echo "::notice title=QR code téléphone::https refusé en $((t1 - t0)) s, puis http servi"; else echo "::error title=QR code téléphone::https bloque $((t1 - t0)) s"; fail=1; fi
             printf '#EXTM3U\n#EXTINF:-1 group-title="Essai",Chaine A\nhttp://10.0.2.2:9/a.m3u8\n#EXTINF:-1 group-title="Essai",Chaine B\nhttp://10.0.2.2:9/b.m3u8\n' > envoi.m3u
             python3 -c "import sys; b=bytearray(188*2000); b[::188]=b'G'*2000; open('video.ts','wb').write(b)"
             r1=$(curl -s --max-time 30 -T envoi.m3u "$base/fichier?nom=liste-essai.m3u")
@@ -314,6 +317,21 @@ jobs:
             video=$(adb shell cat /sdcard/ui.xml | grep -o 'video-essai[^"]*Mes vidéos' | head -1)
             if echo "$r1$r2" | grep -q '"ok":false' || [ -z "$recu" ] || [ -z "$video" ]; then echo "::error title=Envois du téléphone::reçus mal affichés ($recu / $video)"; adb shell cat /sdcard/ui.xml | grep -o 'text="[^"]*"' | head -20; fail=1
             else echo "::notice title=Envois du téléphone::$recu ; $video"; fi
+            # Par Internet (ntfy.sh) : fichier joint envoyé de l'extérieur, puis lien tapé dans la page web ntfy (vrai navigateur).
+            relais=$(adb logcat -d -s TVLibreTelephone | grep -o 'https://ntfy.sh/[a-z0-9-]*' | tail -1)
+            printf '#EXTM3U\n#EXTINF:-1 group-title="Essai",Relais A\nhttp://10.0.2.2:9/ra.m3u8\n#EXTINF:-1 group-title="Essai",Relais B\nhttp://10.0.2.2:9/rb.m3u8\n#EXTINF:-1 group-title="Essai",Relais C\nhttp://10.0.2.2:9/rc.m3u8\n' > relais.m3u
+            r4=$(curl -s --max-time 30 -T relais.m3u -H "Filename: relais-essai.m3u" "$relais" | cut -c1-120)
+            sleep 12
+            adb shell uiautomator dump /sdcard/ui.xml >/dev/null 2>&1
+            adb exec-out screencap -p > "ecran-relais.png" || true
+            if adb shell cat /sdcard/ui.xml | grep -q 'relais-essai : 3 chaînes'; then echo "::notice title=Envoi par Internet::fichier reçu par la box ($relais)"; else echo "::error title=Envoi par Internet::fichier non reçu ($relais | $r4)"; adb shell cat /sdcard/ui.xml | grep -o 'text="[^"]*"' | head -20; fail=1; fi
+            if node pw/pw.js "$relais" "https://iptv-org.github.io/iptv/countries/be.m3u"; then
+              sleep 25
+              adb shell uiautomator dump /sdcard/ui.xml >/dev/null 2>&1
+              adb exec-out screencap -p > "ecran-relais-lien.png" || true
+              if adb shell cat /sdcard/ui.xml | grep -q 'Lien accepté'; then echo "::notice title=Envoi par Internet::lien tapé dans la page ntfy reçu et accepté"; else echo "::error title=Envoi par Internet::lien de la page ntfy non reçu"; adb shell cat /sdcard/ui.xml | grep -o 'text="[^"]*"' | head -20; fail=1; fi
+              adb shell input keyevent KEYCODE_BACK; sleep 2
+            else echo "::error title=Page ntfy::envoi impossible depuis le navigateur"; fail=1; fi
             r3=$(curl -s --max-time 10 --data-urlencode "serveur=http://10.0.2.2:9" --data-urlencode "id=moi" --data-urlencode "mdp=secret" "$base/xtream")
             if echo "$r3" | grep -q '"ok":true'; then echo "::notice title=Compte Xtream du téléphone::$r3"; else echo "::error title=Compte Xtream du téléphone::$r3"; fail=1; fi
             sleep 5
@@ -539,6 +557,32 @@ jobs:
           pkill -f "http.server 8765" || true
           exit $fail
           SH
+
+      # Vrai navigateur (Chromium, écran de téléphone) pour essayer la page ntfy.sh du QR code.
+      - name: Navigateur d'essai
+        run: |
+          mkdir -p pw && cd pw
+          npm init -y >/dev/null
+          npm i playwright@1.49.1 >/dev/null 2>&1
+          npx playwright install --with-deps chromium >/dev/null 2>&1
+          cat > pw.js <<'JS'
+          const { chromium, devices } = require('playwright');
+          (async () => {
+            const b = await chromium.launch();
+            const p = await b.newPage({ ...devices['Pixel 5'], locale: 'fr-FR' });
+            await p.goto(process.argv[2], { waitUntil: 'networkidle', timeout: 60000 });
+            await p.waitForTimeout(3000);
+            await p.screenshot({ path: '../ecran-ntfy.png' });
+            console.log('::notice title=Page ntfy::' + (await p.innerText('body')).slice(0, 300).replace(/\n/g, ' | '));
+            const champ = p.locator('textarea, input[type=text]').last();
+            await champ.fill(process.argv[3]);
+            await champ.press('Enter');
+            await p.waitForTimeout(4000);
+            await p.screenshot({ path: '../ecran-ntfy-envoye.png' });
+            console.log('::notice title=Page ntfy::' + (await p.innerText('body')).slice(0, 300).replace(/\n/g, ' | '));
+            await b.close();
+          })().catch(e => { console.log('::error title=Page ntfy::' + e.message.slice(0, 300)); process.exit(1); });
+          JS
 
       - name: Ouvrir les applis sur Android TV (émulateur)
         uses: reactivecircus/android-emulator-runner@v2
