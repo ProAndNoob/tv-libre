@@ -70,6 +70,24 @@ class PhoneSendTest {
     }
 
     @Test
+    fun httpsAttemptClosedAtOnce() {
+        val dir = java.nio.file.Files.createTempDirectory("recus").toFile()
+        val s = PhoneSend(dir) { }
+        val base = s.start("127.0.0.1")!!
+        try {
+            // Début d'un « ClientHello » TLS (Chrome essaie https:// d'abord) : connexion fermée tout de suite.
+            java.net.Socket("127.0.0.1", s.port).use { sock ->
+                sock.soTimeout = 3_000
+                sock.getOutputStream().write(byteArrayOf(0x16, 0x03, 0x01, 0x02, 0x00, 0x01))
+                val t0 = System.currentTimeMillis()
+                assertEquals(-1, sock.getInputStream().read())
+                assertTrue(System.currentTimeMillis() - t0 < 2_000)
+            }
+            assertEquals(200, call(base).first)
+        } finally { s.stop(); dir.deleteRecursively() }
+    }
+
+    @Test
     fun receivedFileVideoOrPlaylist() {
         val dir = java.nio.file.Files.createTempDirectory("recus").toFile()
         try {

@@ -39,3 +39,22 @@ class DuplicatesTest {
         assertTrue(url !in store.removedUrls)
     }
 }
+
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [34])
+class PhoneRelayTest {
+    @Test
+    fun ntfyLines() {
+        val text = PhoneRelay.parse("""{"id":"a1","time":1,"event":"message","topic":"t","message":"http://s.example/l.m3u"}""")!!
+        assertEquals("a1", text.id)
+        assertEquals("http://s.example/l.m3u", text.text)
+        assertEquals(null, text.attachmentUrl)
+        val file = PhoneRelay.parse("""{"id":"b2","event":"message","message":"You received a file: x.m3u","attachment":{"name":"x.m3u","size":10,"url":"https://ntfy.sh/file/b2.m3u"}}""")!!
+        assertEquals("https://ntfy.sh/file/b2.m3u", file.attachmentUrl)
+        assertEquals("x.m3u", file.attachmentName)
+        assertEquals(null, PhoneRelay.parse("""{"id":"c","event":"open"}"""))
+        assertEquals(null, PhoneRelay.parse("pas du json"))
+        val r = PhoneRelay(java.io.File("/tmp")) { }
+        assertTrue(r.url.startsWith("https://ntfy.sh/tvlibre-envoi-") && r.topic.length == 30)
+    }
+}

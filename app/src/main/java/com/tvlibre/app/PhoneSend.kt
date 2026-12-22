@@ -67,10 +67,17 @@ class PhoneSend(
     }
 
     private fun handle(sock: Socket) {
-        sock.soTimeout = 60_000
+        sock.soTimeout = 15_000
         val input = BufferedInputStream(sock.getInputStream(), 1 shl 16)
         val out = sock.getOutputStream()
+        // Chrome essaie souvent d'abord en https:// : on ferme tout de suite (sinon page blanche
+        // qui tourne sans fin) et il repasse aussitôt en http://.
+        input.mark(1)
+        val first = input.read()
+        if (first < 'A'.code || first > 'Z'.code) return
+        input.reset()
         val req = readRequest(input) ?: return
+        sock.soTimeout = 60_000
         val parts = req.path.trim('/').split('/')
         if (parts.firstOrNull() != token) { reply(out, 404, "text/plain", "Code périmé : scannez à nouveau le QR code affiché sur la télé."); return }
         val route = parts.drop(1).joinToString("/")
@@ -110,9 +117,7 @@ class PhoneSend(
             drain(req.body, len)
             return json(out, false, "Pas assez de place sur la box (${len / 1_000_000} Mo demandés, ${dir.usableSpace / 1_000_000} Mo libres)")
         }
-        var f = File(dir, name)
-        var n = 2
-        while (f.exists()) { f = File(dir, name.substringBeforeLast('.') + " ($n)" + name.substring(name.substringBeforeLast('.').length)); n++ }
+        val f = freeFile(dir, name)
         val tmp = File(dir, f.name + ".part")
         try {
             tmp.outputStream().use { o ->
@@ -196,6 +201,15 @@ class PhoneSend(
         }
 
         private fun dec(v: String) = runCatching { URLDecoder.decode(v, "UTF-8") }.getOrDefault(v)
+
+        /** « film.ts », sinon « film (2).ts »… : jamais un fichier déjà reçu écrasé. */
+        fun freeFile(dir: File, name: String): File {
+            var f = File(dir, name)
+            var n = 2
+            val base = name.substringBeforeLast('.')
+            while (f.exists()) { f = File(dir, base + " ($n)" + name.substring(base.length)); n++ }
+            return f
+        }
 
         /** Nom de fichier sans chemin ni caractère interdit. */
         fun safeName(raw: String): String {
