@@ -334,7 +334,7 @@ jobs:
               adb exec-out screencap -p > "ecran-relais-lien.png" || true
               if adb shell cat /sdcard/ui.xml | grep -q 'Lien accepté'; then echo "::notice title=Envoi par Internet::lien reçu et accepté par la box"; else echo "::error title=Envoi par Internet::lien non chargé sur la box"; adb shell cat /sdcard/ui.xml | grep -o 'text="[^"]*"' | head -20; fail=1; fi
               adb shell input keyevent KEYCODE_BACK; sleep 2
-            else echo "::error title=Page Envoyer à la box::échec ($canal)"; fail=1; fi
+            else echo "::error title=Page Envoyer à la box::échec ($canal)"; adb shell uiautomator dump /sdcard/ui.xml >/dev/null 2>&1; adb shell cat /sdcard/ui.xml | grep -o 'text="[^"]*"' | head -20; adb logcat -d | grep -iE "tvlibre|ntfy|envoi" | tail -20; fail=1; fi
             pkill -f "http.server 8099" || true
             r3=$(curl -s --max-time 10 --data-urlencode "serveur=http://10.0.2.2:9" --data-urlencode "id=moi" --data-urlencode "mdp=secret" "$base/xtream")
             if echo "$r3" | grep -q '"ok":true'; then echo "::notice title=Compte Xtream du téléphone::$r3"; else echo "::error title=Compte Xtream du téléphone::$r3"; fail=1; fi
@@ -574,6 +574,10 @@ jobs:
           (async () => {
             const b = await chromium.launch();
             const p = await b.newPage({ ...devices['Pixel 5'], locale: 'fr-FR' });
+            p.on('console', m => console.log('console: ' + m.text().slice(0, 200)));
+            p.on('requestfailed', r => console.log('échec réseau: ' + r.url().slice(0, 120) + ' ' + (r.failure() || {}).errorText));
+            p.on('response', r => { if (r.url().includes('ntfy.sh')) console.log('ntfy ' + r.request().method() + ' ' + r.status() + ' ' + r.url().slice(0, 120)); });
+            globalThis.pg = p;
             await p.goto(process.argv[2], { waitUntil: 'load', timeout: 60000 });
             await p.setInputFiles('#fi', process.argv[3]);
             await p.click('#bf');
@@ -585,7 +589,11 @@ jobs:
             console.log('::notice title=Page Envoyer à la box::' + (await p.innerText('#tm')));
             await p.screenshot({ path: '../ecran-page-envoi.png', fullPage: true });
             await b.close();
-          })().catch(async e => { console.log('::error title=Page Envoyer à la box::' + e.message.slice(0, 300)); process.exit(1); });
+          })().catch(async e => {
+            console.log('::error title=Page Envoyer à la box::' + e.message.slice(0, 300));
+            if (globalThis.pg) { for (const i of ['#fl', '#tm']) console.log(i + ' = ' + (await globalThis.pg.innerText(i).catch(() => '?'))); }
+            process.exit(1);
+          });
           JS
           # La page est servie en https par raw.githack.com (fichiers du dépôt) : on vérifie que ce service répond en HTML.
           curl -sI https://raw.githack.com/ProAndNoob/tv-libre/main/docs/play-store/confidentialite.html | grep -i "^content-type" | head -1
