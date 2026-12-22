@@ -7,31 +7,14 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
-      - uses: actions/checkout@v4
       - run: |
-          t=tvlibre-envoi-diag$(date +%s)
-          printf '#EXTM3U\n#EXTINF:-1,A\nhttp://x/a\n' > a.m3u
-          echo "--- POST fichier avec Origin"; curl -si -X POST -H "Origin: http://localhost:8099" --data-binary @a.m3u "https://ntfy.sh/$t?filename=a.m3u" | head -30
-          echo "--- POST texte avec Origin"; curl -si -X POST -H "Origin: http://localhost:8099" -H "Content-Type: text/plain;charset=UTF-8" --data "http://x/b.m3u" "https://ntfy.sh/$t" | head -30
-          echo "--- OPTIONS"; curl -si -X OPTIONS -H "Origin: http://localhost:8099" -H "Access-Control-Request-Method: POST" "https://ntfy.sh/$t" | head -20
-          echo "--- GET json"; curl -si -H "Origin: http://localhost:8099" "https://ntfy.sh/$t/json?poll=1" | head -20
-      - run: |
-          mkdir pw && cd pw && npm init -y >/dev/null && npm i playwright@1.49.1 >/dev/null 2>&1 && npx playwright install --with-deps chromium >/dev/null 2>&1
-          cat > t.js <<'JS'
-          const { chromium, devices } = require('playwright');
-          (async () => {
-            const b = await chromium.launch();
-            const p = await b.newPage({ ...devices['Pixel 5'] });
-            p.on('console', m => console.log('console: ' + m.text().slice(0, 300)));
-            p.on('response', r => { if (r.url().includes('ntfy.sh')) r.allHeaders().then(h => console.log('ntfy ' + r.request().method() + ' ' + r.status() + ' ' + r.url().slice(0, 100) + ' ' + JSON.stringify(h).slice(0, 600))); });
-            await p.goto(process.argv[2]);
-            await p.setInputFiles('#fi', process.argv[3]);
-            await p.click('#bf');
-            await p.fill('#t', 'http://x/c.m3u'); await p.click('#bt');
-            await p.waitForTimeout(8000);
-            console.log('#fl=' + await p.innerText('#fl') + ' #tm=' + await p.innerText('#tm'));
-            await b.close();
-          })();
-          JS
-          cd ../docs && (python3 -m http.server 8099 >/dev/null 2>&1 &) && sleep 2 && cd ../pw
-          node t.js "http://localhost:8099/envoi.html#t=tvlibre-envoi-diag$(date +%s)xx" "$PWD/../README.md" || true
+          for h in https://ppng.io https://piping.nwtgck.org https://piping-47q675ro2guv.runkit.sh; do
+            p=tvlibre-diag-$RANDOM$RANDOM
+            echo "=== $h"
+            curl -s --max-time 60 -D - "$h/$p" -o recu.bin > recu.h 2>&1 &
+            sleep 2
+            curl -si --max-time 30 -X OPTIONS -H "Origin: http://localhost:8099" -H "Access-Control-Request-Method: POST" -H "Access-Control-Request-Headers: content-disposition" "$h/$p" | head -12
+            curl -si --max-time 30 -X POST -H "Origin: http://localhost:8099" -H 'Content-Disposition: attachment; filename="a b.m3u"' --data-binary 'bonjour box' "$h/$p" | head -15
+            wait
+            echo "--- reçu :"; cat recu.h; cat recu.bin; echo
+          done
