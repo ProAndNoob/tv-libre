@@ -22,7 +22,11 @@ class TvLibreApp : Application(), ImageLoaderFactory {
         Guard.install(this)
         // Rappels d'émissions : vérifiés toutes les 30 s tant que l'appli est ouverte.
         registerActivityLifecycleCallbacks(object : ActivityLifecycleCallbacks {
-            override fun onActivityResumed(a: android.app.Activity) { resumed = a; DownloadNotice.current = a; DownloadNotice.onResumed(a); checkReminders(); AppInstaller.resume(a) }
+            override fun onActivityResumed(a: android.app.Activity) {
+                resumed = a; DownloadNotice.current = a; DownloadNotice.onResumed(a); checkReminders(); AppInstaller.resume(a)
+                // Retour dans l'appli (la box la garde ouverte des jours) : on regarde aussi s'il y a du nouveau.
+                if (System.currentTimeMillis() - lastCheck > 10 * 60_000L) handler.postDelayed({ checkUpdate() }, 5_000)
+            }
             override fun onActivityPaused(a: android.app.Activity) { if (resumed === a) resumed = null; if (DownloadNotice.current === a) DownloadNotice.current = null }
             override fun onActivityCreated(a: android.app.Activity, b: android.os.Bundle?) {}
             override fun onActivityStarted(a: android.app.Activity) {}
@@ -32,7 +36,7 @@ class TvLibreApp : Application(), ImageLoaderFactory {
         })
         handler.post(tick)
         // Mise à jour en ligne : affichée sur l'écran en cours (même pendant une chaîne).
-        handler.postDelayed(updateTick, if (BuildConfig.DEBUG) 20_000L else 3 * 60_000L)
+        handler.postDelayed(updateTick, if (BuildConfig.DEBUG) 20_000L else 60_000L)
         // Box à petite mémoire : on ne garde rien d'inutile.
         Thread { runCatching { Cleanup.run(this) } }.start()
     }
@@ -52,21 +56,34 @@ class TvLibreApp : Application(), ImageLoaderFactory {
     }
 
     private var updateShownAt = 0L
+    private var lastCheck = 0L
 
     /**
      * Nouvelle version en ligne : fenêtre « Mise à jour disponible » par-dessus l'écran regardé
      * (la chaîne continue). OK = installation directe. Reproposée toutes les 3 h si « Plus tard ».
      */
-    private fun checkUpdate() {
+    /** [manual] : demandé dans les réglages (toujours une réponse : à jour, erreur ou mise à jour). */
+    fun checkUpdate(manual: Boolean = false) {
         if (!BuildConfig.WITH_PRESETS || resumed == null) return
-        if (System.currentTimeMillis() - updateShownAt < 3 * 3_600_000L) return
+        if (!manual && System.currentTimeMillis() - updateShownAt < 3_600_000L) return
+        lastCheck = System.currentTimeMillis()
         val pro = BuildConfig.APPLICATION_ID == "com.tvlibre.player"
         // Version d'essai (jamais publiée) : serveur de mise à jour de l'essai automatique.
         val test = if (BuildConfig.DEBUG) runCatching { java.io.File(filesDir, "update-base.txt").readText().trim() }.getOrNull() else null
         val base = test?.takeIf { it.startsWith("http") } ?: ("https://github.com/ProAndNoob/tv-libre/releases/download/" + if (pro) "lecteur" else "latest")
         Thread {
-            val latest = runCatching { Loader.download("$base/version.txt").trim().toInt() }.getOrNull() ?: return@Thread
-            if (latest <= BuildConfig.VERSION_CODE) return@Thread
+            val got = runCatching { Loader.download("$base/version.txt").trim().lines().first().trim().toInt() }
+            val latest = got.getOrNull()
+            if (latest == null || latest <= BuildConfig.VERSION_CODE) {
+                if (manual) handler.post {
+                    resumed?.let { a ->
+                        val msg = if (latest == null) "Impossible de joindre le serveur des mises à jour : ${got.exceptionOrNull()?.message ?: ""}"
+                        else "Vous avez déjà la dernière version (${BuildConfig.VERSION_NAME})."
+                        android.widget.Toast.makeText(a, msg, android.widget.Toast.LENGTH_LONG).show()
+                    }
+                }
+                return@Thread
+            }
             handler.post {
                 val a = resumed ?: return@post
                 if (a.isFinishing) return@post
