@@ -8,13 +8,32 @@ import kotlin.concurrent.thread
 /**
  * Envoi depuis le téléphone par Internet (ntfy.sh, service public gratuit), pour les box que le
  * téléphone ne peut pas joindre sur le Wi-Fi (box sur câble, réseau invité, Wi-Fi qui isole les
- * appareils…). Le QR code ouvre la page ntfy.sh d'un canal secret tiré au hasard : on y colle un
- * lien M3U ou le message Xtream du fournisseur, ou on joint un fichier (15 Mo au plus). La box lit
- * ce canal toutes les 3 s tant que la fenêtre est ouverte. Les messages s'effacent seuls (ntfy.sh).
+ * appareils…). Le QR code ouvre notre page « Envoyer à la box » (docs/envoi.html, en français) avec
+ * un canal secret tiré au hasard : lien M3U, compte Xtream ou fichiers (15 Mo au plus). La box lit
+ * ce canal toutes les 3 s tant que la fenêtre est ouverte et répond « reçu » sur « canal-ok ».
+ * Les messages s'effacent seuls (ntfy.sh).
  */
 class PhoneRelay(private val dir: File, private val onItem: (PhoneSend.Item) -> Unit) {
     val topic: String = "tvlibre-envoi-" + (1..16).map { ALPHABET.random() }.joinToString("")
-    val url: String get() = NTFY + topic
+    /** Adresse mise dans le QR code : la page en français, avec le canal après « # » (jamais envoyé au site). */
+    val url: String get() = "$PAGE#t=$topic"
+
+    /** Réponse à la page du téléphone : « ✅ Reçu par la box : … ». */
+    fun ack(text: String) {
+        if (!running) return
+        thread(isDaemon = true) {
+            runCatching {
+                val con = URL("$NTFY$topic-ok").openConnection() as HttpURLConnection
+                con.requestMethod = "POST"
+                con.doOutput = true
+                con.connectTimeout = 15_000
+                con.readTimeout = 30_000
+                con.outputStream.use { it.write(text.take(300).toByteArray()) }
+                con.responseCode
+                con.disconnect()
+            }
+        }
+    }
 
     @Volatile private var running = false
     /** Messages déjà traités. */
@@ -77,6 +96,8 @@ class PhoneRelay(private val dir: File, private val onItem: (PhoneSend.Item) -> 
 
     companion object {
         const val NTFY = "https://ntfy.sh/"
+        /** Page « Envoyer à la box » du dépôt (docs/envoi.html), servie en https par raw.githack.com. */
+        const val PAGE = "https://raw.githack.com/ProAndNoob/tv-libre/main/docs/envoi.html"
         private val ALPHABET = ('a'..'z') + ('0'..'9')
 
         /** Une ligne de ntfy.sh (/json) -> message ; null pour les lignes « open », « keepalive »… */

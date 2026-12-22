@@ -55,6 +55,6 @@ class PhoneRelayTest {
         assertEquals(null, PhoneRelay.parse("""{"id":"c","event":"open"}"""))
         assertEquals(null, PhoneRelay.parse("pas du json"))
         val r = PhoneRelay(java.io.File("/tmp")) { }
-        assertTrue(r.url.startsWith("https://ntfy.sh/tvlibre-envoi-") && r.topic.length == 30)
+        assertTrue(r.url.startsWith(PhoneRelay.PAGE + "#t=tvlibre-envoi-") && r.topic.length == 30)
     }
 }

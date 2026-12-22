@@ -317,21 +317,21 @@ jobs:
             video=$(adb shell cat /sdcard/ui.xml | grep -o 'video-essai[^"]*Mes vidéos' | head -1)
             if echo "$r1$r2" | grep -q '"ok":false' || [ -z "$recu" ] || [ -z "$video" ]; then echo "::error title=Envois du téléphone::reçus mal affichés ($recu / $video)"; adb shell cat /sdcard/ui.xml | grep -o 'text="[^"]*"' | head -20; fail=1
             else echo "::notice title=Envois du téléphone::$recu ; $video"; fi
-            # Par Internet (ntfy.sh) : fichier joint envoyé de l'extérieur, puis lien tapé dans la page web ntfy (vrai navigateur).
-            relais=$(adb logcat -d -s TVLibreTelephone | grep -o 'https://ntfy.sh/[a-z0-9-]*' | tail -1)
-            printf '#EXTM3U\n#EXTINF:-1 group-title="Essai",Relais A\nhttp://10.0.2.2:9/ra.m3u8\n#EXTINF:-1 group-title="Essai",Relais B\nhttp://10.0.2.2:9/rb.m3u8\n#EXTINF:-1 group-title="Essai",Relais C\nhttp://10.0.2.2:9/rc.m3u8\n' > relais.m3u
-            r4=$(curl -s --max-time 30 -T relais.m3u -H "Filename: relais-essai.m3u" "$relais" | cut -c1-120)
-            sleep 12
-            adb shell uiautomator dump /sdcard/ui.xml >/dev/null 2>&1
-            adb exec-out screencap -p > "ecran-relais.png" || true
-            if adb shell cat /sdcard/ui.xml | grep -q 'relais-essai : 3 chaînes'; then echo "::notice title=Envoi par Internet::fichier reçu par la box ($relais)"; else echo "::error title=Envoi par Internet::fichier non reçu ($relais | $r4)"; adb shell cat /sdcard/ui.xml | grep -o 'text="[^"]*"' | head -20; fail=1; fi
-            if node pw/pw.js "$relais" "https://iptv-org.github.io/iptv/countries/be.m3u"; then
-              sleep 25
+            # Par Internet : notre page « Envoyer à la box » (docs/envoi.html) dans un vrai navigateur de
+            # téléphone, servie d'une autre adresse (comme raw.githack.com) : fichier puis lien, réponse « Reçu par la box ».
+            canal=$(adb logcat -d -s TVLibreTelephone | grep -o 't=tvlibre-envoi-[a-z0-9]*' | tail -1 | cut -c3-)
+            printf '#EXTM3U\n#EXTINF:-1 group-title="Essai",Relais A\nhttp://10.0.2.2:9/ra.m3u8\n#EXTINF:-1 group-title="Essai",Relais B\nhttp://10.0.2.2:9/rb.m3u8\n#EXTINF:-1 group-title="Essai",Relais C\nhttp://10.0.2.2:9/rc.m3u8\n' > relais-essai.m3u
+            (cd docs && python3 -m http.server 8099 >/dev/null 2>&1 &)
+            sleep 2
+            if node pw/pw.js "http://localhost:8099/envoi.html#t=$canal" "$PWD/relais-essai.m3u" "https://iptv-org.github.io/iptv/countries/be.m3u"; then
+              echo "::notice title=Page Envoyer à la box::fichier et lien envoyés, « Reçu par la box » affiché deux fois"
+              sleep 20
               adb shell uiautomator dump /sdcard/ui.xml >/dev/null 2>&1
               adb exec-out screencap -p > "ecran-relais-lien.png" || true
-              if adb shell cat /sdcard/ui.xml | grep -q 'Lien accepté'; then echo "::notice title=Envoi par Internet::lien tapé dans la page ntfy reçu et accepté"; else echo "::error title=Envoi par Internet::lien de la page ntfy non reçu"; adb shell cat /sdcard/ui.xml | grep -o 'text="[^"]*"' | head -20; fail=1; fi
+              if adb shell cat /sdcard/ui.xml | grep -q 'Lien accepté'; then echo "::notice title=Envoi par Internet::lien reçu et accepté par la box"; else echo "::error title=Envoi par Internet::lien non chargé sur la box"; adb shell cat /sdcard/ui.xml | grep -o 'text="[^"]*"' | head -20; fail=1; fi
               adb shell input keyevent KEYCODE_BACK; sleep 2
-            else echo "::error title=Page ntfy::envoi impossible depuis le navigateur"; fail=1; fi
+            else echo "::error title=Page Envoyer à la box::échec ($canal)"; fail=1; fi
+            pkill -f "http.server 8099" || true
             r3=$(curl -s --max-time 10 --data-urlencode "serveur=http://10.0.2.2:9" --data-urlencode "id=moi" --data-urlencode "mdp=secret" "$base/xtream")
             if echo "$r3" | grep -q '"ok":true'; then echo "::notice title=Compte Xtream du téléphone::$r3"; else echo "::error title=Compte Xtream du téléphone::$r3"; fail=1; fi
             sleep 5
@@ -570,19 +570,21 @@ jobs:
           (async () => {
             const b = await chromium.launch();
             const p = await b.newPage({ ...devices['Pixel 5'], locale: 'fr-FR' });
-            await p.goto(process.argv[2], { waitUntil: 'networkidle', timeout: 60000 });
-            await p.waitForTimeout(3000);
-            await p.screenshot({ path: '../ecran-ntfy.png' });
-            console.log('::notice title=Page ntfy::' + (await p.innerText('body')).slice(0, 300).replace(/\n/g, ' | '));
-            const champ = p.locator('textarea, input[type=text]').last();
-            await champ.fill(process.argv[3]);
-            await champ.press('Enter');
-            await p.waitForTimeout(4000);
-            await p.screenshot({ path: '../ecran-ntfy-envoye.png' });
-            console.log('::notice title=Page ntfy::' + (await p.innerText('body')).slice(0, 300).replace(/\n/g, ' | '));
+            await p.goto(process.argv[2], { waitUntil: 'load', timeout: 60000 });
+            await p.setInputFiles('#fi', process.argv[3]);
+            await p.click('#bf');
+            await p.waitForFunction(() => document.getElementById('fl').innerText.includes('Reçu par la box'), null, { timeout: 60000 });
+            console.log('::notice title=Page Envoyer à la box::' + (await p.innerText('#fl')).replace(/\n/g, ' | '));
+            await p.fill('#t', process.argv[4]);
+            await p.click('#bt');
+            await p.waitForFunction(() => document.getElementById('tm').innerText.includes('Reçu par la box'), null, { timeout: 60000 });
+            console.log('::notice title=Page Envoyer à la box::' + (await p.innerText('#tm')));
+            await p.screenshot({ path: '../ecran-page-envoi.png', fullPage: true });
             await b.close();
-          })().catch(e => { console.log('::error title=Page ntfy::' + e.message.slice(0, 300)); process.exit(1); });
+          })().catch(async e => { console.log('::error title=Page Envoyer à la box::' + e.message.slice(0, 300)); process.exit(1); });
           JS
+          # La page est servie en https par raw.githack.com (fichiers du dépôt) : on vérifie que ce service répond en HTML.
+          curl -sI https://raw.githack.com/ProAndNoob/tv-libre/main/docs/play-store/confidentialite.html | grep -i "^content-type" | head -1
 
       - name: Ouvrir les applis sur Android TV (émulateur)
         uses: reactivecircus/android-emulator-runner@v2

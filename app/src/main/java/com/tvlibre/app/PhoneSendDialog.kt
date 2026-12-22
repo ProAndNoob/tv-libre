@@ -19,21 +19,24 @@ object PhoneSendDialog {
         val d = a.resources.displayMetrics.density
         fun dp(v: Int) = (v * d).toInt()
         val log = TextView(a).apply { textSize = 15f; setTextColor(Color.rgb(126, 224, 126)) }
+        var relay: PhoneRelay? = null
         val deliver: (PhoneSend.Item) -> Unit = { item ->
             a.runOnUiThread {
                 if (!a.isFinishing) {
                     val line = runCatching { onItem(item) }.getOrElse { e -> Guard.record(a, "envoi du téléphone", e); "⚠ ${e.message ?: "erreur"}" }
                     log.text = (line + "\n" + log.text).take(2000)
+                    relay?.ack(line)
                 }
             }
         }
         val dir = File(a.filesDir, "recus")
         // Par Internet : marche même si le téléphone ne peut pas joindre la box sur le Wi-Fi.
-        val relay = PhoneRelay(dir, deliver).also { it.start() }
+        val relayNow = PhoneRelay(dir, deliver).also { it.start() }
+        relay = relayNow
         // Même Wi-Fi : sans limite de taille (gros fichiers TS).
         val send = PhoneSend(dir, export, deliver)
         val lan = send.start()
-        if (BuildConfig.DEBUG) android.util.Log.i("TVLibreTelephone", "${lan ?: "-"} ${relay.url}")
+        if (BuildConfig.DEBUG) android.util.Log.i("TVLibreTelephone", "${lan ?: "-"} ${relayNow.url}")
         val side = (minOf(a.resources.displayMetrics.widthPixels, a.resources.displayMetrics.heightPixels) * 0.42).toInt()
         fun qrBlock(caption: String, link: String, under: String) = LinearLayout(a).apply {
             orientation = LinearLayout.VERTICAL
@@ -46,8 +49,8 @@ object PhoneSendDialog {
         val codes = LinearLayout(a).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_HORIZONTAL
-            addView(qrBlock("🌐 Par Internet (conseillé)", relay.url,
-                "Sur la page : collez le lien M3U ou le message Xtream en bas, puis ➤. Fichier : 📎 (15 Mo au plus)."))
+            addView(qrBlock("🌐 Par Internet (conseillé)", relayNow.url,
+                "Lien M3U, compte Xtream ou fichiers (15 Mo au plus). La page affiche « Reçu par la box »."))
             if (lan != null) addView(qrBlock("📶 Même Wi-Fi (gros fichiers)", lan, lan))
         }
         val box = LinearLayout(a).apply {
@@ -65,7 +68,7 @@ object PhoneSendDialog {
         AlertDialog.Builder(a).setTitle(title)
             .setView(ScrollView(a).apply { addView(box) })
             .setPositiveButton("Fermer", null)
-            .setOnDismissListener { send.stop(); relay.stop() }
+            .setOnDismissListener { send.stop(); relayNow.stop() }
             .show()
     }
 }
