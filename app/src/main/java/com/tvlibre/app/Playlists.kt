@@ -286,10 +286,14 @@ https://amg00378-amg00378c4-freelivesports-emea-5637.playouts.now.amagi.tv/playl
     )
 
     /** "TF1 FHD (backup)" et "TF1 HD" -> même clé "tf1" ; "France 2" et "France 3" restent différentes. */
+    private val bracketTags = Regex("""\(.*?\)|\[.*?]""")
+    private val accentMarks = Regex("\\p{M}+")
+    private val nonWord = Regex("""[^A-Za-z0-9.]+""")
+
     fun variantKey(name: String): String {
-        val noTags = name.replace(Regex("""\(.*?\)|\[.*?]"""), " ")
-        val noAccents = Normalizer.normalize(noTags, Normalizer.Form.NFD).replace(Regex("\\p{M}+"), "")
-        val words = noAccents.split(Regex("""[^A-Za-z0-9.]+""")).filter { it.isNotEmpty() }
+        val noTags = name.replace(bracketTags, " ")
+        val noAccents = Normalizer.normalize(noTags, Normalizer.Form.NFD).replace(accentMarks, "")
+        val words = noAccents.split(nonWord).filter { it.isNotEmpty() }
         val kept = words.filterIndexed { i, w -> i == 0 || !variantTags.matches(w) }
         return kept.joinToString("").lowercase().replace(".", "")
     }

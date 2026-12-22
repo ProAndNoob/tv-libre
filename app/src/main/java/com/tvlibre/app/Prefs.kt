@@ -169,7 +169,24 @@ class Prefs(context: Context) {
         get() = sp.getString("activationCode", "") ?: ""
         set(v) = sp.edit().putString("activationCode", v).apply()
 
-    fun rememberPlaylist(url: String) { userPlaylists = listOf(url) + userPlaylists.filter { it != url } }
+    fun rememberPlaylist(url: String) {
+        userPlaylists = listOf(url) + userPlaylists.filter { it != url }
+        // Serveur effacé autrefois puis rajouté à la main : il revient.
+        if (url in removedPlaylists) removedPlaylists = removedPlaylists - url
+    }
+
+    /**
+     * Serveurs / playlists effacés par l'utilisateur : la synchro avec l'autre appareil ne les
+     * remet pas. Seul un nouvel ajout à la main les fait revenir.
+     */
+    var removedPlaylists: Set<String>
+        get() = sp.getStringSet("removedPlaylists", emptySet())!!.toSet()
+        set(v) = sp.edit().putStringSet("removedPlaylists", v).apply()
+
+    /** Mes playlists 📝 effacées (noms) : la synchro ne les remet pas. */
+    var removedMade: Set<String>
+        get() = sp.getStringSet("removedMade", emptySet())!!.toSet()
+        set(v) = sp.edit().putStringSet("removedMade", v).apply()
 
 
     var cachedPlaylist: String?

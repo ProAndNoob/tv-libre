@@ -44,7 +44,7 @@ object Transfer {
         val lists = prefs.userPlaylists.map { it.trim() }.filter { it.isNotEmpty() && !Playlists.isAdultUrl(it) }.distinct()
             .map { Item(PlaylistNames.info(it).label, url = it) }
         val files = buildList {
-            val links = Playlists.noAdult(prefs.userChannels)
+            val links = Playlists.noAdult(prefs.userChannels).filterNot { it.url.startsWith("file:") } // vidéos de TV Libre : illisibles ailleurs
             if (links.isNotEmpty()) add(Item("Mes liens (TV Libre)", m3u = M3uParser.write(links)))
             made.names().forEach { n ->
                 val ch = Playlists.noAdult(made.read(n)).map { c -> if (c.group.isBlank() || c.group == "Autres") c.copy(group = n) else c }

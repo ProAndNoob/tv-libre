@@ -69,6 +69,7 @@ class MainActivity : AppCompatActivity() {
                 val made = MadePlaylists(filesDir)
                 val old = made.read(name)
                 made.save(name, (old + chans).distinctBy { it.url })
+                prefs.removedMade = prefs.removedMade - name
                 prefs.hidden = prefs.hidden - chans.map { Playlists.channelKey(it) }.toSet()
                 Toast.makeText(this, "✅ Gardée dans Mes playlists : 📝 $name (${chans.size} chaînes)", Toast.LENGTH_LONG).show()
             }
@@ -215,6 +216,7 @@ class MainActivity : AppCompatActivity() {
         if (BuildConfig.DEBUG) when (intent.getStringExtra("essai")) {
             "xtream" -> window.decorView.postDelayed({ hideHome(); askXtream() }, 3000)
             "tivimate" -> window.decorView.postDelayed({ hideHome(); exportTiviMate() }, 3000)
+            "telephone" -> window.decorView.postDelayed({ phoneSend() }, 3000)
             "lien" -> intent.getStringExtra("url")?.let { u -> window.decorView.postDelayed({ hideHome(); load(u) }, 3000) }
         }
     }
@@ -257,6 +259,7 @@ class MainActivity : AppCompatActivity() {
             HomeView.Tile("🗂", getString(R.string.home_categories), leave { pickCategory() }),
             HomeView.Tile("📁", getString(R.string.home_playlists), leave { choosePlaylist() }),
             HomeView.Tile("🔑", "Ajouter un serveur Xtream", leave { askXtream() }),
+            HomeView.Tile("📱", "Envoyer depuis le téléphone", { phoneSend() }),
             HomeView.Tile("🔍", getString(R.string.home_search), leave {
                 search.requestFocus()
                 (getSystemService(INPUT_METHOD_SERVICE) as android.view.inputmethod.InputMethodManager)
@@ -986,12 +989,13 @@ class MainActivity : AppCompatActivity() {
             }
         }
         if (mine.size > 1) actions += getString(R.string.all_mine, mine.size) to { load(ALL_MINE) }
+        actions += getString(R.string.phone_send) to { phoneSend() }
+        actions += getString(R.string.forget_playlist) to { deleteServers() }
         actions += getString(R.string.ed_create) to { openEditor() }
         if (made.isNotEmpty()) actions += getString(R.string.ed_edit_playlist) to { pickMadeToEdit(made) }
         actions += getString(R.string.tivimate) to { exportTiviMate() }
         actions += getString(R.string.settings) to { settings() }
         actions += getString(R.string.other_playlists) to { choosePlaylistAll() }
-        if (mine.isNotEmpty()) actions += getString(R.string.forget_playlist) to { forgetPlaylist() }
         AlertDialog.Builder(this)
             .setTitle(R.string.my_playlists)
             .setItems(actions.map { it.first }.toTypedArray()) { _, i -> actions[i].second() }
@@ -1012,21 +1016,83 @@ class MainActivity : AppCompatActivity() {
             .show()
     }
 
-    /** Retirer une playlist de « Mes playlists » (seulement si l'utilisateur le demande). */
-    private fun forgetPlaylist() {
-        val mine = prefs.userPlaylists
-        AlertDialog.Builder(this)
-            .setTitle(R.string.forget_playlist)
-            .setItems(mine.map { PlaylistNames.info(it).let { inf -> "${inf.family.substringBefore(' ')} ${inf.label}" } }.toTypedArray()) { _, i ->
-                prefs.userPlaylists = mine.filterIndexed { j, _ -> j != i }
+    /**
+     * Effacer des serveurs / playlists (seulement ceux que je coche). « Trouver les serveurs morts »
+     * essaie chaque serveur et coche ceux qui ne donnent plus aucune chaîne. Un serveur effacé
+     * ne revient pas par la synchro ; seul un nouvel ajout à la main le remet.
+     */
+    private fun deleteServers(dead: Set<String> = emptySet()) {
+        val mine = prefs.userPlaylists.sortedByDescending { it in dead }
+        val made = MadePlaylists(filesDir).names()
+        val keys = mine + made.map { MadePlaylists.KEY + it }
+        if (keys.isEmpty()) { Toast.makeText(this, "Aucun serveur ni playlist ajouté.", Toast.LENGTH_LONG).show(); return }
+        val labels = mine.map { u -> (if (u in dead) "❌ " else "") + PlaylistNames.info(u).let { "${it.family.substringBefore(' ')} ${it.label}" } } +
+            made.map { "📝 $it" }
+        val checked = BooleanArray(keys.size) { keys[it] in dead }
+        val b = AlertDialog.Builder(this)
+            .setTitle(if (dead.isEmpty()) getString(R.string.forget_playlist) else "❌ ${dead.size} serveurs morts cochés")
+            .setMultiChoiceItems(labels.toTypedArray(), checked) { _, i, on -> checked[i] = on }
+            .setPositiveButton("🗑 Effacer") { _, _ ->
+                val chosen = keys.filterIndexed { i, _ -> checked[i] }
+                if (chosen.isEmpty()) return@setPositiveButton
+                AlertDialog.Builder(this)
+                    .setTitle("🗑 Effacer ${chosen.size} serveur(s) / playlist(s) ?")
+                    .setMessage(chosen.joinToString("\n") { labels[keys.indexOf(it)] }.take(1500))
+                    .setPositiveButton("Effacer") { _, _ -> removeServers(chosen) }
+                    .setNegativeButton(R.string.cancel, null)
+                    .show()
             }
-            .show()
+            .setNegativeButton(R.string.cancel, null)
+        if (mine.isNotEmpty()) b.setNeutralButton("🔍 Trouver les serveurs morts") { _, _ -> findDeadServers() }
+        b.show()
+    }
+
+    private fun removeServers(keys: List<String>) {
+        val urls = keys.filterNot { it.startsWith(MadePlaylists.KEY) }.toSet()
+        val names = keys.filter { it.startsWith(MadePlaylists.KEY) }.map { it.removePrefix(MadePlaylists.KEY) }
+        prefs.userPlaylists = prefs.userPlaylists.filter { it !in urls }
+        prefs.removedPlaylists = prefs.removedPlaylists + urls
+        val m = MadePlaylists(filesDir)
+        names.forEach { m.delete(it) }
+        prefs.removedMade = prefs.removedMade + names
+        Toast.makeText(this, "🗑 ${keys.size} effacé(s)", Toast.LENGTH_LONG).show()
+        // Liste affichée effacée (ou toutes mes playlists ensemble) : on recharge.
+        val cur = prefs.playlistUrl
+        if (cur in urls || keys.contains(cur) || cur == ALL_MINE) load(if (cur == ALL_MINE && prefs.userPlaylists.isNotEmpty()) ALL_MINE else Playlists.MINE_ID)
+    }
+
+    /** Essaie chaque serveur (quelques-uns à la fois) ; ceux sans aucune chaîne sont proposés à l'effacement. */
+    private fun findDeadServers() {
+        val mine = prefs.userPlaylists.filter { it.startsWith("http") }
+        if (mine.isEmpty()) return
+        val title = "Vérification de ${mine.size} serveurs"
+        DownloadNotice.progress(this, title, 0)
+        Toast.makeText(this, "🔍 $title… (quelques minutes)", Toast.LENGTH_LONG).show()
+        lifecycleScope.launch {
+            val atOnce = if (Runtime.getRuntime().maxMemory() < 400_000_000L) 2 else 6
+            val dead = mutableSetOf<String>()
+            var done = 0
+            for (chunk in mine.chunked(atOnce)) {
+                val res = chunk.map { u ->
+                    u to async(Dispatchers.IO) {
+                        val r = Loader.collect(u, emptyList(), emptyList(), getString(R.string.not_playlist))
+                        r.channels.isEmpty() && !r.singleStream
+                    }
+                }
+                for ((u, job) in res) { if (job.await()) dead += u; done++ }
+                DownloadNotice.progress(this@MainActivity, title, done * 100 / mine.size)
+                if (isFinishing) return@launch
+            }
+            DownloadNotice.done(this@MainActivity, title, if (dead.isEmpty()) "Tous les serveurs répondent" else "${dead.size} serveurs morts", ok = dead.isEmpty())
+            if (dead.isEmpty()) Toast.makeText(this@MainActivity, "✅ Tous les serveurs donnent des chaînes.", Toast.LENGTH_LONG).show()
+            else deleteServers(dead)
+        }
     }
 
     private fun choosePlaylistAll() {
         val labels = Playlists.presets.map { it.label } +
             getString(R.string.custom_url) + getString(R.string.by_country) + getString(R.string.xtream) + getString(R.string.open_file) + getString(R.string.dedication) +
-            getString(R.string.restore_deleted, prefs.hidden.size) + getString(if (prefs.syncTopic.isEmpty()) R.string.sync_title else R.string.sync_on) + getString(R.string.ed_create) + getString(R.string.tivimate) + getString(R.string.settings)
+            getString(R.string.restore_deleted, prefs.hidden.size) + getString(if (prefs.syncTopic.isEmpty()) R.string.sync_title else R.string.sync_on) + getString(R.string.ed_create) + getString(R.string.tivimate) + getString(R.string.phone_send) + getString(R.string.settings)
         AlertDialog.Builder(this)
             .setTitle(R.string.playlist)
             .setItems(labels.toTypedArray()) { _, which ->
@@ -1041,6 +1107,7 @@ class MainActivity : AppCompatActivity() {
                     which == Playlists.presets.size + 6 -> syncMenu()
                     which == Playlists.presets.size + 7 -> openEditor()
                     which == Playlists.presets.size + 8 -> exportTiviMate()
+                    which == Playlists.presets.size + 9 -> phoneSend()
                     else -> settings()
                 }
             }
@@ -1088,7 +1155,8 @@ class MainActivity : AppCompatActivity() {
     // ---- Synchro téléphone <-> télé ----
 
     private fun localBundle() = Sync.Bundle(
-        channels = prefs.userChannels,
+        // Vidéos reçues sur cet appareil (fichiers) : elles ne se lisent pas ailleurs.
+        channels = prefs.userChannels.filterNot { it.url.startsWith("file:") },
         playlists = prefs.userPlaylists.filter { it.startsWith("http") },
         favorites = prefs.favorites,
         made = MadePlaylists(filesDir).let { m -> m.names().associateWith { m.read(it) } },
@@ -1098,7 +1166,8 @@ class MainActivity : AppCompatActivity() {
     private fun applyBundle(b: Sync.Bundle): Int {
         val mine = prefs.userChannels
         val added = Playlists.noAdult(b.channels).filter { c -> mine.none { it.url == c.url } }
-        val newLists = b.playlists.filter { it !in prefs.userPlaylists }
+        val removed = prefs.removedPlaylists
+        val newLists = b.playlists.filter { it !in prefs.userPlaylists && it !in removed }
         val newFav = b.favorites - prefs.favorites
         if (added.isNotEmpty()) prefs.userChannels = mine + added
         if (newLists.isNotEmpty()) prefs.userPlaylists = prefs.userPlaylists + newLists
@@ -1107,7 +1176,7 @@ class MainActivity : AppCompatActivity() {
         var madeAdded = 0
         val m = MadePlaylists(filesDir)
         b.made.forEach { (name, list) ->
-            if (Playlists.isAdultText(name)) return@forEach
+            if (Playlists.isAdultText(name) || name in prefs.removedMade) return@forEach
             val old = m.read(name)
             val have = old.map { it.url }.toHashSet()
             val extra = Playlists.noAdult(list).filter { it.url !in have }
@@ -1400,24 +1469,94 @@ class MainActivity : AppCompatActivity() {
         AlertDialog.Builder(this)
             .setTitle(R.string.custom_url)
             .setView(input)
-            .setPositiveButton(R.string.ok) { _, _ ->
-                val typed = input.text.toString().trim()
-                // Code court (« ch », « dz », « fra »…) : liste du pays ou de la langue.
-                // Code Smarters / Xtream collé ici (message avec URL + identifiant + mot de passe,
-                // ou lien player_api.php) : la liste du serveur.
-                val code = if ("player_api.php" in typed || typed.lines().size > 1 || ' ' in typed) Xtream.parse(typed) else null
-                val url = StreamUrl.shortCode(typed) ?: code?.let { Xtream.m3uUrl(it) } ?: StreamUrl.withScheme(StreamUrl.clean(typed))
-                when {
-                    // rtmp://, rtsp://, udp://, .avi… : une chaîne lue par le moteur VLC.
-                    StreamUrl.vlcOnly(url) && "://" in url -> saveAndPlay(url)
-                    !url.startsWith("http") -> Toast.makeText(this, R.string.bad_link, Toast.LENGTH_LONG).show()
-                    // Lien direct .ts / .mp4… : c'est une chaîne, pas une playlist.
-                    StreamUrl.isDirectVideo(url) -> saveAndPlay(url)
-                    else -> load(url)
-                }
-            }
+            .setPositiveButton(R.string.ok) { _, _ -> addTyped(input.text.toString().trim()) }
             .setNegativeButton(R.string.cancel, null)
             .show()
+    }
+
+    /** Lien tapé ou reçu du téléphone : playlist, serveur, code Xtream, ou chaîne seule. */
+    private fun addTyped(typed: String) {
+        // Code court (« ch », « dz », « fra »…) : liste du pays ou de la langue.
+        // Code Smarters / Xtream collé ici (message avec URL + identifiant + mot de passe,
+        // ou lien player_api.php) : la liste du serveur.
+        val code = if ("player_api.php" in typed || typed.lines().size > 1 || ' ' in typed) Xtream.parse(typed) else null
+        val url = StreamUrl.shortCode(typed) ?: code?.let { Xtream.m3uUrl(it) } ?: StreamUrl.withScheme(StreamUrl.clean(typed))
+        when {
+            // rtmp://, rtsp://, udp://, .avi… : une chaîne lue par le moteur VLC.
+            StreamUrl.vlcOnly(url) && "://" in url -> saveAndPlay(url)
+            !url.startsWith("http") -> Toast.makeText(this, R.string.bad_link, Toast.LENGTH_LONG).show()
+            // Lien direct .ts / .mp4… : c'est une chaîne, pas une playlist.
+            StreamUrl.isDirectVideo(url) -> saveAndPlay(url)
+            else -> load(url)
+        }
+    }
+
+    // ---- Envoi depuis le téléphone (QR code) ----
+
+    private fun phoneSend() {
+        PhoneSendDialog.show(this, getString(R.string.phone_send), export = { TiviMateList.text(applicationContext) }) { item ->
+            when (item) {
+                is PhoneSend.Item.Link -> receiveLinks(item.text)
+                is PhoneSend.Item.Xtream -> {
+                    val url = StreamUrl.xtream(item.server, item.user, item.pass)
+                    if (url == null) "❌ Compte Xtream incomplet" else { load(url); "🔑 Compte Xtream reçu : ${Playlists.host(url)}" }
+                }
+                is PhoneSend.Item.Upload -> receiveFile(item.file, item.name)
+            }
+        }
+    }
+
+    /** Un ou plusieurs liens (ou le message d'un fournisseur Xtream) envoyés du téléphone. */
+    private fun receiveLinks(text: String): String {
+        val code = if (text.lines().size > 1 || ' ' in text.trim() || "player_api.php" in text) Xtream.parse(text) else null
+        if (code != null) { load(Xtream.m3uUrl(code)); return "🔑 Compte Xtream reçu : ${code.server}" }
+        val links = Regex("""[a-zA-Z][a-zA-Z0-9+.-]*://[^\s`'"<>]+""").findAll(text).map { it.value.trimEnd('.', ',', ';') }.distinct().toList()
+        if (links.size <= 1) { addTyped(links.firstOrNull() ?: text.trim()); return "🔗 Lien reçu" }
+        // Plusieurs liens : tous gardés dans Mes playlists (chaînes seules dans Mes liens), le dernier est ouvert.
+        var lists = 0; var singles = 0; var last: String? = null
+        for (raw in links) {
+            val url = StreamUrl.withScheme(StreamUrl.clean(raw))
+            if (Playlists.isAdultUrl(url)) continue
+            if (StreamUrl.vlcOnly(url) || StreamUrl.isDirectVideo(url)) {
+                val c = Playlists.autoClassify(StreamUrl.guessName(url), url, getString(R.string.my_links))
+                if (Playlists.isAdult(c) || prefs.userChannels.any { it.url == url }) continue
+                prefs.userChannels = prefs.userChannels + c
+                singles++
+            } else if (url.startsWith("http")) {
+                prefs.rememberPlaylist(url); lists++; last = url
+            }
+        }
+        last?.let { load(it) }
+        return "🔗 $lists serveurs / playlists et $singles chaînes reçus"
+    }
+
+    /** Fichier envoyé du téléphone : vidéo (.ts, .mp4…) gardée sur la box, ou liste M3U gardée dans 📝. */
+    private fun receiveFile(f: java.io.File, name: String): String {
+        if (PhoneSend.isVideo(f)) {
+            val dest = java.io.File(java.io.File(filesDir, "videos").apply { mkdirs() }, f.name)
+            if (!f.renameTo(dest)) { f.copyTo(dest, overwrite = true); f.delete() }
+            val c = Channel(MadePlaylists.title(name), Uri.fromFile(dest).toString(), group = "Mes vidéos")
+            prefs.userChannels = listOf(c) + prefs.userChannels.filter { it.url != c.url }
+            return "🎬 ${c.name} : dans Mes chaînes > Mes vidéos (${PhoneSend.human(dest.length())})"
+        }
+        // Liste trop grosse pour la mémoire de la box : refusée proprement (pas de plantage).
+        if (f.length() > Runtime.getRuntime().maxMemory() / 4) { f.delete(); return "❌ $name : trop gros pour la mémoire de la box" }
+        val text = runCatching { Archive.text(f.readBytes()) }.getOrNull()
+        f.delete()
+        if (text == null) return "❌ $name : fichier illisible"
+        val chans = Playlists.noAdult(M3uParser.parse(text).ifEmpty { if (JsonPlaylist.looksLikeJson(text)) JsonPlaylist.parse(text) else emptyList() })
+        if (chans.isEmpty()) {
+            // Pas une liste M3U : peut-être des liens de serveurs les uns sous les autres.
+            return if ("://" in text) receiveLinks(text.take(200_000)) else "❌ $name : aucune chaîne dans ce fichier"
+        }
+        val title = MadePlaylists.title(name).take(40).ifBlank { "Ma liste" }
+        val made = MadePlaylists(filesDir)
+        made.save(title, (made.read(title) + chans).distinctBy { it.url })
+        prefs.removedMade = prefs.removedMade - title
+        prefs.hidden = prefs.hidden - chans.map { Playlists.channelKey(it) }.toSet()
+        prefs.epgUrls = prefs.epgUrls + M3uParser.epgUrls(text).filterNot { it in prefs.epgUrls }
+        showMade(title)
+        return "📄 $title : ${chans.size} chaînes (Mes playlists 📝)"
     }
 }
 

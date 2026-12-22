@@ -249,7 +249,7 @@ class ProActivity : AppCompatActivity() {
     override fun onResume() {
         super.onResume()
         // Retour du lecteur avancé, du guide ou des films : on reprend la chaîne.
-        if (resumedOnce && engine.channel == null && resumeOnReturn) playing?.let { if (!isLockedFor(it) && !isAdultNow(it)) engine.play(it) }
+        if (resumedOnce && engine.channel == null && resumeOnReturn) playing?.let { if (!isLockedFor(it) && !isAdultNow(it)) engine.play(withBackups(it)) }
         // Retour du lecteur avancé : plus rien ne joue ici, la liste plutôt qu'un écran noir.
         else if (fromAdvanced && engine.channel == null && introFinished && store.activated) showList()
         resumeOnReturn = false
@@ -610,8 +610,16 @@ class ProActivity : AppCompatActivity() {
     private val lists = HashMap<String, List<Channel>>()
     private var byGroup: Map<String, List<Channel>> = emptyMap()
     private var byUrl: Map<String, Channel> = emptyMap()
+    private var backups: Map<String, List<String>> = emptyMap()
+
+    /** La chaîne avec, en secours, ses liens sur les autres serveurs (doublons masqués). */
+    private fun withBackups(c: Channel): Channel {
+        val extra = backups[c.url] ?: return c
+        val urls = (StreamUrl.alternatives(c.url) + extra.flatMap { StreamUrl.alternatives(it) }).distinct()
+        return c.copy(url = urls.joinToString(StreamUrl.ALT))
+    }
     private var favs: Set<String> = emptySet()
-    private var buildGen = 0
+    @Volatile private var buildGen = 0
 
     /** Résultat du rangement (calculé hors du fil principal pour les grandes listes). */
     private class Built(
@@ -619,6 +627,8 @@ class ProActivity : AppCompatActivity() {
         val byGroup: Map<String, List<Channel>>, val byUrl: Map<String, Channel>,
         /** Tous les groupes en direct (masqués compris), dans l'ordre affiché. */
         val liveGroups: List<String>,
+        /** Chaîne gardée -> liens de la même chaîne sur les autres serveurs (doublons masqués). */
+        val backups: Map<String, List<String>> = emptyMap(),
     )
 
     /** Lit les copies des playlists : tout de suite si elles sont petites, sinon en arrière-plan. */
@@ -648,18 +658,32 @@ class ProActivity : AppCompatActivity() {
      * Rassemble les chaînes de toutes les playlists actives : doublons retirés, groupes nettoyés et
      * fusionnés, ordre fixe (voir [ProGroups]), films et séries des serveurs à part, à la fin.
      */
-    private fun compute(input: List<List<Channel>>, hiddenCh: Set<String>, order: List<String>, hiddenG: Set<String>, tidy: Boolean): Built {
+    private fun compute(input: List<List<Channel>>, hiddenCh: Set<String>, order: List<String>, hiddenG: Set<String>, tidy: Boolean, hideDup: Boolean = false, alive: () -> Boolean = { true }): Built? {
         val seen = HashSet<String>()
+        // Doublons entre serveurs (chaînes en direct) : la première vue est gardée, les autres deviennent ses secours.
+        val firstOf = HashMap<String, String>() // clé de la chaîne -> adresse gardée
+        val backups = HashMap<String, MutableList<String>>()
+        val dupOf = HashMap<String, String>() // adresse masquée -> adresse gardée
         val display = HashMap<String, String>() // clé -> nom affiché (le premier vu)
         val firstSeen = HashMap<String, Int>()
         val byKey = LinkedHashMap<String, MutableList<Channel>>()
         val names = HashMap<String, String>() // nom brut -> nom propre (peu de groupes, beaucoup de chaînes)
         val keyCache = HashMap<String, String>()
+        var count = 0
         for (list in input) for (c in list) {
+            // Un rangement plus récent a commencé : celui-ci s'arrête (pas deux copies en mémoire).
+            if ((++count and 4095) == 0 && !alive()) return null
             if (!seen.add(c.url)) continue
             if (Playlists.isAdult(c)) continue // interdit partout, même dans les listes ajoutées
             if (hiddenCh.isNotEmpty() && Playlists.channelKey(c) in hiddenCh) continue
             val kind = ProGroups.kind(c)
+            if (hideDup && kind == ProGroups.Kind.LIVE) {
+                val dk = ProGroups.dupKey(c.name)
+                if (dk.isNotEmpty()) {
+                    val kept = firstOf.putIfAbsent(dk, c.url)
+                    if (kept != null) { backups.getOrPut(kept) { mutableListOf() } += c.url; dupOf[c.url] = kept; continue }
+                }
+            }
             val raw = c.group.ifBlank { "Autres" }
             val clean = names.getOrPut(raw) { if (tidy) ProGroups.clean(raw) else raw }
             val shown = when (kind) {
@@ -703,12 +727,14 @@ class ProActivity : AppCompatActivity() {
         val byU = HashMap<String, Channel>(byG.values.sumOf { it.size } * 2)
         all.forEachIndexed { i, c -> numbers.putIfAbsent(c.url, i + 1) }
         for (l in byG.values) for (c in l) byU.putIfAbsent(c.url, c)
+        // Favori ou chaîne récente qui est un doublon masqué : on montre la chaîne gardée.
+        for ((dup, kept) in dupOf) byU[kept]?.let { byU.putIfAbsent(dup, it) }
         val groups = listOf(SEARCH, ALL, FAVS, RECENTS) + visible
-        return Built(all, numbers, groups, byG, byU, liveNames)
+        return Built(all, numbers, groups, byG, byU, liveNames, backups)
     }
 
     private fun applyBuilt(b: Built) {
-        all = b.all; numbers = b.numbers; groups = b.groups; byGroup = b.byGroup; byUrl = b.byUrl; liveGroups = b.liveGroups
+        all = b.all; numbers = b.numbers; groups = b.groups; byGroup = b.byGroup; byUrl = b.byUrl; liveGroups = b.liveGroups; backups = b.backups
         if (BuildConfig.DEBUG) android.util.Log.i("MtoussaGroupes", "${all.size} en direct ; " + groups.drop(4).take(40).joinToString(" ¦ "))
         favs = prefs.favorites
         Current.channels = all
@@ -724,12 +750,13 @@ class ProActivity : AppCompatActivity() {
         val order = store.groupOrder
         val hiddenG = store.hiddenGroups
         val tidy = store.tidy
+        val hideDup = store.hideDuplicates
         val gen = ++buildGen
-        if (input.sumOf { it.size } < 3_000) { applyBuilt(compute(input, hiddenCh, order, hiddenG, tidy)); after(); return }
+        if (input.sumOf { it.size } < 3_000) { compute(input, hiddenCh, order, hiddenG, tidy, hideDup)?.let { applyBuilt(it) }; after(); return }
         lifecycleScope.launch {
-            val b = runCatching { withContext(Dispatchers.Default) { compute(input, hiddenCh, order, hiddenG, tidy) } }
+            val b = runCatching { withContext(Dispatchers.Default) { compute(input, hiddenCh, order, hiddenG, tidy, hideDup) { gen == buildGen } } }
                 .getOrElse { e -> if (e is kotlinx.coroutines.CancellationException) throw e; Guard.record(applicationContext, "rangement", e); showMessage("⚠ Trop de chaînes pour la mémoire de l'appareil.\nDésactivez quelques playlists (Réglages > Playlists).", 8000); after(); return@launch }
-            if (!isFinishing) { if (gen == buildGen) applyBuilt(b); after() }
+            if (!isFinishing) { if (b != null && gen == buildGen) applyBuilt(b); after() }
         }
     }
 
@@ -737,9 +764,9 @@ class ProActivity : AppCompatActivity() {
         ALL -> all
         FAVS -> {
             val order = store.favOrder.withIndex().associate { it.value to it.index }
-            favs.mapNotNull { byUrl[it] }.sortedWith(compareBy({ order[it.url] ?: Int.MAX_VALUE }, { numbers[it.url] ?: 0 }))
+            favs.mapNotNull { byUrl[it] }.distinctBy { it.url }.sortedWith(compareBy({ order[it.url] ?: Int.MAX_VALUE }, { numbers[it.url] ?: 0 }))
         }
-        RECENTS -> prefs.recents.mapNotNull { byUrl[it] }
+        RECENTS -> prefs.recents.mapNotNull { byUrl[it] }.distinctBy { it.url }
         SEARCH -> emptyList()
         else -> byGroup[g].orEmpty()
     }
@@ -832,7 +859,7 @@ class ProActivity : AppCompatActivity() {
         store.lastPlayOk = false
         showMessage("⏳ ${c.name}…")
         try {
-            engine.play(c)
+            engine.play(withBackups(c))
         } catch (e: Throwable) {
             Guard.record(this, "lecture ${c.name}", e)
             showMessage("Chaîne indisponible pour le moment.", 4000); showList(); return
@@ -1418,6 +1445,7 @@ class ProActivity : AppCompatActivity() {
         val list = store.playlists
         val items = mutableListOf<Pair<String, () -> Unit>>()
         items += "➕ Ajouter une playlist ou un serveur" to { addPlaylist() }
+        items += "📱 Envoyer depuis le téléphone (QR code)" to { phoneSend() }
         list.forEach { p ->
             val n = lists[p.id]?.size ?: 0
             val err = if (p.enabled && n == 0) store.lastError(p.id) else ""
@@ -1428,7 +1456,74 @@ class ProActivity : AppCompatActivity() {
         items += "🌐 Chercher de nouvelles listes" to { catalogue() }
         items += "🔄 Tout mettre à jour maintenant" to { refreshPlaylists(force = true) }
         items += "📥 Importer (TV Libre, TiviMate, fichier)" to { importMenu() }
+        if (list.isNotEmpty()) items += "🗑 Effacer des serveurs (morts ou inutiles)" to { deleteServers() }
         dialog("☰ Playlists", items)
+    }
+
+    /**
+     * Effacer plusieurs serveurs d'un coup : ❌ (sans chaîne) en tête, « Cocher les ❌ » les coche
+     * tous ; rien n'est effacé sans « Effacer ». L'import depuis TV Libre ne les remet pas.
+     */
+    private fun deleteServers() {
+        val list = store.playlists.sortedByDescending { it.enabled && lists[it.id].isNullOrEmpty() }
+        if (list.isEmpty()) return
+        fun dead(p: ProStore.Playlist) = p.enabled && lists[p.id].isNullOrEmpty()
+        val labels = list.map { p -> "${if (dead(p)) "❌" else "✅"} ${p.name}  (${lists[p.id]?.size ?: 0})" }.toTypedArray()
+        val checked = BooleanArray(list.size)
+        val d = AlertDialog.Builder(this).setTitle("🗑 Effacer des serveurs")
+            .setMultiChoiceItems(labels, checked) { _, i, on -> checked[i] = on }
+            .setPositiveButton("🗑 Effacer") { _, _ ->
+                val chosen = list.filterIndexed { i, _ -> checked[i] }
+                if (chosen.isEmpty()) return@setPositiveButton
+                AlertDialog.Builder(this).setTitle("Effacer ${chosen.size} serveur(s) ?")
+                    .setMessage(chosen.joinToString("\n") { it.name }.take(1500))
+                    .setPositiveButton("Effacer") { _, _ ->
+                        chosen.forEach { p -> store.remove(p.id); lists.remove(p.id) }
+                        refreshAll()
+                        Toast.makeText(this, "🗑 ${chosen.size} serveur(s) effacé(s)", Toast.LENGTH_LONG).show()
+                    }
+                    .setNegativeButton(R.string.cancel, null).show()
+            }
+            .setNeutralButton("Cocher les ❌", null)
+            .setNegativeButton(R.string.cancel, null)
+            .create()
+        d.setOnShowListener {
+            d.getButton(AlertDialog.BUTTON_NEUTRAL).setOnClickListener {
+                list.forEachIndexed { i, p -> if (dead(p)) { checked[i] = true; d.listView.setItemChecked(i, true) } }
+            }
+        }
+        d.show()
+    }
+
+    // ---------- Envoi depuis le téléphone (QR code) ----------
+
+    private fun phoneSend() {
+        PhoneSendDialog.show(this, "📱 Envoyer depuis le téléphone", export = { M3uParser.write(all) }) { item ->
+            when (item) {
+                is PhoneSend.Item.Link -> { addFromText(item.text, item.name); "🔗 Lien reçu" }
+                is PhoneSend.Item.Xtream -> {
+                    val s = ProStore.normalize(item.server)
+                    if (!s.startsWith("http")) "❌ Serveur Xtream non reconnu"
+                    else { addUrl(Xtream.m3uUrl(Xtream.Code(Xtream.base(s), item.user, item.pass)), item.name); "🔑 Compte Xtream reçu : ${Playlists.host(s)}" }
+                }
+                is PhoneSend.Item.Upload -> receiveFile(item.file, item.name)
+            }
+        }
+    }
+
+    /** Fichier reçu du téléphone : vidéo gardée dans « Mes liens », ou liste gardée comme playlist. */
+    private fun receiveFile(f: File, name: String): String {
+        val title = name.substringBeforeLast('.').ifBlank { name }.take(40)
+        if (PhoneSend.isVideo(f)) {
+            val dest = File(File(store.dir, "videos").apply { mkdirs() }, f.name)
+            if (!f.renameTo(dest)) { f.copyTo(dest, overwrite = true); f.delete() }
+            store.addSingle(title, Uri.fromFile(dest).toString())
+            refreshAll(); refreshPlaylists(force = true, only = ProStore.LINKS_ID)
+            return "🎬 $title : dans Mes liens (${PhoneSend.human(dest.length())})"
+        }
+        val p = store.adoptFile(title, f)
+        refreshAll(); refreshPlaylists(force = true, only = p.id)
+        return "📄 $title : ajoutée aux playlists, chargement…"
     }
 
     /**
@@ -1721,6 +1816,12 @@ class ProActivity : AppCompatActivity() {
                 refreshAll()
                 Toast.makeText(this, if (store.tidy) "Groupes fusionnés et rangés, chaînes par nom" else "Ordre des serveurs", Toast.LENGTH_LONG).show()
             },
+            "🧬 Masquer les chaînes en double (plusieurs serveurs) : ${onOff(store.hideDuplicates)}" to {
+                store.hideDuplicates = !store.hideDuplicates
+                refreshAll()
+                Toast.makeText(this, if (store.hideDuplicates) "Une seule ligne par chaîne ; les autres serveurs servent de secours" else "Toutes les copies affichées", Toast.LENGTH_LONG).show()
+            },
+            "📱 Envoyer depuis le téléphone (QR code)" to { phoneSend() },
             "🧾 Journal des erreurs" to { errorLog() },
             "⬆ Mise à jour de l'appli" to { checkForUpdate(manual = true) },
             "ℹ À propos" to {
