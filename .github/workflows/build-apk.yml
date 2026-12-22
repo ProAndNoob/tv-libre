@@ -105,6 +105,10 @@ jobs:
           name: TVLibre-apk
           path: apk
 
+      - uses: actions/checkout@v4
+        with:
+          path: src
+          sparse-checkout: docs
       - name: Activer KVM
         run: |
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
@@ -321,7 +325,7 @@ jobs:
             # téléphone, servie d'une autre adresse (comme raw.githack.com) : fichier puis lien, réponse « Reçu par la box ».
             canal=$(adb logcat -d -s TVLibreTelephone | grep -o 't=tvlibre-envoi-[a-z0-9]*' | tail -1 | cut -c3-)
             printf '#EXTM3U\n#EXTINF:-1 group-title="Essai",Relais A\nhttp://10.0.2.2:9/ra.m3u8\n#EXTINF:-1 group-title="Essai",Relais B\nhttp://10.0.2.2:9/rb.m3u8\n#EXTINF:-1 group-title="Essai",Relais C\nhttp://10.0.2.2:9/rc.m3u8\n' > relais-essai.m3u
-            (cd docs && python3 -m http.server 8099 >/dev/null 2>&1 &)
+            (cd src/docs && python3 -m http.server 8099 >/dev/null 2>&1 &)
             sleep 2
             if node pw/pw.js "http://localhost:8099/envoi.html#t=$canal" "$PWD/relais-essai.m3u" "https://iptv-org.github.io/iptv/countries/be.m3u"; then
               echo "::notice title=Page Envoyer à la box::fichier et lien envoyés, « Reçu par la box » affiché deux fois"
