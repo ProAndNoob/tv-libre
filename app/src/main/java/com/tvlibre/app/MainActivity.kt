@@ -715,7 +715,8 @@ class MainActivity : AppCompatActivity() {
             getString(R.string.set_sort, getString(if (prefs.sortAz) R.string.sort_az else R.string.sort_list)),
             getString(R.string.tivimate),
             getString(R.string.tm_auto, onOff(prefs.tivimateAuto)),
-        ) + (if (BuildConfig.APPLICATION_ID == "com.tvlibre.app" && BuildConfig.WITH_PRESETS) listOf("📲 " + mtoussaLabel()) else emptyList())
+        ) + (if (BuildConfig.APPLICATION_ID == "com.tvlibre.app" && BuildConfig.WITH_PRESETS) listOf("📲 " + mtoussaLabel()) else emptyList()) +
+            "⬆ Mise à jour de l'appli (version ${BuildConfig.VERSION_NAME})"
         AlertDialog.Builder(this)
             .setTitle(R.string.settings)
             .setItems(items.toTypedArray()) { _, i ->
@@ -727,6 +728,7 @@ class MainActivity : AppCompatActivity() {
                     4 -> { prefs.autoPlayLast = !prefs.autoPlayLast; settings() }
                     5 -> { prefs.sortAz = !prefs.sortAz; applyFilter(); settings() }
                     6 -> exportTiviMate()
+                    items.lastIndex -> (application as? TvLibreApp)?.checkUpdate(manual = true)
                     8 -> mtoussa()
                     else -> {
                         prefs.tivimateAuto = !prefs.tivimateAuto
