@@ -1,0 +1,15 @@
+name: Diag QR (temporaire)
+on:
+  push:
+    branches: ['claude/diag-qr-*']
+jobs:
+  d:
+    runs-on: ubuntu-latest
+    steps:
+      - run: |
+          echo "--- githack"; curl -sI "https://raw.githack.com/ProAndNoob/tv-libre/main/docs/envoi.html" | head -20
+          curl -s "https://raw.githack.com/ProAndNoob/tv-libre/main/docs/envoi.html" | grep -c "ppng.io"
+          echo "--- ppng"; curl -sI https://ppng.io/ | head -5
+          echo | openssl s_client -connect ppng.io:443 -servername ppng.io 2>/dev/null | grep -E "s:|i:|depth" | head
+          echo | openssl s_client -connect raw.githack.com:443 -servername raw.githack.com 2>/dev/null | grep -E "s:|i:" | head
+          echo | openssl s_client -connect ntfy.sh:443 -servername ntfy.sh 2>/dev/null | grep -E "s:|i:" | head
