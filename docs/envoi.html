@@ -1,0 +1,127 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Envoyer à la box</title>
+<style>
+body{font-family:system-ui,sans-serif;background:#101418;color:#eee;margin:0 auto;padding:14px;max-width:640px}
+h1{font-size:21px;margin:4px 0 12px}h2{font-size:17px;margin:0 0 8px;color:#7fd1ff}
+.c{background:#1c232b;border-radius:12px;padding:14px;margin-bottom:14px}
+input,textarea{width:100%;box-sizing:border-box;padding:12px;margin:4px 0 8px;border-radius:8px;border:1px solid #3a4652;background:#0d1115;color:#fff;font-size:17px}
+textarea{min-height:90px}
+button{display:block;width:100%;padding:14px;border:0;border-radius:8px;background:#1e88e5;color:#fff;font-size:18px;font-weight:bold}
+button:disabled{background:#455}
+.m{margin-top:10px;font-size:16px;white-space:pre-wrap}.ok{color:#7ee07e}.ko{color:#ff8a80}.at{color:#ffd54f}
+progress{width:100%;height:14px}
+.err{background:#5a1d1d;padding:14px;border-radius:12px}
+</style>
+</head>
+<body>
+<h1>📺 Envoyer à la box</h1>
+<div id="bad" class="err" style="display:none">Lien incomplet : scannez à nouveau le QR code affiché sur la télé.</div>
+<div id="all">
+<div class="c"><h2>🔗 Lien M3U</h2>
+<textarea id="t" placeholder="Collez ici un ou plusieurs liens M3U, un lien de chaîne, ou le message de votre fournisseur"></textarea>
+<input id="tn" placeholder="Nom (facultatif)">
+<button id="bt" onclick="lien()">Envoyer</button><div id="tm" class="m"></div></div>
+<div class="c"><h2>🔑 Compte Xtream</h2>
+<input id="xs" placeholder="Serveur (ex. http://serveur.com:8080)" autocapitalize="off" autocorrect="off" spellcheck="false">
+<input id="xu" placeholder="Identifiant" autocapitalize="off" autocorrect="off" spellcheck="false">
+<input id="xp" placeholder="Mot de passe" autocapitalize="off" autocorrect="off" spellcheck="false">
+<button id="bx" onclick="xt()">Envoyer</button><div id="xm" class="m"></div></div>
+<div class="c"><h2>📄 Fichiers M3U ou TS (un ou plusieurs)</h2>
+<input id="fi" type="file" multiple>
+<button id="bf" onclick="up()">Envoyer</button><div id="fl"></div></div>
+<p style="font-size:14px;color:#aab">Gardez cette page et la fenêtre du QR code ouvertes jusqu’à « Reçu par la box ».</p>
+</div>
+<script>
+var NTFY = 'https://ntfy.sh/';
+var topic = (location.hash.match(/[#&]t=([a-z0-9-]+)/) || [])[1] || '';
+if (!/^tvlibre-envoi-[a-z0-9]{16}$/.test(topic)) { document.getElementById('bad').style.display = 'block'; document.getElementById('all').style.display = 'none'; }
+var since = Math.floor(Date.now() / 1000) - 5;
+var waiting = [];
+function el(i) { return document.getElementById(i); }
+function show(e, cls, text) { e.className = 'm ' + cls; e.textContent = text; }
+// La box répond sur le canal « …-ok » quand elle a bien reçu.
+function listen() {
+  if (!waiting.length) return;
+  var x = new XMLHttpRequest();
+  x.open('GET', NTFY + topic + '-ok/json?poll=1&since=' + since);
+  x.onload = function () {
+    x.responseText.split('\n').forEach(function (l) {
+      try { var m = JSON.parse(l); } catch (e) { return; }
+      if (m.event !== 'message') return;
+      since = m.id;
+      var w = waiting.shift();
+      if (w) { show(w.e, 'ok', '✅ Reçu par la box : ' + m.message); clearTimeout(w.timer); }
+    });
+    setTimeout(listen, 2000);
+  };
+  x.onerror = function () { setTimeout(listen, 3000); };
+  x.send();
+}
+function wait(e) {
+  var w = { e: e };
+  w.timer = setTimeout(function () {
+    var i = waiting.indexOf(w); if (i >= 0) waiting.splice(i, 1);
+    show(e, 'ko', 'La box n\'a pas répondu. La fenêtre du QR code est-elle encore ouverte sur la télé ? La box est-elle reliée à Internet ?');
+  }, 120000);
+  waiting.push(w);
+  if (waiting.length === 1) listen();
+}
+// Envoi par ppng.io (fait pour les navigateurs) : la box reçoit pendant que le téléphone envoie.
+// Un envoi à la fois sur le canal : les suivants attendent leur tour.
+var PIPE = 'https://ppng.io/';
+var queue = [], busy = false;
+function send(name, body, e, progress, done) {
+  queue.push({ name: name, body: body, e: e, progress: progress, done: done });
+  show(e, 'at', '⏳ En attente…');
+  next();
+}
+function next() {
+  if (busy || !queue.length) return;
+  busy = true;
+  var j = queue.shift(), x = new XMLHttpRequest();
+  show(j.e, 'at', '⏳ Envoi… (gardez la fenêtre du QR code ouverte sur la télé)');
+  x.open('POST', PIPE + topic);
+  if (j.name) x.setRequestHeader('Content-Disposition', 'attachment; filename="' + j.name.replace(/[^\x20-\x7e]|"/g, '_') + '"; filename*=UTF-8\'\'' + encodeURIComponent(j.name));
+  else x.setRequestHeader('Content-Type', 'text/plain; charset=utf-8');
+  if (j.progress) x.upload.onprogress = function (ev) { if (ev.lengthComputable) j.progress.value = ev.loaded * 100 / ev.total; };
+  x.onload = function () {
+    busy = false;
+    if (x.status >= 200 && x.status < 300) { if (j.progress) j.progress.value = 100; show(j.e, 'at', '⏳ Envoyé, en attente de la box…'); wait(j.e); if (j.done) j.done(); }
+    else show(j.e, 'ko', 'Envoi refusé (' + x.status + '). Réessayez.');
+    setTimeout(next, 1500);
+  };
+  x.onerror = function () { busy = false; show(j.e, 'ko', 'Pas de connexion Internet sur le téléphone ? Réessayez.'); setTimeout(next, 1500); };
+  x.send(j.body);
+}
+function lien() {
+  var t = el('t').value.trim();
+  if (!t) return show(el('tm'), 'ko', 'Collez d\'abord un lien.');
+  var n = el('tn').value.trim();
+  send('', (n ? '#NOM: ' + n.replace(/\n/g, ' ') + '\n' : '') + t, el('tm'), null, function () { el('t').value = ''; });
+}
+function xt() {
+  var s = el('xs').value.trim().replace(/\s+/g, ''), u = el('xu').value.trim(), p = el('xp').value.trim();
+  if (!s || !u || !p) return show(el('xm'), 'ko', 'Serveur, identifiant et mot de passe sont nécessaires.');
+  if (!/^[a-z]+:\/\//i.test(s)) s = 'http://' + s;
+  s = s.replace(/\/(get\.php|player_api\.php).*$/i, '').replace(/\/+$/, '');
+  send('', s + '/get.php?username=' + encodeURIComponent(u) + '&password=' + encodeURIComponent(p) + '&type=m3u_plus&output=ts', el('xm'));
+}
+function up() {
+  var fs = Array.prototype.slice.call(el('fi').files);
+  if (!fs.length) return;
+  var l = el('fl'); l.innerHTML = '';
+  fs.forEach(function (f) {
+    var d = document.createElement('div');
+    d.innerHTML = '<div class="m"></div><progress max="100" value="0"></progress>';
+    d.firstChild.textContent = f.name;
+    l.appendChild(d);
+    send(f.name, f, d.firstChild, d.lastChild);
+  });
+}
+</script>
+</body>
+</html>

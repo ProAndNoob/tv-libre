@@ -55,6 +55,11 @@ class PhoneRelayTest {
         assertEquals(null, PhoneRelay.parse("""{"id":"c","event":"open"}"""))
         assertEquals(null, PhoneRelay.parse("pas du json"))
         val r = PhoneRelay(java.io.File("/tmp")) { }
-        assertTrue(r.url.startsWith("https://ntfy.sh/tvlibre-envoi-") && r.topic.length == 30)
+        assertTrue(r.url.startsWith(PhoneRelay.PAGE + "#t=tvlibre-envoi-") && r.topic.length == 30)
+        assertEquals("a b.m3u", PhoneRelay.fileName("attachment; filename=\"a b.m3u\""))
+        assertEquals("قنوات é.m3u", PhoneRelay.fileName("attachment; filename=\"x.m3u\"; filename*=UTF-8''%D9%82%D9%86%D9%88%D8%A7%D8%AA%20%C3%A9.m3u"))
+        assertEquals(null, PhoneRelay.fileName(null))
+        assertEquals("Sport" to "http://s/l.m3u", PhoneRelay.splitTitle("#NOM: Sport\nhttp://s/l.m3u\n"))
+        assertEquals("" to "http://s/l.m3u", PhoneRelay.splitTitle(" http://s/l.m3u "))
     }
 }
