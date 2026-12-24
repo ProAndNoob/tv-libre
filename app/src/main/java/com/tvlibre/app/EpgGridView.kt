@@ -46,12 +46,12 @@ class EpgGridView @JvmOverloads constructor(ctx: Context, attrs: AttributeSet? =
         private set
     private var scrollPx = 0f
 
-    private val bg = Paint().apply { color = 0xFF0F1115.toInt() }
-    private val cell = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xFF1B1F28.toInt() }
-    private val cellNow = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xFF263042.toInt() }
-    private val cellSel = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xFF4F8CFF.toInt() }
-    private val chanBg = Paint().apply { color = 0xFF181B22.toInt() }
-    private val chanSel = Paint().apply { color = 0xFF2B3550.toInt() }
+    private val bg = Paint().apply { color = 0xFF0B1A33.toInt() }
+    private val cell = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xFF12284F.toInt() }
+    private val cellNow = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xFF1A3768.toInt() }
+    private val cellSel = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xFF3A6FC4.toInt() }
+    private val chanBg = Paint().apply { color = 0xFF0E2142.toInt() }
+    private val chanSel = Paint().apply { color = 0xFF22427A.toInt() }
     private val nowLine = Paint().apply { color = 0xFFFF4D4D.toInt(); strokeWidth = 2 * dp }
     private val title = TextPaint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xFFE8EAF0.toInt(); textSize = 15 * sp }
     private val small = TextPaint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xFF9AA1B2.toInt(); textSize = 12 * sp }

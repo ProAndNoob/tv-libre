@@ -266,7 +266,9 @@ class ProActivity : AppCompatActivity() {
     /** Horloge, avancement des émissions, contrôle adulte (toutes les 20 s). */
     private val tick = object : Runnable {
         override fun run() {
-            clock.text = EpgText.hm(System.currentTimeMillis())
+            val t = System.currentTimeMillis()
+            clock.text = EpgText.hm(t)
+            if (::timeHead.isInitialized) timeHead.text = java.text.SimpleDateFormat("EEE d MMM, HH:mm", java.util.Locale.FRENCH).format(java.util.Date(t))
             checkAdultNow()
             if (listPanel.visibility == View.VISIBLE) channelAdapter.notifyDataSetChanged()
             handler.postDelayed(this, 20_000)
@@ -357,57 +359,114 @@ class ProActivity : AppCompatActivity() {
         root.addView(infoBar, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM))
     }
 
+    /** Lecteur dans la fenêtre d'aperçu ([small]) ou en plein écran. */
+    private fun placePlayer(small: Boolean) {
+        val lp = playerView.layoutParams as FrameLayout.LayoutParams
+        var w = ViewGroup.LayoutParams.MATCH_PARENT; var h = ViewGroup.LayoutParams.MATCH_PARENT; var x = 0; var y = 0
+        if (small && previewHole.width > 0) {
+            val a = IntArray(2); val r = IntArray(2)
+            previewHole.getLocationInWindow(a); root.getLocationInWindow(r)
+            w = previewHole.width; h = previewHole.height
+            x = a[0] - r[0] - root.paddingLeft; y = a[1] - r[1] - root.paddingTop
+        }
+        if (lp.width == w && lp.height == h && lp.leftMargin == x && lp.topMargin == y) return
+        lp.width = w; lp.height = h; lp.gravity = Gravity.TOP or Gravity.START
+        lp.setMargins(x, y, 0, 0)
+        playerView.layoutParams = lp
+    }
+
+    /** Fenêtre de l'aperçu en direct (le lecteur s'y place quand la liste est ouverte). */
+    private lateinit var previewHole: View
+    private lateinit var detailChannel: TextView
+    private lateinit var detailBar: ProgressBar
+    private lateinit var timeHead: TextView
+
+    /**
+     * Écran « TV » façon box IPTV, sur toute la télé :
+     *  - en haut : nom de l'appli et heure | aperçu en direct de la chaîne | émission en cours ;
+     *  - en bas : groupes | chaînes avec le numéro, le logo et l'émission en cours.
+     * Le lecteur se range dans la fenêtre d'aperçu tant que la liste est ouverte.
+     */
     private fun buildListPanel() {
-        val wide = resources.configuration.screenWidthDp >= 600
         listPanel = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            background = GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT, intArrayOf(ProUi.PANEL, ProUi.PANEL, 0xB00D1117.toInt()))
+            orientation = LinearLayout.VERTICAL
             visibility = View.GONE
             isClickable = true
         }
-        // Colonne des groupes.
-        val left = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setBackgroundColor(0x40000000) }
-        val head = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
-            setPadding(dp(12), dp(10), dp(12), dp(10))
+        val navy = ProUi.PANEL
+        // ----- Bande du haut -----
+        val top = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        val brand = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setBackgroundColor(navy)
+            setPadding(dp(16), dp(14), dp(12), dp(10))
         }
+        val head = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
         val menuBtn = ProUi.text(this, 22f, ProUi.ACCENT, bold = true).apply {
             text = "☰"
-            setPadding(dp(4), 0, dp(12), 0)
+            setPadding(dp(4), dp(2), dp(12), dp(2))
             isFocusable = true
             background = ProUi.selector(this@ProActivity)
             setOnClickListener { showMenu() }
         }
-        clock = ProUi.text(this, 16f, ProUi.MUTED)
         head.addView(menuBtn)
-        head.addView(ProUi.text(this, 18f, bold = true).apply { text = getString(R.string.app_name) }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
-        head.addView(clock)
-        left.addView(head)
-        groupList = ProUi.list(this).apply { adapter = groupAdapter }
-        left.addView(groupList, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
-
-        // Colonne des chaînes + détail de l'émission.
-        val right = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(6), 0, 0, 0) }
-        groupTitle = ProUi.text(this, 18f, ProUi.ACCENT, bold = true).apply { setPadding(dp(10), dp(12), dp(10), dp(8)) }
-        right.addView(groupTitle)
-        channelList = ProUi.list(this).apply { adapter = channelAdapter; isFastScrollEnabled = !isTv(this@ProActivity) }
-        right.addView(channelList, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
+        head.addView(ProUi.text(this, 20f, bold = true).apply { text = getString(R.string.app_name) })
+        brand.addView(head)
+        clock = ProUi.text(this, 30f, ProUi.TEXT, bold = true).apply { setPadding(0, dp(10), 0, 0) }
+        brand.addView(clock)
+        brand.addView(ProUi.text(this, 13f, ProUi.MUTED).apply {
+            text = "▲▼ chaînes · ◀ groupes · OK plein écran · Menu options"
+            maxLines = 3
+            setPadding(0, dp(8), 0, 0)
+        })
+        previewHole = View(this).apply { // transparent : on voit le lecteur placé derrière
+            isClickable = true
+            setOnClickListener { if (playing != null && engine.channel != null) { prefs.addRecent(playing!!.url); hideList(); showInfo(5000) } }
+        }
         val detail = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(dp(12), dp(8), dp(12), dp(10))
-            background = ProUi.rounded(ProUi.PANEL2, dp(8).toFloat())
+            setBackgroundColor(navy)
+            setPadding(dp(16), dp(14), dp(16), dp(10))
         }
-        detailTitle = ProUi.text(this, 16f, bold = true)
-        detailTime = ProUi.text(this, 13f, ProUi.ACCENT)
-        detailDesc = ProUi.text(this, 13f, ProUi.MUTED, lines = 3)
-        detail.addView(detailTitle); detail.addView(detailTime); detail.addView(detailDesc)
-        right.addView(detail, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { setMargins(dp(4), dp(6), dp(8), dp(8)) })
+        detailChannel = ProUi.text(this, 13f, ProUi.MUTED)
+        detailTitle = ProUi.text(this, 20f, bold = true, lines = 2)
+        detailTime = ProUi.text(this, 13f, ProUi.ACCENT, lines = 2)
+        detailBar = DownloadNotice.levelBar(this, dp(4))
+        detailDesc = ProUi.text(this, 13f, ProUi.MUTED, lines = 4)
+        detail.addView(detailChannel); detail.addView(detailTitle); detail.addView(detailTime)
+        detail.addView(detailBar, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(4)).apply { setMargins(0, dp(6), 0, dp(6)) })
+        detail.addView(detailDesc)
+        top.addView(brand, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 0.27f))
+        top.addView(previewHole, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 0.40f))
+        top.addView(detail, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 0.33f))
+        listPanel.addView(top, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 0.40f))
 
-        listPanel.addView(left, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, if (wide) 0.30f else 0.38f))
-        listPanel.addView(right, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, if (wide) 0.70f else 0.62f))
-        val width = if (wide) (resources.displayMetrics.widthPixels * 0.68f).toInt() else ViewGroup.LayoutParams.MATCH_PARENT
-        root.addView(listPanel, FrameLayout.LayoutParams(width, ViewGroup.LayoutParams.MATCH_PARENT, Gravity.START))
+        // ----- Bas : groupes | chaînes -----
+        val bottom = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; setBackgroundColor(navy) }
+        val left = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setBackgroundColor(ProUi.PANEL_DARK) }
+        groupList = ProUi.list(this).apply { adapter = groupAdapter }
+        left.addView(groupList, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
+        val right = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        // Ligne de titre : groupe et nombre à gauche, date et heure à droite (comme un guide).
+        val titleRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setBackgroundColor(ProUi.PANEL2)
+            setPadding(dp(12), dp(6), dp(16), dp(6))
+        }
+        groupTitle = ProUi.text(this, 15f, ProUi.TEXT, bold = true)
+        timeHead = ProUi.text(this, 14f, ProUi.MUTED)
+        titleRow.addView(groupTitle, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        titleRow.addView(timeHead)
+        right.addView(titleRow)
+        channelList = ProUi.list(this).apply { adapter = channelAdapter; isFastScrollEnabled = !isTv(this@ProActivity) }
+        right.addView(channelList, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
+        bottom.addView(left, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 0.27f))
+        bottom.addView(right, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 0.73f))
+        listPanel.addView(bottom, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 0.60f))
+        root.addView(listPanel, ProUi.full())
+        // Le lecteur suit la fenêtre d'aperçu (taille de l'écran, marges de la télé).
+        previewHole.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ -> if (listPanel.visibility == View.VISIBLE) placePlayer(true) }
 
         groupList.setOnItemSelectedListener(object : android.widget.AdapterView.OnItemSelectedListener {
             override fun onItemSelected(p: android.widget.AdapterView<*>?, v: View?, pos: Int, id: Long) {
@@ -510,8 +569,8 @@ class ProActivity : AppCompatActivity() {
         menuPanel.visibility = View.GONE
         infoBar.visibility = View.GONE
         previewArmed = false
-        if (listPanel.visibility != View.VISIBLE) beforeList = playing
-        Anim.slideIn(listPanel)
+        if (listPanel.visibility != View.VISIBLE) { beforeList = playing; Anim.fadeIn(listPanel, 180) }
+        placePlayer(true)
         channelAdapter.playingUrl = playing?.url
         channelAdapter.notifyDataSetChanged()
         val i = channelAdapter.rows.indexOfFirst { it.url == playing?.url }
@@ -526,18 +585,22 @@ class ProActivity : AppCompatActivity() {
         if (previewing) playing?.let { prefs.addRecent(it.url) }
         previewing = false
         listPanel.visibility = View.GONE
+        placePlayer(false)
         playerView.requestFocus()
     }
 
+    /** Menu (TV, Guide, Films…) : glisse à gauche par-dessus l'écran TV, qui reste derrière. */
     private fun showMenu() {
-        listPanel.visibility = View.GONE
         infoBar.visibility = View.GONE
         Anim.slideIn(menuPanel)
         menuList.requestFocus()
         menuList.setSelection(0)
     }
 
-    private fun hideMenu() { menuPanel.visibility = View.GONE }
+    private fun hideMenu() {
+        menuPanel.visibility = View.GONE
+        if (listPanel.visibility == View.VISIBLE) groupList.requestFocus()
+    }
 
     internal fun back() {
         when {
@@ -867,9 +930,12 @@ class ProActivity : AppCompatActivity() {
     private fun updateDetails() {
         if (!::detailTitle.isInitialized) return
         val c = channelAdapter.rows.getOrNull(channelList.selectedItemPosition.coerceAtLeast(0)) ?: run {
-            detailTitle.text = ""; detailTime.text = ""; detailDesc.text = ""; return
+            detailTitle.text = ""; detailTime.text = ""; detailDesc.text = ""; detailChannel.text = ""; detailBar.visibility = View.INVISIBLE; return
         }
         val (now, next) = Epg.nowNext(c)
+        detailChannel.text = listOfNotNull(numbers[c.url]?.toString(), c.name, c.group).joinToString("  ·  ")
+        detailBar.visibility = if (now != null) View.VISIBLE else View.INVISIBLE
+        now?.let { detailBar.progress = Epg.progress(it) }
         detailTitle.text = if (now != null) Epg.title(now) else c.name
         detailTime.text = buildString {
             if (now != null) append(EpgText.span(now)).append("  ·  ").append(EpgText.left(now))
