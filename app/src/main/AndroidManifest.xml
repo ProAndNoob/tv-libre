@@ -17,6 +17,7 @@
     <queries>
         <package android:name="ar.tvplayer.tv" />
         <package android:name="com.tvlibre.player" />
+        <package android:name="com.esaba.downloader" />
     </queries>
 
     <application

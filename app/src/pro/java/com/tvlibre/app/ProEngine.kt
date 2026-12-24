@@ -104,7 +104,7 @@ class ProEngine(
                 if (state == Player.STATE_BUFFERING && played && player.playWhenReady && channel != null) {
                     val c = channel
                     handler.removeCallbacksAndMessages(WATCH)
-                    handler.postAtTime({ if (channel === c && player.playWhenReady && player.playbackState == Player.STATE_BUFFERING) fail() }, WATCH, android.os.SystemClock.uptimeMillis() + 25_000)
+                    handler.postAtTime({ if (channel === c && player.playWhenReady && player.playbackState == Player.STATE_BUFFERING) fail() }, WATCH, android.os.SystemClock.uptimeMillis() + if (isVod()) 60_000 else 25_000)
                 }
                 if (state == Player.STATE_READY) handler.removeCallbacksAndMessages(WATCH)
             }
@@ -126,11 +126,15 @@ class ProEngine(
     }
 
     private fun isFile() = channel?.url?.let { it.startsWith("file:") || it.startsWith("content:") } == true
+    private fun isVod() = isFile() || channel?.let { ProGroups.kind(it) != ProGroups.Kind.LIVE || StreamUrl.isVod(it.url) } == true
+
+    /** Position où reprendre un film (ms), 0 = début. */
+    private var resumeAt = 0L
 
     fun play(c: Channel) {
         handler.removeCallbacksAndMessages(null)
         channel = c
-        alt = 0; asFile = false; tsRetries = 0; tsAsHls = false
+        alt = 0; asFile = false; tsRetries = 0; tsAsHls = false; vodRetried = false; resumeAt = 0
         applyQuality(c.name)
         playAlt()
     }
@@ -141,8 +145,13 @@ class ProEngine(
         player.playWhenReady = false
     }
 
-    /** Retour dans l'appli : la chaîne repart du direct (une reprise après des minutes échoue souvent). */
-    fun resume() { channel?.let { play(it) } }
+    /** Retour dans l'appli : la chaîne repart du direct ; un film reprend là où il était. */
+    fun resume() {
+        val c = channel ?: return
+        val pos = if (isVod()) runCatching { player.currentPosition }.getOrDefault(0L) else 0L
+        play(c)
+        if (pos > 0) runCatching { player.seekTo(pos) }
+    }
 
     fun stop() {
         handler.removeCallbacksAndMessages(null)
@@ -167,6 +176,14 @@ class ProEngine(
         }
         val lang = Prefs(ctx).audioLang
         if (lang.isNotEmpty()) params.setPreferredAudioLanguage(lang)
+        else if (isVod()) {
+            // Film / épisode : doublage français d'abord s'il existe dans le fichier, puis l'arabe ;
+            // sous-titres français, sinon arabes, quand le fichier en contient.
+            params.setPreferredAudioLanguages("fr", "ar")
+                .setTrackTypeDisabled(androidx.media3.common.C.TRACK_TYPE_TEXT, false)
+                .setPreferredTextLanguages("fr", "ar")
+                .setSelectUndeterminedTextLanguage(false)
+        } else params.setPreferredAudioLanguages().setPreferredTextLanguages() // direct : la langue de la chaîne
         player.trackSelectionParameters = params.build()
     }
 
@@ -176,18 +193,24 @@ class ProEngine(
         val c = channel ?: return
         val (raw, all) = StreamUrl.split(current())
         if (StreamUrl.vlcOnly(raw) || StreamUrl.isWeb(raw)) { giveUp(c); return }
-        val url = if (tsAsHls && StreamUrl.isTs(raw)) StreamUrl.tsToHls(raw) else raw
+        // Films : espaces / lettres arabes encodés, liens Dropbox / Google Drive rendus directs.
+        val url = StreamUrl.playable(if (tsAsHls && StreamUrl.isTs(raw)) StreamUrl.tsToHls(raw) else raw)
+        val vod = isVod()
         http.setUserAgent(all.entries.firstOrNull { it.key.equals("User-Agent", true) }?.value ?: StreamUrl.USER_AGENT)
         http.setDefaultRequestProperties(all.filterKeys { !it.equals("User-Agent", true) })
         handler.removeCallbacksAndMessages(WATCH)
         handler.removeCallbacksAndMessages(NOPIC)
-        handler.postAtTime({ if (channel === c && player.playWhenReady && !player.isPlaying) fail() }, WATCH, android.os.SystemClock.uptimeMillis() + 15_000)
+        // Film (gros fichier) : plus de temps pour démarrer qu'un direct.
+        handler.postAtTime({ if (channel === c && player.playWhenReady && !player.isPlaying) fail() }, WATCH, android.os.SystemClock.uptimeMillis() + if (vod) 40_000 else 15_000)
         val item = MediaItem.fromUri(url)
         firstFrame = false
         played = false
         try {
-            if (!asFile && !isFile() && (StreamUrl.isHls(url) || url != raw)) player.setMediaSource(hlsSources.createMediaSource(item))
+            if (!asFile && !isFile() && !vod && (StreamUrl.isHls(url) || (tsAsHls && StreamUrl.isTs(raw)))) player.setMediaSource(hlsSources.createMediaSource(item))
             else player.setMediaItem(item)
+            // Film repris (retour dans l'appli, coupure) : là où il était, pas au début.
+            if (vod && resumeAt > 0) player.seekTo(resumeAt)
+            resumeAt = 0
             player.prepare()
             player.playWhenReady = true
             if (!light) Volume.apply(ctx, player)
@@ -203,10 +226,19 @@ class ProEngine(
         return false
     }
 
+    private var vodRetried = false
+
     private fun fail() {
         val c = channel ?: return
         handler.removeCallbacksAndMessages(WATCH)
-        if (retryTs()) return
+        // Film coupé en pleine lecture : on le relance une fois à la même place avant de changer de moteur.
+        if (isVod() && played && !vodRetried) {
+            vodRetried = true
+            resumeAt = runCatching { player.currentPosition }.getOrDefault(0L)
+            handler.postDelayed({ playAlt() }, 1_000)
+            return
+        }
+        if (!isVod() && retryTs()) return
         val cur = StreamUrl.split(current()).first
         if (!asFile && !isFile() && StreamUrl.isHls(cur) && !cur.substringBefore('?').lowercase().contains(".m3u")) { asFile = true; playAlt(); return }
         val alts = StreamUrl.alternatives(c.url)

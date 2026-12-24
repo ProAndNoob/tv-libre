@@ -299,6 +299,54 @@ object StreamUrl {
     fun clean(text: String): String =
         Regex("""[a-zA-Z][a-zA-Z0-9+.-]*://[^\s`'"<>]+""").find(text)?.value ?: text.trim().trim('`', '"', '\'').trim()
 
+    /**
+     * Film ou épisode (fichier entier, pas un direct) : adresses Xtream /movie/ et /series/, ou
+     * fichiers vidéo .mp4 .mkv .avi .mov .webm .m4v. Lus sans reconnexion « direct » et repris
+     * là où ils étaient.
+     */
+    fun isVod(url: String): Boolean {
+        val u = url.substringBefore(ALT).substringBefore('|').substringBefore('?').substringBefore('#').lowercase()
+        return "/movie/" in u || "/movies/" in u || "/series/" in u ||
+            Regex("""\.(mp4|mkv|avi|mov|webm|m4v|wmv|flv|mpg|mpeg|3gp)$""").containsMatchIn(u)
+    }
+
+    /**
+     * Adresse rendue lisible par le lecteur :
+     *  - espaces, accents, lettres arabes… encodés (%20…) : sinon le serveur répond « 400 » ;
+     *  - lien Dropbox ou Google Drive de partage (page web) -> lien direct du fichier.
+     * Les adresses déjà correctes ne changent pas.
+     */
+    fun playable(url: String): String {
+        var u = url.trim()
+        Regex("""^https?://(www\.)?dropbox\.com/(.+?)(\?.*)?$""").find(u)?.let { m ->
+            val q = m.groupValues[3].removePrefix("?").split('&').filter { it.isNotEmpty() && !it.startsWith("dl=") && !it.startsWith("raw=") }
+            u = "https://www.dropbox.com/" + m.groupValues[2] + "?" + (q + "raw=1").joinToString("&")
+        }
+        Regex("""^https?://drive\.google\.com/(?:file/d/([\w-]{10,})|open\?id=([\w-]{10,})|uc\?(?:.*&)?id=([\w-]{10,}))""").find(u)?.let { m ->
+            val id = m.groupValues.drop(1).first { it.isNotEmpty() }
+            u = "https://drive.usercontent.google.com/download?id=$id&export=download&confirm=t"
+        }
+        return encodeUnsafe(u)
+    }
+
+    /** Encode seulement ce qui est interdit dans une adresse (espace, accents, arabe, « " < > »…). */
+    fun encodeUnsafe(url: String): String {
+        if (!url.startsWith("http", ignoreCase = true)) return url
+        val allowed = "-._~:/?#[]@!$&'()*+,;=%"
+        if (url.all { it.code in 0x21..0x7e && (it.isLetterOrDigit() || it in allowed) }) return url
+        val sb = StringBuilder(url.length + 16)
+        var i = 0
+        while (i < url.length) {
+            val ch = url[i]
+            if (ch.code in 0x21..0x7e && (ch.isLetterOrDigit() || ch in allowed)) { sb.append(ch); i++; continue }
+            val cp = Character.codePointAt(url, i)
+            val n = Character.charCount(cp)
+            for (b in url.substring(i, i + n).toByteArray(Charsets.UTF_8)) sb.append('%').append("%02X".format(b.toInt() and 0xff))
+            i += n
+        }
+        return sb.toString()
+    }
+
     fun alternatives(url: String): List<String> = url.split(ALT).map { it.trim() }.filter { it.isNotEmpty() }
 
     /**

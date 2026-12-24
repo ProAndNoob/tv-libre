@@ -37,7 +37,7 @@ object PhoneSendDialog {
         val send = PhoneSend(dir, export, deliver)
         val lan = send.start()
         if (BuildConfig.DEBUG) android.util.Log.i("TVLibreTelephone", "${lan ?: "-"} ${relayNow.url}")
-        val side = (minOf(a.resources.displayMetrics.widthPixels, a.resources.displayMetrics.heightPixels) * 0.42).toInt()
+        val side = (minOf(a.resources.displayMetrics.widthPixels, a.resources.displayMetrics.heightPixels) * (if (isTv(a)) 0.50 else 0.42)).toInt()
         fun qrBlock(caption: String, link: String, under: String) = LinearLayout(a).apply {
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.CENTER_HORIZONTAL

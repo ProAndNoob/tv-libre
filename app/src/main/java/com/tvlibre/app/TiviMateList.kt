@@ -69,7 +69,7 @@ object TiviMateList {
         val made = MadePlaylists(ctx.filesDir).let { m ->
             m.names().flatMap { n -> m.read(n).map { c -> if (c.group == "Autres") c.copy(group = n) else c } }
         }
-        val hidden = prefs.hidden
+        val hidden = prefs.notShown
         val linkUrls = links.map { it.url }.toHashSet()
         // Liste affichée en dernier dans TV Libre : déjà sur la box, envoyée tout de suite elle aussi.
         val shown = runCatching { M3uParser.parse(prefs.cachedPlaylist.orEmpty()) }.getOrDefault(emptyList())

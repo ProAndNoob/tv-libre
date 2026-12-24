@@ -24,7 +24,7 @@ class TransferProvider : ContentProvider() {
     }
 
     override fun openFile(uri: Uri, mode: String): ParcelFileDescriptor? {
-        if (!allowed()) throw SecurityException("Réservé à M'toussa TV")
+        if (!allowed()) throw SecurityException("Réservé à SABEG TV Pro")
         val ctx = context!!
         val id = Binder.clearCallingIdentity()
         try {

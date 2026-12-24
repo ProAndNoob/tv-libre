@@ -10,6 +10,7 @@ import androidx.recyclerview.widget.RecyclerView
 class CategoryAdapter(
     private val onFocus: (Int) -> Unit,
     private val onClick: (Int) -> Unit,
+    private val onLong: (Int) -> Unit = {},
 ) : RecyclerView.Adapter<CategoryAdapter.VH>() {
     private var items: List<Pair<String, Int>> = emptyList()
     private var selectedRaw = 0
@@ -57,6 +58,11 @@ class CategoryAdapter(
         return VH(row, name, count)
     }
 
+    /** Ligne animée (zoom) qui sort de l'écran : remise à plat puis recyclée normalement. */
+    override fun onFailedToRecycleView(h: VH): Boolean { Anim.reset(h.itemView); return true }
+
+    override fun onViewRecycled(h: VH) { Anim.reset(h.itemView) }
+
     override fun getItemCount() = items.size
 
     override fun onBindViewHolder(h: VH, position: Int) {
@@ -66,6 +72,8 @@ class CategoryAdapter(
         h.name.setTypeface(null, if (position == selectedRaw) android.graphics.Typeface.BOLD else android.graphics.Typeface.NORMAL)
         h.name.setTextColor(if (position == selectedRaw) 0xFFFFCC33.toInt() else h.row.context.getColor(R.color.text))
         h.row.setOnClickListener { onClick(h.bindingAdapterPosition) }
-        h.row.setOnFocusChangeListener { _, has -> if (has) onFocus(h.bindingAdapterPosition) }
+        h.row.setOnLongClickListener { onLong(h.bindingAdapterPosition); true }
+        if (!h.row.hasFocus()) Anim.reset(h.row)
+        h.row.setOnFocusChangeListener { v, has -> Anim.focus(v, has); if (has) onFocus(h.bindingAdapterPosition) }
     }
 }

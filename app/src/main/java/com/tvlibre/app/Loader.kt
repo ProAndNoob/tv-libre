@@ -14,8 +14,8 @@ object Loader {
     class Collected(val channels: List<Channel>, val errors: List<String>, val headerEpg: List<String>, val singleStream: Boolean)
 
     /** Télécharge et prépare les chaînes d'une playlist (à appeler hors du fil principal). */
-    fun collect(key: String, userPlaylists: List<String>, userChannels: List<Channel>, notPlaylist: String): Collected = try {
-        collectUnsafe(key, userPlaylists, userChannels, notPlaylist)
+    fun collect(key: String, userPlaylists: List<String>, userChannels: List<Channel>, notPlaylist: String, progress: ((Int) -> Unit)? = null): Collected = try {
+        collectUnsafe(key, userPlaylists, userChannels, notPlaylist, progress)
     } catch (e: Throwable) {
         // Jamais de plantage de l'appli à cause d'un serveur : la liste est seulement marquée en erreur.
         Collected(emptyList(), listOf(problem(e)), emptyList(), false)
@@ -30,15 +30,32 @@ object Loader {
         else -> e.message?.takeIf { it.isNotBlank() } ?: e.javaClass.simpleName
     }
 
-    private fun collectUnsafe(key: String, userPlaylists: List<String>, userChannels: List<Channel>, notPlaylist: String): Collected {
+    /**
+     * Télécharge chaque source ; pour « tous mes serveurs », plusieurs à la fois (2 sur une petite
+     * box, 4 sinon) avec l'avancement en %. L'ordre des sources est gardé.
+     */
+    private fun <T> mapSources(sources: List<Source>, parallel: Boolean, progress: ((Int) -> Unit)?, one: (Source) -> List<T>): List<List<T>> {
+        if (!parallel || sources.size < 2) return sources.mapIndexed { i, s -> one(s).also { progress?.invoke((i + 1) * 100 / sources.size) } }
+        val threads = if (Runtime.getRuntime().maxMemory() < 400_000_000L) 2 else 4
+        val pool = java.util.concurrent.Executors.newFixedThreadPool(threads)
+        val done = java.util.concurrent.atomic.AtomicInteger()
+        try {
+            val jobs = sources.map { s -> pool.submit<List<T>> { try { one(s) } finally { progress?.invoke(done.incrementAndGet() * 100 / sources.size) } } }
+            return jobs.map { j -> try { j.get() } catch (e: Exception) { emptyList() } }
+        } finally {
+            pool.shutdownNow()
+        }
+    }
+
+    private fun collectUnsafe(key: String, userPlaylists: List<String>, userChannels: List<Channel>, notPlaylist: String, progress: ((Int) -> Unit)?): Collected {
         val preset = Playlists.find(key)
         val sources = preset?.sources ?: if (key == ALL_MINE) userPlaylists.filter { it.startsWith("http") }.map { Source(it) } else listOf(Source(key))
         val errors = mutableListOf<String>()
         val headerEpg = mutableListOf<String>()
         var singleStream = false
         val result = run {
-                val downloaded = mutableMapOf<String, List<Channel>>() // une seule fois par URL
-                sources.flatMap { src ->
+                val downloaded = java.util.Collections.synchronizedMap(mutableMapOf<String, List<Channel>>()) // une seule fois par URL
+                val perSource = mapSources(sources, key == ALL_MINE, progress) { src ->
                     try {
                         src.select(downloaded.getOrPut(src.url) {
                             // Code Smarters / Xtream : si la liste M3U (get.php) est bloquée ou vide,
@@ -49,7 +66,7 @@ object Loader {
                                 return@getOrPut m3u.ifEmpty { Xtream.liveChannels(code) { download(it) } }
                             }
                             val text = download(src.url)
-                            if (preset == null) headerEpg += M3uParser.epgUrls(text)
+                            if (preset == null) synchronized(headerEpg) { headerEpg += M3uParser.epgUrls(text) }
                             if (preset == null) {
                                 val head = text.trimStart().take(300).lowercase()
                                 // Lien d'une seule chaîne (.m3u8 HLS) : on la lit directement.
@@ -66,10 +83,13 @@ object Loader {
                         emptyList()
                     } catch (e: Throwable) {
                         // Serveur mort, trop lent, réponse énorme ou illisible : cette liste seulement est en erreur.
-                        errors += problem(e)
+                        synchronized(errors) { errors += problem(e) }
                         emptyList()
                     }
-                }.let { if (preset != null) Playlists.cleanUp(if (preset.id == "demo") it else onlyAllowedLanguages(it, downloaded)) else Playlists.mergeDuplicates(Playlists.noAdult(
+                }
+                // Tous mes serveurs : une seule liste, catégories fusionnées et rangées, doublons regroupés.
+                if (key == ALL_MINE) return Collected(ServerMerge.merge(perSource), errors, headerEpg, singleStream)
+                perSource.flatten().let { if (preset != null) Playlists.cleanUp(if (preset.id == "demo") it else onlyAllowedLanguages(it, downloaded)) else Playlists.mergeDuplicates(Playlists.noAdult(
                     // Liste iptv-org (pays, langue, catégorie) : seulement français, arabe, anglais, berbère ; le sport est gardé.
                     if ("/iptv/" in key || "iptv-org" in key) onlyAllowedLanguages(it, downloaded) else it
                 )) }

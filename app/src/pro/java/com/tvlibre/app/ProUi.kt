@@ -22,10 +22,12 @@ import coil.load
 
 /** Couleurs et petites briques d'écran de M'toussa TV (dessin propre à l'appli). */
 object ProUi {
-    const val ACCENT = 0xFF19C2A0.toInt()
+    // Bleu nuit des box IPTV, ligne choisie bleu clair.
+    const val ACCENT = 0xFF5AA9FF.toInt()
     const val GOLD = 0xFFFFC857.toInt()
-    const val PANEL = 0xF20D1117.toInt()
-    const val PANEL2 = 0xF2161C25.toInt()
+    const val PANEL = 0xF20E2142.toInt()
+    const val PANEL2 = 0xF2163060.toInt()
+    const val PANEL_DARK = 0xF20A1832.toInt()
     const val TEXT = 0xFFEDEFF4.toInt()
     const val MUTED = 0xFF98A2B3.toInt()
 
@@ -40,15 +42,18 @@ object ProUi {
 
     /** Fond de la ligne choisie (télécommande) ou touchée. */
     fun selector(ctx: Context): StateListDrawable = StateListDrawable().apply {
-        val on = GradientDrawable().apply { setColor(0x5519C2A0); cornerRadius = dp(ctx, 6).toFloat(); setStroke(dp(ctx, 2), ACCENT) }
+        val on = GradientDrawable().apply { setColor(0xFF3A6FC4.toInt()); cornerRadius = dp(ctx, 4).toFloat() }
         addState(intArrayOf(android.R.attr.state_focused), on)
         addState(intArrayOf(android.R.attr.state_pressed), on)
         addState(intArrayOf(android.R.attr.state_selected), on)
         addState(intArrayOf(), ColorDrawable(Color.TRANSPARENT))
     }
 
-    fun list(ctx: Context): ListView = ListView(ctx).apply {
-        selector = selector(ctx)
+    /** Liste à la télécommande : la ligne choisie grossit (fond de sélection porté par la ligne). */
+    fun list(ctx: Context): ListView = ZoomListView(ctx).apply {
+        selector = ColorDrawable(Color.TRANSPARENT)
+        // Place pour la ligne qui grossit (pas coupée sur les bords).
+        setPadding(dp(ctx, 8), dp(ctx, 4), dp(ctx, 8), dp(ctx, 4))
         isFocusable = true
         itemsCanFocus = false
         divider = ColorDrawable(0x14FFFFFF)
@@ -75,6 +80,7 @@ object ProUi {
                 orientation = LinearLayout.HORIZONTAL
                 gravity = Gravity.CENTER_VERTICAL
                 setPadding(dp(ctx, 12), dp(ctx, 10), dp(ctx, 12), dp(ctx, 10))
+                background = selector(ctx)
                 addView(text(ctx, 16f).apply { minWidth = dp(ctx, 28) })
                 addView(text(ctx, 16f), LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
                 addView(text(ctx, 13f, MUTED))
@@ -104,20 +110,27 @@ object ProUi {
                 orientation = LinearLayout.HORIZONTAL
                 gravity = Gravity.CENTER_VERTICAL
                 setPadding(dp(ctx, 8), dp(ctx, 6), dp(ctx, 10), dp(ctx, 6))
+                background = selector(ctx)
                 val num = text(ctx, 14f, MUTED).apply { minWidth = dp(ctx, 40); gravity = Gravity.END; setPadding(0, 0, dp(ctx, 10), 0) }
                 val logo = ImageView(ctx).apply { scaleType = ImageView.ScaleType.FIT_CENTER; background = rounded(0x22FFFFFF, dp(ctx, 4).toFloat()) }
-                val col = LinearLayout(ctx).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(ctx, 12), 0, 0, 0) }
-                val name = text(ctx, 16f, bold = true)
-                val prog = text(ctx, 13f, MUTED)
+                // Colonnes comme un guide : nom de la chaîne | émission en cours (avec son avancement).
+                val name = text(ctx, 16f, bold = true).apply { setPadding(dp(ctx, 12), 0, dp(ctx, 8), 0) }
+                val col = LinearLayout(ctx).apply {
+                    orientation = LinearLayout.VERTICAL
+                    setPadding(dp(ctx, 10), 0, 0, 0)
+                    background = GradientDrawable().apply { setColor(0x1AFFFFFF); cornerRadius = dp(ctx, 3).toFloat() }
+                }
+                val prog = text(ctx, 14f, TEXT)
                 val bar = ProgressBar(ctx, null, android.R.attr.progressBarStyleHorizontal).apply {
                     max = 100
                     progressTintList = android.content.res.ColorStateList.valueOf(ACCENT)
                 }
-                col.addView(name); col.addView(prog)
-                col.addView(bar, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(ctx, 3)).apply { topMargin = dp(ctx, 3) })
+                col.addView(prog)
+                col.addView(bar, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(ctx, 3)).apply { topMargin = dp(ctx, 3); rightMargin = dp(ctx, 8) })
                 addView(num)
-                addView(logo, LinearLayout.LayoutParams(dp(ctx, 64), dp(ctx, 40)))
-                addView(col, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+                addView(logo, LinearLayout.LayoutParams(dp(ctx, 56), dp(ctx, 34)))
+                addView(name, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 0.42f))
+                addView(col, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 0.58f))
                 tag = Holder(num, logo, name, prog, bar)
             }
             val h = v.tag as Holder
@@ -130,11 +143,12 @@ object ProUi {
             val (now, next) = Epg.nowNext(c)
             when {
                 now != null -> {
+                    h.prog.setTextColor(TEXT)
                     h.prog.text = "${EpgText.hm(now.start)}  ${Epg.title(now)}"
                     h.bar.progress = Epg.progress(now); h.bar.visibility = View.VISIBLE
                 }
-                next != null -> { h.prog.text = "${EpgText.hm(next.start)}  ${Epg.title(next)}"; h.bar.visibility = View.INVISIBLE }
-                else -> { h.prog.text = c.group; h.bar.visibility = View.INVISIBLE }
+                next != null -> { h.prog.setTextColor(TEXT); h.prog.text = "${EpgText.hm(next.start)}  ${Epg.title(next)}"; h.bar.visibility = View.INVISIBLE }
+                else -> { h.prog.text = "Pas d'information"; h.prog.setTextColor(MUTED); h.bar.visibility = View.INVISIBLE }
             }
             return v
         }

@@ -38,7 +38,10 @@ progress{width:100%;height:14px}
 <script>
 var NTFY = 'https://ntfy.sh/';
 var topic = (location.hash.match(/[#&]t=([a-z0-9-]+)/) || [])[1] || '';
-if (!/^tvlibre-envoi-[a-z0-9]{16}$/.test(topic)) { document.getElementById('bad').style.display = 'block'; document.getElementById('all').style.display = 'none'; }
+// QR code plus court (versions récentes) : « #k=xxxxxxxxxxxx » seulement.
+var key = (location.hash.match(/[#&]k=([a-z0-9]+)/) || [])[1] || '';
+if (!topic && key) topic = 'tvlibre-envoi-' + key;
+if (!/^tvlibre-envoi-[a-z0-9]{12,16}$/.test(topic)) { document.getElementById('bad').style.display = 'block'; document.getElementById('all').style.display = 'none'; }
 var since = Math.floor(Date.now() / 1000) - 5;
 var waiting = [];
 function el(i) { return document.getElementById(i); }

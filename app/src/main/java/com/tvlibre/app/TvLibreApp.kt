@@ -88,12 +88,13 @@ class TvLibreApp : Application(), ImageLoaderFactory {
                 val a = resumed ?: return@post
                 if (a.isFinishing) return@post
                 updateShownAt = System.currentTimeMillis()
-                val name = if (pro) "M'toussa TV" else "TV Libre"
+                val name = if (pro) "SABEG TV Pro" else "TV Libre"
                 runCatching {
                     androidx.appcompat.app.AlertDialog.Builder(a)
                         .setTitle("⬆ Mise à jour de $name")
                         .setMessage("Une nouvelle version est prête (petit fichier). Vos chaînes, serveurs et réglages sont gardés.")
                         .setPositiveButton("Installer maintenant") { _, _ -> AppInstaller.install(a, "$base/" + if (pro) "Lecteur.apk" else "TVLibre.apk", name) }
+                        .setNeutralButton("📥 Par Downloader") { _, _ -> Downloader.open(a, if (pro) Downloader.PRO_URL else Downloader.TV_LIBRE_URL) }
                         .setNegativeButton("Plus tard", null)
                         .show()
                 }

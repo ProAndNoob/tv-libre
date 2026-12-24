@@ -68,6 +68,52 @@ class Prefs(context: Context) {
     fun hide(key: String) { hidden = hidden + key }
 
     /**
+     * Chaînes effacées par l'utilisateur (choix « Effacer », pas « Masquer ») : elles ne sont plus
+     * dans la liste des chaînes masquées à remettre. Seul « Rétablir les chaînes effacées » les rend.
+     */
+    var deleted: Set<String>
+        get() = sp.getStringSet("deleted", emptySet())!!.toSet()
+        set(v) = sp.edit().putStringSet("deleted", v).apply()
+
+    /** Chaînes ajoutées à nouveau à la main : elles réapparaissent (masquées ou effacées). */
+    fun unhide(keys: Collection<String>) {
+        val k = keys.toHashSet()
+        if (hidden.any { it in k }) hidden = hidden - k
+        if (deleted.any { it in k }) deleted = deleted - k
+    }
+
+    /** Catégories masquées en entier (TV Libre) : aussi les chaînes qu'un serveur y ajoute plus tard. */
+    var hiddenGroups: Set<String>
+        get() = sp.getStringSet("hiddenGroups", emptySet())!!.toSet()
+        set(v) = sp.edit().putStringSet("hiddenGroups", v).apply()
+
+    /** Masquées + effacées : tout ce qui ne s'affiche pas. */
+    val notShown: Set<String> get() = hidden + deleted
+
+    /** Aperçu en direct de la chaîne choisie en descendant dans la liste (sans appuyer sur OK). */
+    var previewOnMove: Boolean
+        get() = sp.getBoolean("previewOnMove", true)
+        set(v) = sp.edit().putBoolean("previewOnMove", v).apply()
+
+    /**
+     * Serveurs / playlists qui ne répondent plus (vérifiés automatiquement) : cachés des menus,
+     * jamais effacés. Ils reviennent tout seuls dès qu'ils répondent à nouveau.
+     */
+    var deadPlaylists: Set<String>
+        get() = sp.getStringSet("deadPlaylists", emptySet())!!.toSet()
+        set(v) = sp.edit().putStringSet("deadPlaylists", v).apply()
+
+    /** Serveurs morts à la dernière vérification (cachés à la deuxième de suite). */
+    var suspectPlaylists: Set<String>
+        get() = sp.getStringSet("suspectPlaylists", emptySet())!!.toSet()
+        set(v) = sp.edit().putStringSet("suspectPlaylists", v).apply()
+
+    /** Dernière vérification automatique des serveurs (ms). */
+    var deadCheckedAt: Long
+        get() = sp.getLong("deadCheckedAt", 0L)
+        set(v) = sp.edit().putLong("deadCheckedAt", v).apply()
+
+    /**
      * Playlists et serveurs ajoutés par l'utilisateur (liens), les plus récents d'abord.
      * Jamais effacés par une mise à jour : ils restent dans le menu Playlist.
      */

@@ -115,10 +115,26 @@ class PlayerActivity : AppCompatActivity() {
                 }
         }
         list.setOnItemClickListener { _, _, pos, _ ->
-            if (pos != index) previous = index
-            index = pos
-            playCurrent()
+            listHandler.removeCallbacksAndMessages(null)
+            if (pos != index) { previous = beforeList.takeIf { it >= 0 && it != pos } ?: index; index = pos; playCurrent() }
+            else { if (beforeList >= 0 && beforeList != pos) previous = beforeList; remember(); showInfo() }
             hideList()
+        }
+        // Aperçu en descendant : la chaîne sur laquelle on s'arrête passe derrière la liste,
+        // sans appuyer sur OK (OK ferme ensuite la liste). Pas pour les films (repartiraient du début).
+        list.onItemSelectedListener = object : android.widget.AdapterView.OnItemSelectedListener {
+            override fun onItemSelected(p: android.widget.AdapterView<*>?, v: View?, pos: Int, id: Long) {
+                listHandler.removeCallbacksAndMessages(null)
+                if (replay || !listArmed || !Prefs(this@PlayerActivity).previewOnMove || list.visibility != View.VISIBLE || !list.hasFocus()) return
+                listHandler.postDelayed({
+                    val u = urls.getOrElse(pos) { "" }
+                    if (list.visibility == View.VISIBLE && hasWindowFocus() && list.selectedItemPosition == pos && pos != index &&
+                        !StreamUrl.isVod(u) && !StorageAccess.isDeviceFile(this@PlayerActivity, u)) {
+                        index = pos; playCurrent(preview = true); list.setItemChecked(index, true)
+                    }
+                }, 600)
+            }
+            override fun onNothingSelected(p: android.widget.AdapterView<*>?) {}
         }
         findViewById<View>(R.id.channelsButton).setOnClickListener { toggleList() }
         onBackPressedDispatcher.addCallback(this, closeList)
@@ -248,7 +264,9 @@ class PlayerActivity : AppCompatActivity() {
 
     private fun armWatchdog() {
         watchdog.removeCallbacksAndMessages(null)
-        watchdog.postDelayed({ if (player?.isPlaying != true && vlcLayout.visibility != View.VISIBLE) onExoFail() }, 12_000)
+        // Film (gros fichier) : plus de temps pour démarrer qu'un direct.
+        val vod = StreamUrl.isVod(urls.getOrElse(index) { "" })
+        watchdog.postDelayed({ if (player?.isPlaying != true && vlcLayout.visibility != View.VISIBLE) onExoFail() }, if (vod) 35_000L else 12_000L)
     }
 
     /** Bouton « lien suivant » : passe tout de suite à l'adresse suivante de la chaîne. */
@@ -264,16 +282,18 @@ class PlayerActivity : AppCompatActivity() {
         } else startVlc()
     }
 
-    private fun playCurrent() {
+    /** [preview] : aperçu depuis la liste (pas dans les récents, pas de bandeau). */
+    private fun playCurrent(preview: Boolean = false) {
         val p = player ?: return
         if (urls.isEmpty()) return
         if (Playlists.isAdult(Channel(names.getOrElse(index) { "" }, urls[index]))) { cutAdult(); return }
+        // Film téléchargé sur la box : autorisation de lire les vidéos demandée, puis lecture.
+        if (!StorageAccess.ensure(this, urls[index])) return
         stopVlc()
         error.visibility = View.GONE
         error.setText(R.string.stream_error)
         title.text = names.getOrElse(index) { "" }
-        remember()
-        showInfo()
+        if (!preview) { remember(); showInfo() }
         applyQuality(p, title.text.toString())
         alt = 0
         asFile = false
@@ -321,7 +341,8 @@ class PlayerActivity : AppCompatActivity() {
         val (raw, all) = StreamUrl.split(StreamUrl.alternatives(urls[index]).getOrElse(alt) { urls[index] })
         // rtmp://, udp://, .avi… : ExoPlayer ne sait pas, VLC directement.
         if (StreamUrl.vlcOnly(raw)) { startVlc(); return }
-        val url = if (tsAsHls && StreamUrl.isTs(raw)) StreamUrl.tsToHls(raw) else raw
+        // Films : espaces / lettres arabes encodés, liens Dropbox / Google Drive rendus directs.
+        val url = StreamUrl.playable(if (tsAsHls && StreamUrl.isTs(raw)) StreamUrl.tsToHls(raw) else raw)
         val agent = all.entries.firstOrNull { it.key.equals("User-Agent", true) }?.value
         val headers = all.filterKeys { !it.equals("User-Agent", true) }
         http?.setUserAgent(agent ?: StreamUrl.USER_AGENT)
@@ -329,7 +350,7 @@ class PlayerActivity : AppCompatActivity() {
         armWatchdog()
         val item = MediaItem.fromUri(url)
         val hls = hlsSources
-        if (!asFile && hls != null && (StreamUrl.isHls(url) || url != raw)) p.setMediaSource(hls.createMediaSource(item))
+        if (!asFile && hls != null && !StreamUrl.isVod(url) && (StreamUrl.isHls(url) || (tsAsHls && StreamUrl.isTs(raw)))) p.setMediaSource(hls.createMediaSource(item))
         else p.setMediaItem(item)
         p.prepare()
         p.playWhenReady = true
@@ -362,10 +383,12 @@ class PlayerActivity : AppCompatActivity() {
         val prefs = Prefs(this)
         params.clearOverridesOfType(C.TRACK_TYPE_AUDIO).clearOverridesOfType(C.TRACK_TYPE_TEXT)
         // Langue choisie d'abord, puis le français, l'arabe et l'anglais.
-        if (prefs.audioLang.isEmpty()) params.setPreferredAudioLanguages()
-        else params.setPreferredAudioLanguages(*listOf(prefs.audioLang, "fr", "ar", "en").distinct().toTypedArray())
         val name = if (::names.isInitialized) names.getOrElse(index) { "" } else ""
-        if (prefs.subtitleLang.isEmpty() && Playlists.isMovieChannel(name)) {
+        // Film, épisode ou reportage : la piste française (doublage) d'abord quand le fichier l'a, puis l'arabe.
+        val film = (::urls.isInitialized && StreamUrl.isVod(urls.getOrElse(index) { "" })) || Playlists.isMovieChannel(name) || Regex("(?i)(docu|reportage|وثائقي)").containsMatchIn(name)
+        if (prefs.audioLang.isEmpty()) { if (film) params.setPreferredAudioLanguages("fr", "ar") else params.setPreferredAudioLanguages() }
+        else params.setPreferredAudioLanguages(*listOf(prefs.audioLang, "fr", "ar", "en").distinct().toTypedArray())
+        if (prefs.subtitleLang.isEmpty() && film) {
             // Films : sous-titres en français, sinon en arabe, quand la chaîne les envoie
             // (choix possible dans le menu Langues). Pas de traduction automatique.
             params.setTrackTypeDisabled(C.TRACK_TYPE_TEXT, false)
@@ -486,15 +509,27 @@ class PlayerActivity : AppCompatActivity() {
         override fun handleOnBackPressed() = hideList()
     }
 
+    private val listHandler = Handler(Looper.getMainLooper())
+    /** Aperçu seulement après un vrai déplacement (▲▼) dans la liste, pas à son ouverture. */
+    private var listArmed = false
+    /** Chaîne regardée avant d'ouvrir la liste. */
+    private var beforeList = -1
+
     private fun showList() {
         closeList.isEnabled = true
-        list.visibility = View.VISIBLE
+        listArmed = false
+        if (list.visibility != View.VISIBLE) beforeList = index
+        Anim.slideIn(list)
         list.setItemChecked(index, true)
-        list.setSelection(maxOf(0, index - 3))
+        list.setSelection(index)
         list.requestFocus()
     }
 
     private fun hideList() {
+        listHandler.removeCallbacksAndMessages(null)
+        // Liste fermée sur une chaîne vue en aperçu : elle devient la chaîne regardée.
+        if (list.visibility == View.VISIBLE && beforeList >= 0 && index != beforeList) { previous = beforeList; remember() }
+        beforeList = -1
         closeList.isEnabled = false
         list.visibility = View.GONE
         showControls()
@@ -511,6 +546,8 @@ class PlayerActivity : AppCompatActivity() {
             if (kept) return true
             return super.dispatchKeyEvent(event)
         }
+        if (event.action == KeyEvent.ACTION_DOWN && list.visibility == View.VISIBLE &&
+            (event.keyCode == KeyEvent.KEYCODE_DPAD_UP || event.keyCode == KeyEvent.KEYCODE_DPAD_DOWN)) listArmed = true
         if (event.action == KeyEvent.ACTION_DOWN && event.keyCode in ZAP_KEYS && onKeyDown(event.keyCode, event)) return true
         if (event.action == KeyEvent.ACTION_UP && event.keyCode in ZAP_KEYS && list.visibility != View.VISIBLE &&
             !(event.keyCode == KeyEvent.KEYCODE_DPAD_UP || event.keyCode == KeyEvent.KEYCODE_DPAD_DOWN)) return true
@@ -547,6 +584,13 @@ class PlayerActivity : AppCompatActivity() {
         return super.onKeyDown(keyCode, event)
     }
 
+    override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+        if (requestCode != 4210) return
+        if (grantResults.firstOrNull() == android.content.pm.PackageManager.PERMISSION_GRANTED) playCurrent()
+        else { error.text = "Autorisation refusée : impossible de lire ce fichier de la box."; error.visibility = View.VISIBLE }
+    }
+
     override fun onSaveInstanceState(outState: Bundle) {
         super.onSaveInstanceState(outState)
         outState.putInt(EXTRA_INDEX, index)
@@ -557,7 +601,7 @@ class PlayerActivity : AppCompatActivity() {
 
     private lateinit var infoBar: View
     private lateinit var typedView: TextView
-    private val hideInfo = Runnable { infoBar.visibility = View.GONE }
+    private val hideInfo = Runnable { Anim.sinkOut(infoBar) }
 
     /** Chaîne regardée : ajoutée aux récents et gardée pour la reprise au lancement. */
     private fun remember() {
@@ -591,7 +635,7 @@ class PlayerActivity : AppCompatActivity() {
         }
         nextView.text = next?.let { getString(R.string.next_prog, EpgText.hm(it.start), Epg.title(it)) }.orEmpty()
         nextView.visibility = if (next != null) View.VISIBLE else View.GONE
-        infoBar.visibility = View.VISIBLE
+        Anim.riseIn(infoBar)
         handler.removeCallbacks(hideInfo)
         handler.postDelayed(hideInfo, if (force) 10_000 else 5_000)
         handler.removeCallbacks(infoTick)
@@ -739,7 +783,7 @@ class PlayerActivity : AppCompatActivity() {
             }
             mp.stop()
             val (raw, headers) = StreamUrl.split(list[vlcAlt])
-            val media = org.videolan.libvlc.Media(lib, android.net.Uri.parse(raw))
+            val media = org.videolan.libvlc.Media(lib, android.net.Uri.parse(StreamUrl.playable(raw)))
             val agent = headers.entries.firstOrNull { it.key.equals("User-Agent", true) }?.value
             media.addOption(":http-user-agent=" + (agent ?: StreamUrl.VLC_AGENT))
             headers.entries.firstOrNull { it.key.equals("Referer", true) }?.let { media.addOption(":http-referrer=" + it.value) }
