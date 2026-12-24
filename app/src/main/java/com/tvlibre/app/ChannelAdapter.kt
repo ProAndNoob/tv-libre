@@ -39,6 +39,11 @@ class ChannelAdapter(
     override fun onCreateViewHolder(parent: ViewGroup, viewType: Int) =
         VH(LayoutInflater.from(parent.context).inflate(R.layout.item_channel, parent, false))
 
+    /** Ligne animée (zoom) qui sort de l'écran : remise à plat puis recyclée normalement. */
+    override fun onFailedToRecycleView(h: VH): Boolean { Anim.reset(h.itemView); return true }
+
+    override fun onViewRecycled(h: VH) { Anim.reset(h.itemView) }
+
     override fun getItemCount() = items.size
 
     override fun onBindViewHolder(h: VH, position: Int) {

@@ -156,6 +156,9 @@ class MainActivity : AppCompatActivity() {
             clipChildren = false
             (parent as? android.view.ViewGroup)?.clipChildren = false
             layoutManager = LinearLayoutManager(this@MainActivity)
+            // Pas d'animation d'ajout/retrait : la liste est remplacée d'un coup (évite le plantage
+            // « child not detached » quand le guide et une nouvelle liste arrivent en même temps).
+            itemAnimator = null
             adapter = this@MainActivity.adapter
         }
         if (wide) setupWide()

@@ -27,6 +27,9 @@ object Anim {
         v.pivotX = v.width / 2f
         v.pivotY = v.height / 2f
         v.animate().cancel()
+        // Ligne en train de quitter la liste (recyclée) : valeur posée directement, sans animation,
+        // pour qu'elle ne garde pas un « état transitoire » qui bloque son recyclage.
+        if (!on && (v.parent == null || !v.isAttachedToWindow)) { reset(v); return }
         v.animate()
             .scaleX(if (on) ZOOM else 1f).scaleY(if (on) ZOOM else 1f)
             .translationZ(if (on) dp(v, 6f) else 0f)
