@@ -6,9 +6,11 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
 
 /** Un code = 5 appareils au plus, du même réseau Internet. */
 @RunWith(RobolectricTestRunner::class)
+@Config(sdk = [34])
 class SeatsTest {
     private fun msg(t: Long, dev: String, net: String) =
         """{"id":"x$t","time":$t,"event":"message","topic":"t","message":"SEAT1 $dev $net"}"""
