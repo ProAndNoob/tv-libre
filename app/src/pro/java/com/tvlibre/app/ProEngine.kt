@@ -176,6 +176,14 @@ class ProEngine(
         }
         val lang = Prefs(ctx).audioLang
         if (lang.isNotEmpty()) params.setPreferredAudioLanguage(lang)
+        else if (isVod()) {
+            // Film / épisode : doublage français d'abord s'il existe dans le fichier, puis l'arabe ;
+            // sous-titres français, sinon arabes, quand le fichier en contient.
+            params.setPreferredAudioLanguages("fr", "ar")
+                .setTrackTypeDisabled(androidx.media3.common.C.TRACK_TYPE_TEXT, false)
+                .setPreferredTextLanguages("fr", "ar")
+                .setSelectUndeterminedTextLanguage(false)
+        } else params.setPreferredAudioLanguages().setPreferredTextLanguages() // direct : la langue de la chaîne
         player.trackSelectionParameters = params.build()
     }
 

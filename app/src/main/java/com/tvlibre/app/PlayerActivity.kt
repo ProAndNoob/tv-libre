@@ -383,10 +383,12 @@ class PlayerActivity : AppCompatActivity() {
         val prefs = Prefs(this)
         params.clearOverridesOfType(C.TRACK_TYPE_AUDIO).clearOverridesOfType(C.TRACK_TYPE_TEXT)
         // Langue choisie d'abord, puis le français, l'arabe et l'anglais.
-        if (prefs.audioLang.isEmpty()) params.setPreferredAudioLanguages()
-        else params.setPreferredAudioLanguages(*listOf(prefs.audioLang, "fr", "ar", "en").distinct().toTypedArray())
         val name = if (::names.isInitialized) names.getOrElse(index) { "" } else ""
-        if (prefs.subtitleLang.isEmpty() && Playlists.isMovieChannel(name)) {
+        // Film, épisode ou reportage : la piste française (doublage) d'abord quand le fichier l'a, puis l'arabe.
+        val film = (::urls.isInitialized && StreamUrl.isVod(urls.getOrElse(index) { "" })) || Playlists.isMovieChannel(name) || Regex("(?i)(docu|reportage|وثائقي)").containsMatchIn(name)
+        if (prefs.audioLang.isEmpty()) { if (film) params.setPreferredAudioLanguages("fr", "ar") else params.setPreferredAudioLanguages() }
+        else params.setPreferredAudioLanguages(*listOf(prefs.audioLang, "fr", "ar", "en").distinct().toTypedArray())
+        if (prefs.subtitleLang.isEmpty() && film) {
             // Films : sous-titres en français, sinon en arabe, quand la chaîne les envoie
             // (choix possible dans le menu Langues). Pas de traduction automatique.
             params.setTrackTypeDisabled(C.TRACK_TYPE_TEXT, false)
