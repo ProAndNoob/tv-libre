@@ -420,7 +420,10 @@ class ProActivity : AppCompatActivity() {
         groupList.setOnItemClickListener { _, _, pos, _ -> groups.getOrNull(pos)?.let { selectGroup(it, focusChannels = true) } }
         groupList.setOnItemLongClickListener { _, _, pos, _ -> groups.getOrNull(pos)?.let { groupMenu(it) }; true }
         channelList.setOnItemSelectedListener(object : android.widget.AdapterView.OnItemSelectedListener {
-            override fun onItemSelected(p: android.widget.AdapterView<*>?, v: View?, pos: Int, id: Long) = updateDetails()
+            override fun onItemSelected(p: android.widget.AdapterView<*>?, v: View?, pos: Int, id: Long) {
+                updateDetails()
+                schedulePreview(pos)
+            }
             override fun onNothingSelected(p: android.widget.AdapterView<*>?) {}
         })
         channelList.setOnItemClickListener { _, _, pos, _ ->
@@ -432,6 +435,27 @@ class ProActivity : AppCompatActivity() {
     }
 
     private var pendingGroup = Runnable {}
+
+    /**
+     * Aperçu en descendant (comme sur les box IPTV) : la chaîne sur laquelle on s'arrête une
+     * demi-seconde passe derrière la liste, sans appuyer sur OK. OK la met ensuite en plein écran.
+     * Pas pour les films et séries (ils démarreraient du début à chaque passage).
+     */
+    private var pendingPreview = Runnable {}
+
+    private fun schedulePreview(pos: Int) {
+        handler.removeCallbacks(pendingPreview)
+        if (!prefs.previewOnMove || !store.activated) return
+        pendingPreview = Runnable {
+            if (listPanel.visibility != View.VISIBLE || !channelList.hasFocus() || isFinishing) return@Runnable
+            if (channelList.selectedItemPosition != pos) return@Runnable
+            val c = channelAdapter.rows.getOrNull(pos) ?: return@Runnable
+            if (c.url == playing?.url && engine.channel != null) return@Runnable
+            if (ProGroups.kind(c) != ProGroups.Kind.LIVE || isLockedFor(c) || StreamUrl.isWeb(c.url)) return@Runnable
+            play(c, keepList = true)
+        }
+        handler.postDelayed(pendingPreview, 550)
+    }
 
     private fun buildMenu() {
         menuPanel = LinearLayout(this).apply {
@@ -470,7 +494,7 @@ class ProActivity : AppCompatActivity() {
         if (message.text.startsWith("⏳")) message.visibility = View.GONE
         menuPanel.visibility = View.GONE
         infoBar.visibility = View.GONE
-        listPanel.visibility = View.VISIBLE
+        Anim.slideIn(listPanel)
         channelAdapter.playingUrl = playing?.url
         channelAdapter.notifyDataSetChanged()
         val i = channelAdapter.rows.indexOfFirst { it.url == playing?.url }
@@ -485,7 +509,7 @@ class ProActivity : AppCompatActivity() {
     private fun showMenu() {
         listPanel.visibility = View.GONE
         infoBar.visibility = View.GONE
-        menuPanel.visibility = View.VISIBLE
+        Anim.slideIn(menuPanel)
         menuList.requestFocus()
         menuList.setSelection(0)
     }
@@ -746,7 +770,7 @@ class ProActivity : AppCompatActivity() {
     /** Range à nouveau les chaînes (après un changement de playlist, de groupe, de favori…). */
     internal fun refreshAll(after: () -> Unit = {}) {
         val input = store.playlists.filter { it.enabled }.map { lists[it.id].orEmpty() }
-        val hiddenCh = prefs.hidden
+        val hiddenCh = prefs.notShown
         val order = store.groupOrder
         val hiddenG = store.hiddenGroups
         val tidy = store.tidy
@@ -840,10 +864,11 @@ class ProActivity : AppCompatActivity() {
     private fun groupKey(g: String) = groupKeys.getOrPut(g) { ProGroups.key(g) }
     private val sportWord = Regex("""(?i)(sport|bein|football|foot|رياض)""")
 
-    fun play(c: Channel) {
+    fun play(c: Channel, keepList: Boolean = false) {
         if (!store.activated) { askActivation(); return }
         if (Playlists.isAdult(c)) { cutAdult(); return }
-        if (isLockedFor(c)) { askPin { unlocked = true; play(c) }; return }
+        if (isLockedFor(c)) { if (!keepList) askPin { unlocked = true; play(c) }; return }
+        if (!keepList && !StorageAccess.ensure(this, c.url)) { pendingFile = c; return }
         if (StreamUrl.isWeb(c.url)) {
             try { startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(StreamUrl.split(c.url).first))) } catch (_: Exception) {}
             return
@@ -851,13 +876,14 @@ class ProActivity : AppCompatActivity() {
         if (playing?.url != c.url) previous = playing
         playing = c
         prefs.lastChannel = c
-        prefs.addRecent(c.url)
-        hideList(); hideMenu()
+        if (!keepList) prefs.addRecent(c.url)
+        if (!keepList) { hideList(); hideMenu() }
         message.visibility = View.GONE
         channelAdapter.playingUrl = c.url
+        if (keepList) channelAdapter.notifyDataSetChanged()
         if (isAdultNow(c)) { cutAdult(); return }
         store.lastPlayOk = false
-        showMessage("⏳ ${c.name}…")
+        if (!keepList) showMessage("⏳ ${c.name}…")
         try {
             engine.play(withBackups(c))
         } catch (e: Throwable) {
@@ -865,7 +891,16 @@ class ProActivity : AppCompatActivity() {
             showMessage("Chaîne indisponible pour le moment.", 4000); showList(); return
         }
         if (engine.channel == null && message.text.startsWith("⏳")) message.visibility = View.GONE // passée tout de suite au lecteur avancé
-        showInfo(5000)
+        if (!keepList) showInfo(5000)
+    }
+
+    /** Film de la box en attente de l'autorisation de lire les vidéos. */
+    private var pendingFile: Channel? = null
+
+    override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+        val c = pendingFile; pendingFile = null
+        if (requestCode == 4210 && c != null && grantResults.firstOrNull() == android.content.pm.PackageManager.PERMISSION_GRANTED) play(c)
     }
 
     /** ExoPlayer n'y arrive pas : le lecteur avancé (VLC, liens de secours) prend la chaîne. */
@@ -893,12 +928,12 @@ class ProActivity : AppCompatActivity() {
         val c = playing ?: return
         if (listPanel.visibility == View.VISIBLE || menuPanel.visibility == View.VISIBLE) return
         updateInfo()
-        infoBar.visibility = View.VISIBLE
+        Anim.riseIn(infoBar)
         handler.removeCallbacks(hideInfo)
         handler.postDelayed(hideInfo, ms)
         infoName.text = c.name
     }
-    private val hideInfo = Runnable { infoBar.visibility = View.GONE }
+    private val hideInfo = Runnable { Anim.sinkOut(infoBar) }
 
     private fun updateInfo() {
         val c = playing ?: return
@@ -1089,9 +1124,58 @@ class ProActivity : AppCompatActivity() {
         items += "ℹ Infos de la chaîne" to { channelInfo(c) }
         items += "🙈 Masquer la chaîne" to {
             prefs.hide(Playlists.channelKey(c)); refreshAll()
-            Toast.makeText(this, "Masquée. Réglages > Chaînes masquées pour la remettre.", Toast.LENGTH_LONG).show()
+            Toast.makeText(this, "🙈 Masquée. Réglages > Chaînes masquées pour la remettre.", Toast.LENGTH_LONG).show()
         }
+        items += "🗑 Effacer la chaîne" to {
+            AlertDialog.Builder(this).setTitle("🗑 Effacer « ${c.name} » ?")
+                .setMessage("Elle disparaît de toutes les listes, même après les mises à jour des serveurs.")
+                .setPositiveButton("Effacer") { _, _ ->
+                    prefs.deleted = prefs.deleted + Playlists.channelKey(c); refreshAll()
+                    Toast.makeText(this, "🗑 « ${c.name} » effacée", Toast.LENGTH_SHORT).show()
+                }
+                .setNegativeButton(R.string.cancel, null).show()
+        }
+        items += "☑ Masquer ou effacer plusieurs chaînes…" to { hideMany(c) }
+        if (group !in listOf(ALL, FAVS, RECENTS, SEARCH)) items += "🙈 Masquer toute la catégorie « $group »" to { hideGroup(group) }
         dialog(c.name, items)
+    }
+
+    /** Liste à cocher des chaînes du groupe affiché, puis « Masquer » ou « Effacer ». */
+    private fun hideMany(first: Channel) {
+        val list = channelAdapter.rows
+        if (list.isEmpty()) return
+        val checked = BooleanArray(list.size) { list[it].url == first.url }
+        fun chosen() = list.filterIndexed { i, _ -> checked[i] }.map { Playlists.channelKey(it) }
+        val d = AlertDialog.Builder(this).setTitle("Cochez les chaînes")
+            .setMultiChoiceItems(list.map { it.name }.toTypedArray(), checked) { _, i, on -> checked[i] = on }
+            .setPositiveButton("🙈 Masquer") { _, _ ->
+                val k = chosen(); if (k.isEmpty()) return@setPositiveButton
+                prefs.hidden = prefs.hidden + k; refreshAll()
+                Toast.makeText(this, "🙈 ${k.size} chaînes masquées", Toast.LENGTH_LONG).show()
+            }
+            .setNegativeButton("🗑 Effacer") { _, _ ->
+                val k = chosen(); if (k.isEmpty()) return@setNegativeButton
+                prefs.deleted = prefs.deleted + k; refreshAll()
+                Toast.makeText(this, "🗑 ${k.size} chaînes effacées", Toast.LENGTH_LONG).show()
+            }
+            .setNeutralButton("Tout cocher", null)
+            .create()
+        d.setOnShowListener {
+            d.getButton(AlertDialog.BUTTON_NEUTRAL).setOnClickListener {
+                val all = !checked.all { it }
+                checked.fill(all)
+                for (i in checked.indices) d.listView.setItemChecked(i, all)
+            }
+        }
+        d.show()
+    }
+
+    /** Masquer un groupe entier (depuis la colonne des groupes ou le menu d'une chaîne). */
+    private fun hideGroup(g: String) {
+        store.hiddenGroups = store.hiddenGroups + g
+        if (group == g) group = ALL
+        refreshAll()
+        Toast.makeText(this, "🙈 « $g » masqué. Réglages > Groupes pour le remettre.", Toast.LENGTH_LONG).show()
     }
 
     private fun channelInfo(c: Channel) {
@@ -1114,10 +1198,10 @@ class ProActivity : AppCompatActivity() {
         if (g == FAVS) { dialog(label(g), listOf("↕ Ranger les favoris" to { channelsOf(FAVS).firstOrNull()?.let { moveFavorite(it) } ?: Unit }, "📅 Guide des favoris" to { group = FAVS; openGuide() })); return }
         val locked = isLockedGroup(g)
         dialog(g, listOf(
+            "🙈 Masquer la catégorie" to { hideGroup(g) },
             "▲ Monter le groupe" to { moveGroup(g, -1) },
             "▼ Descendre le groupe" to { moveGroup(g, +1) },
             "⤒ Mettre en premier" to { moveGroup(g, -9999) },
-            "🙈 Masquer le groupe" to { store.hiddenGroups = store.hiddenGroups + g; refreshAll() },
             (if (locked) "🔓 Déverrouiller le groupe" else "🔒 Verrouiller le groupe (code)") to { toggleLock(g) },
             "📅 Guide TV de ce groupe" to { group = g; openGuide() },
         ))
@@ -1446,18 +1530,32 @@ class ProActivity : AppCompatActivity() {
         val items = mutableListOf<Pair<String, () -> Unit>>()
         items += "➕ Ajouter une playlist ou un serveur" to { addPlaylist() }
         items += "📱 Envoyer depuis le téléphone (QR code)" to { phoneSend() }
-        list.forEach { p ->
+        // Listes en panne (aucune chaîne + erreur au dernier essai) : cachées automatiquement dans
+        // un seul dossier, jamais effacées ; elles reviennent seules dès qu'elles répondent.
+        val broken = list.filter { isBroken(it) }
+        list.filterNot { isBroken(it) }.forEach { p ->
             val n = lists[p.id]?.size ?: 0
-            val err = if (p.enabled && n == 0) store.lastError(p.id) else ""
-            items += "${if (!p.enabled) "⬜" else if (n == 0) "❌" else "✅"} ${p.name}  ($n)" + (if (err.isNotEmpty()) "  ⚠ ${err.take(40)}" else "") to { playlistMenu(p) }
+            items += "${if (!p.enabled) "⬜" else if (n == 0) "⏳" else "✅"} ${p.name}  ($n)" to { playlistMenu(p) }
         }
-        val empty = list.filter { it.enabled && lists[it.id].isNullOrEmpty() }
-        if (empty.isNotEmpty()) items.add(1, "🔁 Réessayer les ${empty.size} listes sans chaîne" to { empty.forEach { p -> refreshPlaylists(force = true, only = p.id) } })
+        if (broken.isNotEmpty()) items.add(2, "⚠ Listes en panne cachées (${broken.size})" to { brokenMenu() })
         items += "🌐 Chercher de nouvelles listes" to { catalogue() }
         items += "🔄 Tout mettre à jour maintenant" to { refreshPlaylists(force = true) }
         items += "📥 Importer (TV Libre, TiviMate, fichier)" to { importMenu() }
         if (list.isNotEmpty()) items += "🗑 Effacer des serveurs (morts ou inutiles)" to { deleteServers() }
         dialog("☰ Playlists", items)
+    }
+
+    /** Liste activée qui n'a donné aucune chaîne au dernier essai (erreur notée). */
+    private fun isBroken(p: ProStore.Playlist) = p.enabled && lists[p.id].isNullOrEmpty() && store.lastError(p.id).isNotEmpty() && !loading
+
+    private fun brokenMenu() {
+        val broken = store.playlists.filter { isBroken(it) }
+        if (broken.isEmpty()) { playlistsMenu(); return }
+        val items = mutableListOf<Pair<String, () -> Unit>>()
+        items += "🔁 Réessayer les ${broken.size} listes" to { broken.forEach { p -> refreshPlaylists(force = true, only = p.id) } }
+        items += "🗑 Effacer des listes en panne" to { deleteServers() }
+        broken.forEach { p -> items += "❌ ${p.name}  ⚠ ${store.lastError(p.id).take(40)}" to { playlistMenu(p) } }
+        dialog("⚠ Listes en panne (cachées)", items)
     }
 
     /**
@@ -1541,7 +1639,7 @@ class ProActivity : AppCompatActivity() {
                 .filter { (n, u) -> u.startsWith("http") && !Playlists.isAdultText(n) && !Playlists.isAdultUrl(u) }
             val have = store.playlists.map { it.url }.toSet()
             val fresh = entries.filter { it.second !in have }
-            if (fresh.isEmpty()) { Toast.makeText(this@ProActivity, "Tu as déjà toutes les listes proposées.", Toast.LENGTH_LONG).show(); return@launch }
+            if (fresh.isEmpty()) { Toast.makeText(this@ProActivity, "Vous avez déjà toutes les listes proposées.", Toast.LENGTH_LONG).show(); return@launch }
             val checked = BooleanArray(fresh.size)
             AlertDialog.Builder(this@ProActivity).setTitle("🌐 Nouvelles listes (${fresh.size})")
                 .setMultiChoiceItems(fresh.map { it.first }.toTypedArray(), checked) { _, i, on -> checked[i] = on }
@@ -1567,7 +1665,7 @@ class ProActivity : AppCompatActivity() {
             },
             "📅 Lien du guide TV (EPG) : ${p.epg.ifBlank { "auto" }}" to { askText("Lien XMLTV (vide = automatique)", p.epg) { store.update(p.copy(epg = it)); refreshEpg(true) } },
             "🗑 Supprimer" to {
-                AlertDialog.Builder(this).setTitle(p.name).setMessage("Supprimer cette playlist de M'toussa TV ?")
+                AlertDialog.Builder(this).setTitle(p.name).setMessage("Supprimer cette playlist de SABEG TV Pro ?")
                     .setPositiveButton("Supprimer") { _, _ -> store.remove(p.id); lists.remove(p.id); refreshAll() }
                     .setNegativeButton(R.string.cancel, null).show()
             },
@@ -1725,7 +1823,7 @@ class ProActivity : AppCompatActivity() {
                     AlertDialog.Builder(this@ProActivity)
                         .setTitle("✅ TV Libre importée")
                         .setMessage("${d.playlists.size} serveurs et playlists, ${d.files.size} listes (mes liens, 📝).\n" +
-                            "M'toussa TV : ${store.playlists.count { it.enabled }} playlists, ${all.size} chaînes.")
+                            "SABEG TV Pro : ${store.playlists.count { it.enabled }} playlists, ${all.size} chaînes.")
                         .setPositiveButton(R.string.ok, null).show()
                 }
             }
@@ -1742,7 +1840,7 @@ class ProActivity : AppCompatActivity() {
             val ok = withContext(Dispatchers.IO) { runCatching { Loader.download(ProStore.TV_LIBRE_LOCAL).contains("#EXTINF") }.getOrDefault(false) }
             if (ok) { refreshPlaylists(force = true, only = "tvlibre"); Toast.makeText(this@ProActivity, "TV Libre : chaînes importées", Toast.LENGTH_LONG).show() }
             else AlertDialog.Builder(this@ProActivity).setTitle("TV Libre")
-                .setMessage("Ouvre TV Libre sur cette box, puis Réglages > « 📤 Envoyer toutes mes chaînes vers TiviMate ». Reviens ici et refais Importer : toutes tes chaînes et tes serveurs arrivent.")
+                .setMessage("Ouvrez TV Libre sur cette box, puis Réglages > « 📤 Envoyer toutes mes chaînes vers TiviMate ». Revenez ici et refaites Importer : toutes vos chaînes et vos serveurs arrivent.")
                 .setPositiveButton("Ouvrir TV Libre") { _, _ ->
                     packageManager.getLaunchIntentForPackage("com.tvlibre.app")?.let { startActivity(it) }
                         ?: Toast.makeText(this@ProActivity, "TV Libre n'est pas installée sur cet appareil", Toast.LENGTH_LONG).show()
@@ -1799,7 +1897,8 @@ class ProActivity : AppCompatActivity() {
             "📁 Groupes : afficher / masquer" to { hideGroups() },
             "↕ Groupes : ordre" to { orderGroups() },
             "🔒 Contrôle parental" to { parental() },
-            "🙈 Chaînes masquées" to { restoreHidden() },
+            "🙈 Chaînes masquées / effacées" to { restoreHidden() },
+            "👁 Aperçu en descendant dans la liste : ${onOff(prefs.previewOnMove)}" to { prefs.previewOnMove = !prefs.previewOnMove; settings() },
             "🎚 Qualité : ${prefs.quality.label}" to {
                 val modes = Quality.Mode.values()
                 dialog("Qualité", modes.map { m -> m.label to { prefs.quality = m; Quality.mode = m; playing?.let { play(it) }; Unit } })
@@ -1895,7 +1994,7 @@ class ProActivity : AppCompatActivity() {
 
     private fun orderGroups() {
         val names = realGroups()
-        dialog("Choisis un groupe à déplacer", names.map { g -> g to {
+        dialog("Choisissez un groupe à déplacer", names.map { g -> g to {
             dialog(g, listOf(
                 "▲ Monter" to { val l = names.toMutableList(); val i = l.indexOf(g); l.removeAt(i); l.add((i - 1).coerceAtLeast(0), g); store.groupOrder = l; refreshAll(); orderGroups() },
                 "▼ Descendre" to { val l = names.toMutableList(); val i = l.indexOf(g); l.removeAt(i); l.add((i + 1).coerceAtMost(l.size), g); store.groupOrder = l; refreshAll(); orderGroups() },
@@ -1907,9 +2006,17 @@ class ProActivity : AppCompatActivity() {
 
     private fun restoreHidden() {
         val keys = prefs.hidden.toList().sorted()
-        if (keys.isEmpty()) { Toast.makeText(this, "Aucune chaîne masquée", Toast.LENGTH_SHORT).show(); return }
-        dialog("Remettre une chaîne", keys.map { k -> k.replace("|", " · ") to { prefs.hidden = prefs.hidden - k; refreshAll() } } +
-            ("↺ Tout remettre" to { prefs.hidden = emptySet(); refreshAll() }))
+        val deleted = prefs.deleted
+        if (keys.isEmpty() && deleted.isEmpty()) { Toast.makeText(this, "Aucune chaîne masquée", Toast.LENGTH_SHORT).show(); return }
+        val items = mutableListOf<Pair<String, () -> Unit>>()
+        if (keys.isNotEmpty()) items += "↺ Tout remettre (${keys.size})" to { prefs.hidden = emptySet(); refreshAll() }
+        items += keys.map { k -> k.replace("|", " · ") to { prefs.hidden = prefs.hidden - k; refreshAll() } }
+        if (deleted.isNotEmpty()) items += "🗑 Rétablir les chaînes effacées (${deleted.size})" to {
+            AlertDialog.Builder(this).setTitle("Rétablir ${deleted.size} chaînes effacées ?")
+                .setPositiveButton(R.string.ok) { _, _ -> prefs.deleted = emptySet(); refreshAll() }
+                .setNegativeButton(R.string.cancel, null).show()
+        }
+        dialog("Remettre une chaîne", items)
     }
 
     // ---------- Contrôle parental ----------
@@ -1977,17 +2084,18 @@ class ProActivity : AppCompatActivity() {
         lifecycleScope.launch {
             val latest = withContext(Dispatchers.IO) { runCatching { Loader.download(UPDATE_VERSION_URL).trim().toInt() }.getOrNull() }
             if (latest == null || latest <= BuildConfig.VERSION_CODE) {
-                if (manual) Toast.makeText(this@ProActivity, "M'toussa TV est à jour (v${BuildConfig.VERSION_NAME})", Toast.LENGTH_LONG).show()
+                if (manual) Toast.makeText(this@ProActivity, "SABEG TV Pro est à jour (v${BuildConfig.VERSION_NAME})", Toast.LENGTH_LONG).show()
                 return@launch
             }
             if (isFinishing) return@launch
             AlertDialog.Builder(this@ProActivity).setTitle("⬆ Nouvelle version")
-                .setMessage("Une nouvelle version de M'toussa TV est prête. Tes playlists, favoris et réglages sont gardés.")
+                .setMessage("Une nouvelle version de SABEG TV Pro est prête. Vos playlists, favoris et réglages sont gardés.")
                 .setPositiveButton("Installer") { _, _ -> installUpdate() }
+                .setNeutralButton("📥 Par Downloader") { _, _ -> Downloader.open(this@ProActivity, Downloader.PRO_URL) }
                 .setNegativeButton("Plus tard", null).show()
         }
     }
 
-    private fun installUpdate() = AppInstaller.install(this, UPDATE_APK_URL, "M'toussa TV")
+    private fun installUpdate() = AppInstaller.install(this, UPDATE_APK_URL, "SABEG TV Pro")
 
 }

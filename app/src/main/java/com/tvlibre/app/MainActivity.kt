@@ -70,7 +70,7 @@ class MainActivity : AppCompatActivity() {
                 val old = made.read(name)
                 made.save(name, (old + chans).distinctBy { it.url })
                 prefs.removedMade = prefs.removedMade - name
-                prefs.hidden = prefs.hidden - chans.map { Playlists.channelKey(it) }.toSet()
+                prefs.unhide(chans.map { Playlists.channelKey(it) })
                 Toast.makeText(this, "✅ Gardée dans Mes playlists : 📝 $name (${chans.size} chaînes)", Toast.LENGTH_LONG).show()
             }
             useText(text)
@@ -149,8 +149,12 @@ class MainActivity : AppCompatActivity() {
 
         // Télé ou grand écran : 3 colonnes (catégories | chaînes | aperçu en direct).
         wide = isTv(this) || resources.configuration.screenWidthDp >= 840
-        adapter = ChannelAdapter(onClick = ::play, onStar = ::toggleFavorite, onMenu = ::channelMenu, onFocus = { if (wide) schedulePreview(it) })
+        adapter = ChannelAdapter(onClick = ::play, onStar = ::toggleFavorite, onMenu = ::channelMenu, onFocus = { if (wide && prefs.previewOnMove) schedulePreview(it) })
         findViewById<RecyclerView>(R.id.list).apply {
+            // Ligne choisie qui grossit : elle peut déborder un peu de la liste.
+            clipToPadding = false
+            clipChildren = false
+            (parent as? android.view.ViewGroup)?.clipChildren = false
             layoutManager = LinearLayoutManager(this@MainActivity)
             adapter = this@MainActivity.adapter
         }
@@ -212,6 +216,8 @@ class MainActivity : AppCompatActivity() {
         onBackPressedDispatcher.addCallback(this, backToHome)
         if (savedInstanceState == null || savedInstanceState.getBoolean("home")) showHome()
         checkForUpdate()
+        // Serveurs morts cachés automatiquement (vérification légère, 2 min après l'ouverture, toutes les 12 h).
+        window.decorView.postDelayed({ autoCheckServers() }, 120_000)
         // Version d'essai (jamais publiée) : l'essai automatique ouvre directement une fonction.
         if (BuildConfig.DEBUG) when (intent.getStringExtra("essai")) {
             "xtream" -> window.decorView.postDelayed({ hideHome(); askXtream() }, 3000)
@@ -301,6 +307,7 @@ class MainActivity : AppCompatActivity() {
                 .setTitle(R.string.update_title)
                 .setMessage(R.string.update_message)
                 .setPositiveButton(R.string.update_now) { _, _ -> installUpdate() }
+                .setNeutralButton("📥 Par Downloader") { _, _ -> Downloader.open(this@MainActivity, Downloader.TV_LIBRE_URL) }
                 .setNegativeButton(R.string.update_later, null)
                 .show()
         }
@@ -327,7 +334,7 @@ class MainActivity : AppCompatActivity() {
     )
 
     private fun installUpdate(apkUrl: String = UPDATE_APK_URL) {
-        AppInstaller.install(this, apkUrl, if (apkUrl == UPDATE_APK_URL) "TV Libre" else "M'toussa TV")
+        AppInstaller.install(this, apkUrl, if (apkUrl == UPDATE_APK_URL) "TV Libre" else "SABEG TV Pro")
     }
 
 
@@ -341,7 +348,11 @@ class MainActivity : AppCompatActivity() {
         // Lien ajouté par moi (nouveau) : « Lien accepté » + chaînes par catégorie et par pays.
         val isNew = preset == null && key != ALL_MINE && key !in prefs.userPlaylists
         lifecycleScope.launch {
-            val got = withContext(Dispatchers.IO) { Loader.collect(key, prefs.userPlaylists, prefs.userChannels, getString(R.string.not_playlist)) }
+            // Serveurs en panne (cachés) : pas attendus dans « tous mes serveurs ».
+            val servers = prefs.deadPlaylists.let { dead -> prefs.userPlaylists.filter { it !in dead } }
+            val got = withContext(Dispatchers.IO) {
+                Loader.collect(key, servers, prefs.userChannels, getString(R.string.not_playlist)) { pct -> DownloadNotice.progress(this@MainActivity, what, pct) }
+            }
             if (got.channels.isNotEmpty()) DownloadNotice.done(this@MainActivity, what, "${got.channels.size} chaînes")
             else if (got.singleStream) DownloadNotice.done(this@MainActivity, what, "Chaîne prête")
             else DownloadNotice.done(this@MainActivity, what, got.errors.firstOrNull() ?: "Aucune chaîne", ok = false)
@@ -369,7 +380,7 @@ class MainActivity : AppCompatActivity() {
             useChannels(result)
             if (preset != null) removeDeadChannels(result)
             // Liste que je viens d'ajouter : une ancienne suppression d'une chaîne du même nom ne la cache pas.
-            if (isNew) prefs.hidden = prefs.hidden - result.map { Playlists.channelKey(it) }.toSet()
+            if (isNew) prefs.unhide(result.map { Playlists.channelKey(it) })
             if (isNew && !isFinishing) AlertDialog.Builder(this@MainActivity)
                 .setTitle("✅ Lien accepté : $what")
                 .setMessage(Countries.summary(result))
@@ -493,6 +504,7 @@ class MainActivity : AppCompatActivity() {
                 previewHandler.postAtTime({ if (category.selectedItemPosition != i) showCategory(i, focusList = false) }, "cat", android.os.SystemClock.uptimeMillis() + 250)
             },
             onClick = { i -> showCategory(i) },
+            onLong = { i -> categoryMenu(i) },
         )
         findViewById<RecyclerView>(R.id.categoryList).apply {
             visibility = View.VISIBLE
@@ -519,7 +531,7 @@ class MainActivity : AppCompatActivity() {
     /** La chaîne survolée s'affiche à droite après un court instant (pas à chaque appui). */
     private fun schedulePreview(c: Channel) {
         previewHandler.removeCallbacksAndMessages("preview")
-        previewHandler.postAtTime({ startPreview(c) }, "preview", android.os.SystemClock.uptimeMillis() + 700)
+        previewHandler.postAtTime({ startPreview(c) }, "preview", android.os.SystemClock.uptimeMillis() + 450)
     }
 
     private fun startPreview(c: Channel) {
@@ -611,6 +623,13 @@ class MainActivity : AppCompatActivity() {
                 android.view.KeyEvent.KEYCODE_MENU, android.view.KeyEvent.KEYCODE_DPAD_LEFT -> {
                     // ◀ depuis la liste des chaînes (rien à gauche) : choix de la catégorie.
                     // Grand écran : ◀ va simplement dans la colonne des catégories.
+                    // Menu sur une catégorie (colonne de gauche) : la masquer ; sur une chaîne : son menu.
+                    val rv = currentFocus?.parent as? RecyclerView
+                    if (event.keyCode == android.view.KeyEvent.KEYCODE_MENU && wide && rv != null) {
+                        val pos = rv.getChildAdapterPosition(currentFocus!!)
+                        if (rv.id == R.id.categoryList && pos >= 0) { categoryMenu(pos); return true }
+                        if (rv.id == R.id.list && pos >= 0) { visible.getOrNull(pos)?.let { channelMenu(it) }; return true }
+                    }
                     if (event.keyCode == android.view.KeyEvent.KEYCODE_MENU || (!wide && currentFocus?.parent is RecyclerView)) {
                         pickCategory(); return true
                     }
@@ -716,6 +735,7 @@ class MainActivity : AppCompatActivity() {
             getString(R.string.tivimate),
             getString(R.string.tm_auto, onOff(prefs.tivimateAuto)),
         ) + (if (BuildConfig.APPLICATION_ID == "com.tvlibre.app" && BuildConfig.WITH_PRESETS) listOf("📲 " + mtoussaLabel()) else emptyList()) +
+            "👁 Aperçu en descendant dans la liste : ${onOff(prefs.previewOnMove)}" +
             "⬆ Mise à jour de l'appli (version ${BuildConfig.VERSION_NAME})"
         AlertDialog.Builder(this)
             .setTitle(R.string.settings)
@@ -729,6 +749,7 @@ class MainActivity : AppCompatActivity() {
                     5 -> { prefs.sortAz = !prefs.sortAz; applyFilter(); settings() }
                     6 -> exportTiviMate()
                     items.lastIndex -> (application as? TvLibreApp)?.checkUpdate(manual = true)
+                    items.lastIndex - 1 -> { prefs.previewOnMove = !prefs.previewOnMove; if (!prefs.previewOnMove) stopPreview(); settings() }
                     8 -> mtoussa()
                     else -> {
                         prefs.tivimateAuto = !prefs.tivimateAuto
@@ -794,7 +815,14 @@ class MainActivity : AppCompatActivity() {
         channels = list
         val sort = Playlists.find(prefs.playlistUrl)?.sortGroups ?: true
         val groups = channels.map { it.group }.distinct()
-            .let { if (sort) it.sortedWith(String.CASE_INSENSITIVE_ORDER) else it }
+            .let {
+                when {
+                    // Tous mes serveurs fusionnés : Algérie, Maghreb, arabe, France, sport… puis films et séries.
+                    prefs.playlistUrl == ALL_MINE -> it.sortedWith(ServerMerge.groupOrder)
+                    sort -> it.sortedWith(String.CASE_INSENSITIVE_ORDER)
+                    else -> it
+                }
+            }
         categories = listOf(getString(R.string.all_categories), getString(R.string.favorites), getString(R.string.recents)) + groups
         Current.channels = channels
         refreshEpg()
@@ -806,7 +834,7 @@ class MainActivity : AppCompatActivity() {
         val q = search.text.toString().trim()
         val pos = category.selectedItemPosition.coerceAtLeast(0)
         val favs = prefs.favorites
-        val hidden = prefs.hidden
+        val hidden = prefs.notShown
         val kept = channels.filterNot { Playlists.channelKey(it) in hidden }
         // Pays sans aucune chaîne dans cette liste : on ne filtre pas (jamais une liste vide à cause du pays).
         if (countryFilter != null && kept.none { Countries.of(it) == countryFilter }) countryFilter = null
@@ -866,7 +894,7 @@ class MainActivity : AppCompatActivity() {
         if (Playlists.isAdult(c)) { Toast.makeText(this, R.string.adult_banned, Toast.LENGTH_LONG).show(); return }
         prefs.userChannels = listOf(c) + prefs.userChannels
         // Lien supprimé autrefois puis rajouté : il réapparaît.
-        prefs.hidden = prefs.hidden - Playlists.channelKey(c)
+        prefs.unhide(listOf(Playlists.channelKey(c)))
         if (prefs.playlistUrl == Playlists.MINE_ID && channels.none { it.url == url }) {
             val list = Playlists.sportByFamily(listOf(c) + channels)
             prefs.cachedPlaylist = M3uParser.write(list)
@@ -893,54 +921,66 @@ class MainActivity : AppCompatActivity() {
         applyFilter()
     }
 
-    /** Appui long sur une chaîne : favori ou suppression. */
+    /**
+     * Appui long (ou Menu, ou ▶) sur une chaîne : favori, masquer (on peut la remettre),
+     * effacer (ne revient plus dans les chaînes masquées), plusieurs d'un coup, catégorie entière.
+     */
     private fun channelMenu(c: Channel) {
         val fav = c.url in prefs.favorites
-        val items = arrayOf(
-            getString(if (fav) R.string.menu_unfav else R.string.menu_fav),
-            getString(R.string.menu_delete),
-            getString(R.string.menu_delete_many),
-            getString(R.string.menu_delete_group, c.group),
-            getString(R.string.guide_button),
+        val actions = listOf<Pair<String, () -> Unit>>(
+            getString(if (fav) R.string.menu_unfav else R.string.menu_fav) to { toggleFavorite(c) },
+            "🙈 Masquer la chaîne" to {
+                prefs.hide(Playlists.channelKey(c))
+                Toast.makeText(this, "🙈 « ${c.name} » masquée (Playlist → ♻ pour la remettre)", Toast.LENGTH_LONG).show()
+                applyFilter()
+            },
+            "🗑 Effacer la chaîne" to {
+                AlertDialog.Builder(this).setTitle("🗑 Effacer « ${c.name} » ?")
+                    .setMessage("Elle disparaît de toutes les listes, même après les mises à jour des serveurs.")
+                    .setPositiveButton("Effacer") { _, _ ->
+                        prefs.deleted = prefs.deleted + Playlists.channelKey(c)
+                        Toast.makeText(this, "🗑 « ${c.name} » effacée", Toast.LENGTH_SHORT).show()
+                        applyFilter()
+                    }
+                    .setNegativeButton(R.string.cancel, null).show()
+            },
+            "🙈 Masquer ou 🗑 effacer plusieurs chaînes…" to { deleteMany(c) },
+            "🙈 Masquer toute la catégorie « ${c.group} »" to { confirmDeleteGroup(c.group) },
+            getString(R.string.guide_button) to { openGuide(c.url) },
         )
         AlertDialog.Builder(this)
             .setTitle(c.name)
-            .setItems(items) { _, which ->
-                when (which) {
-                    0 -> toggleFavorite(c)
-                    1 -> {
-                        prefs.hide(Playlists.channelKey(c))
-                        Toast.makeText(this, R.string.deleted, Toast.LENGTH_SHORT).show()
-                        applyFilter()
-                    }
-                    2 -> deleteMany(c)
-                    3 -> confirmDeleteGroup(c.group)
-                    else -> openGuide(c.url)
-                }
-            }
+            .setItems(actions.map { it.first }.toTypedArray()) { _, i -> actions[i].second() }
             .show()
     }
 
     /**
-     * Supprimer plusieurs chaînes d'un coup : liste à cocher (au doigt ou à la télécommande)
-     * des chaînes affichées, puis « Supprimer ».
+     * Plusieurs chaînes d'un coup : liste à cocher (au doigt ou à la télécommande) des chaînes
+     * affichées, puis « Masquer » ou « Effacer ».
      */
     private fun deleteMany(first: Channel) {
         val list = visible
         if (list.isEmpty()) return
         val checked = BooleanArray(list.size) { list[it] == first }
+        fun chosen() = list.filterIndexed { i, _ -> checked[i] }.map { Playlists.channelKey(it) }
         val dialog = AlertDialog.Builder(this)
-            .setTitle(R.string.delete_many_title)
+            .setTitle("Cochez les chaînes")
             .setMultiChoiceItems(list.map { it.name }.toTypedArray(), checked) { _, i, on -> checked[i] = on }
-            .setPositiveButton(R.string.delete_selected) { _, _ ->
-                val keys = list.filterIndexed { i, _ -> checked[i] }.map { Playlists.channelKey(it) }
+            .setPositiveButton("🙈 Masquer") { _, _ ->
+                val keys = chosen()
                 if (keys.isEmpty()) return@setPositiveButton
                 prefs.hidden = prefs.hidden + keys
-                Toast.makeText(this, getString(R.string.deleted_many, keys.size), Toast.LENGTH_LONG).show()
+                Toast.makeText(this, "🙈 ${keys.size} chaînes masquées (Playlist → ♻ pour les remettre)", Toast.LENGTH_LONG).show()
+                applyFilter()
+            }
+            .setNegativeButton("🗑 Effacer") { _, _ ->
+                val keys = chosen()
+                if (keys.isEmpty()) return@setNegativeButton
+                prefs.deleted = prefs.deleted + keys
+                Toast.makeText(this, "🗑 ${keys.size} chaînes effacées", Toast.LENGTH_LONG).show()
                 applyFilter()
             }
             .setNeutralButton(R.string.select_all, null)
-            .setNegativeButton(R.string.cancel, null)
             .create()
         dialog.setOnShowListener {
             // « Tout cocher » / « Tout décocher » sans fermer la liste.
@@ -954,24 +994,58 @@ class MainActivity : AppCompatActivity() {
         dialog.show()
     }
 
-    /** Supprimer toute une catégorie (après confirmation). */
+    /** Masquer toute une catégorie (après confirmation) ; « ♻ Remettre » la rend. */
     private fun confirmDeleteGroup(group: String) {
         val keys = channels.filter { it.group == group }.map { Playlists.channelKey(it) }
+        if (keys.isEmpty()) return
         AlertDialog.Builder(this)
-            .setMessage(getString(R.string.delete_group_confirm, group, keys.size))
-            .setPositiveButton(R.string.delete_selected) { _, _ ->
+            .setTitle("🙈 Masquer la catégorie « $group » ?")
+            .setMessage("${keys.size} chaînes. Playlist → ♻ pour la remettre.")
+            .setPositiveButton("🙈 Masquer") { _, _ ->
                 prefs.hidden = prefs.hidden + keys
-                Toast.makeText(this, getString(R.string.deleted_many, keys.size), Toast.LENGTH_LONG).show()
-                applyFilter()
+                Toast.makeText(this, "🙈 « $group » masquée", Toast.LENGTH_LONG).show()
+                if (categories.getOrNull(category.selectedItemPosition) == group) showCategory(0, focusList = false) else applyFilter()
             }
             .setNegativeButton(R.string.cancel, null)
             .show()
     }
 
+    /** Menu d'une catégorie (appui long ou Menu dans la colonne des catégories). */
+    private fun categoryMenu(i: Int) {
+        val g = categories.getOrNull(i) ?: return
+        if (i < 3) { showCategory(i); return }
+        val actions = listOf<Pair<String, () -> Unit>>(
+            "🙈 Masquer la catégorie" to { confirmDeleteGroup(g) },
+            "📅 Guide TV de la catégorie" to { showCategory(i, focusList = false); openGuide() },
+        )
+        AlertDialog.Builder(this).setTitle(g)
+            .setItems(actions.map { it.first }.toTypedArray()) { _, k -> actions[k].second() }
+            .show()
+    }
+
+    /** Remettre des chaînes masquées (une par une, par catégorie, ou toutes) ; effacées à part. */
     private fun restoreDeleted() {
-        prefs.hidden = emptySet()
-        Toast.makeText(this, R.string.restored, Toast.LENGTH_SHORT).show()
-        applyFilter()
+        val hidden = prefs.hidden.toList().sorted()
+        val deleted = prefs.deleted
+        val actions = mutableListOf<Pair<String, () -> Unit>>()
+        if (hidden.isNotEmpty()) actions += "♻ Tout remettre (${hidden.size})" to {
+            prefs.hidden = emptySet()
+            Toast.makeText(this, R.string.restored, Toast.LENGTH_SHORT).show()
+            applyFilter()
+        }
+        hidden.groupBy { it.substringBefore('|') }.toSortedMap(String.CASE_INSENSITIVE_ORDER).forEach { (g, keys) ->
+            actions += "📁 $g (${keys.size})" to { prefs.hidden = prefs.hidden - keys.toSet(); applyFilter() }
+        }
+        hidden.forEach { k -> actions += "   ${k.substringAfter('|')}  ·  ${k.substringBefore('|')}" to { prefs.hidden = prefs.hidden - k; applyFilter() } }
+        if (deleted.isNotEmpty()) actions += "🗑 Rétablir les chaînes effacées (${deleted.size})" to {
+            AlertDialog.Builder(this).setTitle("Rétablir ${deleted.size} chaînes effacées ?")
+                .setPositiveButton(R.string.ok) { _, _ -> prefs.deleted = emptySet(); applyFilter() }
+                .setNegativeButton(R.string.cancel, null).show()
+        }
+        if (actions.isEmpty()) { Toast.makeText(this, "Aucune chaîne masquée", Toast.LENGTH_SHORT).show(); return }
+        AlertDialog.Builder(this).setTitle("♻ Remettre des chaînes")
+            .setItems(actions.map { it.first }.toTypedArray()) { _, i -> actions[i].second() }
+            .show()
     }
 
     /**
@@ -979,7 +1053,9 @@ class MainActivity : AppCompatActivity() {
      * (Sport, Infos, Films…), avec des noms simples, sans les noms des serveurs.
      */
     private fun choosePlaylist() {
-        val mine = prefs.userPlaylists
+        val dead = prefs.deadPlaylists
+        val mine = prefs.userPlaylists.filter { it !in dead }
+        val broken = prefs.userPlaylists.count { it in dead }
         val made = MadePlaylists(filesDir).names()
         if (mine.isEmpty() && made.isEmpty()) { choosePlaylistAll(); return }
         val groups = PlaylistNames.grouped(mine)
@@ -990,7 +1066,8 @@ class MainActivity : AppCompatActivity() {
                 if (items.size == 1) load(items[0].second) else chooseInFamily(family, items)
             }
         }
-        if (mine.size > 1) actions += getString(R.string.all_mine, mine.size) to { load(ALL_MINE) }
+        if (mine.size > 1) actions.add(0, "🧩 Tous mes serveurs fusionnés par catégorie (${mine.size})" to { load(ALL_MINE) })
+        if (broken > 0) actions += "⚠ Serveurs en panne cachés ($broken)" to { brokenServers() }
         actions += getString(R.string.phone_send) to { phoneSend() }
         actions += getString(R.string.forget_playlist) to { deleteServers() }
         actions += getString(R.string.ed_create) to { openEditor() }
@@ -1091,10 +1168,54 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    /**
+     * Vérifie en arrière-plan chaque serveur ajouté (seulement le début de la réponse, quelques Ko).
+     * Mort deux fois de suite : caché des menus et de « Toutes mes playlists ». Il revient seul
+     * dès qu'il répond. Rien n'est jamais effacé.
+     */
+    private fun autoCheckServers(force: Boolean = false) {
+        if (isFinishing) return
+        val now = System.currentTimeMillis()
+        if (!force && now - prefs.deadCheckedAt < 12 * 3_600_000L) return
+        val mine = prefs.userPlaylists.filter { it.startsWith("http") }
+        if (mine.isEmpty()) return
+        prefs.deadCheckedAt = now
+        val app = applicationContext
+        lifecycleScope.launch(Dispatchers.IO) {
+            if (!ServerCheck.online()) return@launch
+            val limit = Semaphore(4)
+            val res = mine.map { u -> async { limit.withPermit { u to runCatching { ServerCheck.check(u) }.getOrDefault(ServerCheck.State.UNKNOWN) } } }
+                .awaitAll().toMap()
+            val p = Prefs(app)
+            val before = p.deadPlaylists
+            ServerCheck.update(p, mine, res)
+            val hiddenNow = p.deadPlaylists - before
+            if (hiddenNow.isNotEmpty()) withContext(Dispatchers.Main) {
+                if (!isFinishing) Toast.makeText(this@MainActivity, "⚠ ${hiddenNow.size} serveur(s) en panne caché(s) (Mes playlists → ⚠)", Toast.LENGTH_LONG).show()
+            }
+        }
+    }
+
+    /** Serveurs en panne cachés : réessayer, voir, ou effacer. */
+    private fun brokenServers() {
+        val dead = prefs.deadPlaylists.filter { it in prefs.userPlaylists }
+        val actions = mutableListOf<Pair<String, () -> Unit>>()
+        actions += "🔁 Revérifier maintenant" to {
+            Toast.makeText(this, "🔍 Vérification des serveurs…", Toast.LENGTH_SHORT).show()
+            prefs.suspectPlaylists = prefs.suspectPlaylists + dead // une seule réponse suffit pour les remettre
+            autoCheckServers(force = true)
+        }
+        actions += "🗑 Effacer des serveurs en panne" to { deleteServers(dead.toSet()) }
+        dead.forEach { u -> actions += "❌ " + PlaylistNames.info(u).label to { load(u) } }
+        AlertDialog.Builder(this).setTitle("⚠ Serveurs en panne cachés (${dead.size})")
+            .setItems(actions.map { it.first }.toTypedArray()) { _, i -> actions[i].second() }
+            .show()
+    }
+
     private fun choosePlaylistAll() {
         val labels = Playlists.presets.map { it.label } +
             getString(R.string.custom_url) + getString(R.string.by_country) + getString(R.string.xtream) + getString(R.string.open_file) + getString(R.string.dedication) +
-            getString(R.string.restore_deleted, prefs.hidden.size) + getString(if (prefs.syncTopic.isEmpty()) R.string.sync_title else R.string.sync_on) + getString(R.string.ed_create) + getString(R.string.tivimate) + getString(R.string.phone_send) + getString(R.string.settings)
+            getString(R.string.restore_deleted, prefs.hidden.size + prefs.deleted.size) + getString(if (prefs.syncTopic.isEmpty()) R.string.sync_title else R.string.sync_on) + getString(R.string.ed_create) + getString(R.string.tivimate) + getString(R.string.phone_send) + getString(R.string.settings)
         AlertDialog.Builder(this)
             .setTitle(R.string.playlist)
             .setItems(labels.toTypedArray()) { _, which ->
@@ -1185,7 +1306,7 @@ class MainActivity : AppCompatActivity() {
             if (extra.isNotEmpty()) { runCatching { m.save(name, old + extra) }; madeAdded += extra.size }
         }
         // Chaînes reçues supprimées autrefois sur cet appareil : elles réapparaissent.
-        if (added.isNotEmpty()) prefs.hidden = prefs.hidden - added.map { Playlists.channelKey(it) }.toSet()
+        if (added.isNotEmpty()) prefs.unhide(added.map { Playlists.channelKey(it) })
         return added.size + newLists.size + newFav.size + madeAdded
     }
 
@@ -1555,7 +1676,7 @@ class MainActivity : AppCompatActivity() {
         val made = MadePlaylists(filesDir)
         made.save(title, (made.read(title) + chans).distinctBy { it.url })
         prefs.removedMade = prefs.removedMade - title
-        prefs.hidden = prefs.hidden - chans.map { Playlists.channelKey(it) }.toSet()
+        prefs.unhide(chans.map { Playlists.channelKey(it) })
         prefs.epgUrls = prefs.epgUrls + M3uParser.epgUrls(text).filterNot { it in prefs.epgUrls }
         showMade(title)
         return "📄 $title : ${chans.size} chaînes (Mes playlists 📝)"

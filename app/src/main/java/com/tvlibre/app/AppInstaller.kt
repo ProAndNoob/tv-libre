@@ -35,14 +35,24 @@ object AppInstaller {
             return
         }
         pending = null
+        // Fenêtre avec une barre de niveau qui se remplit (et le pourcentage), jamais un cercle qui tourne.
+        val d = a.resources.displayMetrics.density
+        val label = android.widget.TextView(a).apply { text = a.getString(R.string.update_progress, 0); textSize = 16f }
+        val bar = DownloadNotice.levelBar(a, (12 * d).toInt())
+        val box = android.widget.LinearLayout(a).apply {
+            orientation = android.widget.LinearLayout.VERTICAL
+            setPadding((24 * d).toInt(), (12 * d).toInt(), (24 * d).toInt(), (8 * d).toInt())
+            addView(label)
+            addView(bar, android.widget.LinearLayout.LayoutParams(-1, (12 * d).toInt()).apply { topMargin = (12 * d).toInt() })
+        }
         val dialog = AlertDialog.Builder(a)
             .setTitle("⬆ $name")
-            .setMessage(a.getString(R.string.update_progress, 0))
+            .setView(box)
             .setCancelable(false)
             .show()
         Thread {
             DownloadNotice.progress(a, name, 0)
-            val file = runCatching { download(a, apkUrl) { pct -> DownloadNotice.progress(a, name, pct); a.runOnUiThread { dialog.setMessage(a.getString(R.string.update_progress, pct)) } } }
+            val file = runCatching { download(a, apkUrl) { pct -> DownloadNotice.progress(a, name, pct); a.runOnUiThread { label.text = a.getString(R.string.update_progress, pct); bar.progress = pct } } }
             file.onSuccess { DownloadNotice.done(a, name, "Téléchargé. Installation…") }.onFailure { DownloadNotice.done(a, name, "Téléchargement échoué", ok = false) }
             a.runOnUiThread {
                 runCatching { dialog.dismiss() }

@@ -42,6 +42,7 @@ class GuideActivity : AppCompatActivity() {
     private var rows: List<Channel> = emptyList()
     private var category = ALL
     private val onEpg: () -> Unit = { grid.refresh(); updateStatus() }
+    private var preview: MiniPreview? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -61,6 +62,10 @@ class GuideActivity : AppCompatActivity() {
         all = Playlists.noAdult(Current.channels.ifEmpty { M3uParser.parse(prefs.cachedPlaylist.orEmpty()) })
         category = savedInstanceState?.getString(EXTRA_CATEGORY) ?: intent.getStringExtra(EXTRA_CATEGORY) ?: ALL
 
+        // Aperçu en direct en haut à droite : la chaîne choisie passe sans appuyer sur OK.
+        if (prefs.previewOnMove) preview = MiniPreview(this, findViewById(R.id.guidePreview), findViewById(R.id.guidePreviewHint))
+        else findViewById<View>(R.id.guidePreviewBox).visibility = View.GONE
+        findViewById<View>(R.id.guidePreviewBox).setOnClickListener { preview?.current?.let { c -> rows.indexOfFirst { it.url == c.url }.takeIf { it >= 0 }?.let(::playLive) } }
         grid.onSelect = ::showDetails
         grid.onPick = ::pick
         grid.onMenu = ::menu
@@ -74,7 +79,19 @@ class GuideActivity : AppCompatActivity() {
         updateStatus()
     }
 
+    override fun onStop() {
+        preview?.stop()
+        super.onStop()
+    }
+
+    override fun onStart() {
+        super.onStart()
+        // Retour du plein écran : l'aperçu reprend sur la chaîne choisie.
+        rows.getOrNull(grid.selRow)?.let { preview?.show(it, 300) }
+    }
+
     override fun onDestroy() {
+        preview?.release()
         EpgStore.listeners -= onEpg
         super.onDestroy()
     }
@@ -89,7 +106,7 @@ class GuideActivity : AppCompatActivity() {
         FAVS -> prefs.favorites.let { f -> all.filter { it.url in f } }
         RECENTS -> prefs.recents.mapNotNull { u -> all.firstOrNull { it.url == u } }
         else -> all.filter { it.group == cat }
-    }.filterNot { Playlists.channelKey(it) in prefs.hidden }
+    }.filterNot { Playlists.channelKey(it) in prefs.notShown }
 
     private fun label(cat: String) = when (cat) {
         ALL -> getString(R.string.all_categories)
@@ -133,6 +150,7 @@ class GuideActivity : AppCompatActivity() {
     }
 
     private fun showDetails(c: Channel, p: Prog?) {
+        preview?.show(c)
         val now = System.currentTimeMillis()
         findViewById<TextView>(R.id.guideChannel).text = "${rows.indexOf(c) + 1}  ·  ${c.name}  ·  ${c.group}"
         findViewById<TextView>(R.id.guideTitle).text = if (p != null) Epg.title(p) else getString(R.string.guide_no_prog)
@@ -184,6 +202,7 @@ class GuideActivity : AppCompatActivity() {
     }
 
     private fun playLive(row: Int) {
+        preview?.stop()
         startActivity(PlayerActivity.intent(this, rows, row))
     }
 

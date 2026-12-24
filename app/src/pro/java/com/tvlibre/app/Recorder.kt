@@ -389,7 +389,7 @@ class RecordService : Service() {
         val b = if (Build.VERSION.SDK_INT >= 26) Notification.Builder(this, CHANNEL) else Notification.Builder(this)
         val n = b.setSmallIcon(android.R.drawable.presence_video_online)
             .setContentTitle("⏺ Enregistrement en cours")
-            .setContentText(names.ifBlank { "M'toussa TV" })
+            .setContentText(names.ifBlank { "SABEG TV Pro" })
             .setContentIntent(open)
             .setOngoing(true)
             .build()

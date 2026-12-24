@@ -3,6 +3,9 @@
 
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <uses-permission android:name="android.permission.INTERNET" />
+    <!-- Films téléchargés sur l'appareil (demandé seulement quand on en ouvre un). -->
+    <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE" android:maxSdkVersion="32" />
+    <uses-permission android:name="android.permission.READ_MEDIA_VIDEO" />
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
     <!-- Liste TiviMate toujours à jour sur la box, même TV Libre fermée. -->
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
@@ -17,6 +20,7 @@
     <queries>
         <package android:name="ar.tvplayer.tv" />
         <package android:name="com.tvlibre.player" />
+        <package android:name="com.esaba.downloader" />
     </queries>
 
     <application

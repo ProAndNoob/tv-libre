@@ -115,10 +115,23 @@ class PlayerActivity : AppCompatActivity() {
                 }
         }
         list.setOnItemClickListener { _, _, pos, _ ->
-            if (pos != index) previous = index
-            index = pos
-            playCurrent()
+            listHandler.removeCallbacksAndMessages(null)
+            if (pos != index) { previous = index; index = pos; playCurrent() }
             hideList()
+        }
+        // Aperçu en descendant : la chaîne sur laquelle on s'arrête passe derrière la liste,
+        // sans appuyer sur OK (OK ferme ensuite la liste). Pas pour les films (repartiraient du début).
+        list.onItemSelectedListener = object : android.widget.AdapterView.OnItemSelectedListener {
+            override fun onItemSelected(p: android.widget.AdapterView<*>?, v: View?, pos: Int, id: Long) {
+                listHandler.removeCallbacksAndMessages(null)
+                if (replay || !Prefs(this@PlayerActivity).previewOnMove || list.visibility != View.VISIBLE || !list.hasFocus()) return
+                listHandler.postDelayed({
+                    if (list.visibility == View.VISIBLE && list.selectedItemPosition == pos && pos != index && !StreamUrl.isVod(urls.getOrElse(pos) { "" })) {
+                        previous = index; index = pos; playCurrent(); list.setItemChecked(index, true)
+                    }
+                }, 600)
+            }
+            override fun onNothingSelected(p: android.widget.AdapterView<*>?) {}
         }
         findViewById<View>(R.id.channelsButton).setOnClickListener { toggleList() }
         onBackPressedDispatcher.addCallback(this, closeList)
@@ -248,7 +261,9 @@ class PlayerActivity : AppCompatActivity() {
 
     private fun armWatchdog() {
         watchdog.removeCallbacksAndMessages(null)
-        watchdog.postDelayed({ if (player?.isPlaying != true && vlcLayout.visibility != View.VISIBLE) onExoFail() }, 12_000)
+        // Film (gros fichier) : plus de temps pour démarrer qu'un direct.
+        val vod = StreamUrl.isVod(urls.getOrElse(index) { "" })
+        watchdog.postDelayed({ if (player?.isPlaying != true && vlcLayout.visibility != View.VISIBLE) onExoFail() }, if (vod) 35_000L else 12_000L)
     }
 
     /** Bouton « lien suivant » : passe tout de suite à l'adresse suivante de la chaîne. */
@@ -268,6 +283,8 @@ class PlayerActivity : AppCompatActivity() {
         val p = player ?: return
         if (urls.isEmpty()) return
         if (Playlists.isAdult(Channel(names.getOrElse(index) { "" }, urls[index]))) { cutAdult(); return }
+        // Film téléchargé sur la box : autorisation de lire les vidéos demandée, puis lecture.
+        if (!StorageAccess.ensure(this, urls[index])) return
         stopVlc()
         error.visibility = View.GONE
         error.setText(R.string.stream_error)
@@ -321,7 +338,8 @@ class PlayerActivity : AppCompatActivity() {
         val (raw, all) = StreamUrl.split(StreamUrl.alternatives(urls[index]).getOrElse(alt) { urls[index] })
         // rtmp://, udp://, .avi… : ExoPlayer ne sait pas, VLC directement.
         if (StreamUrl.vlcOnly(raw)) { startVlc(); return }
-        val url = if (tsAsHls && StreamUrl.isTs(raw)) StreamUrl.tsToHls(raw) else raw
+        // Films : espaces / lettres arabes encodés, liens Dropbox / Google Drive rendus directs.
+        val url = StreamUrl.playable(if (tsAsHls && StreamUrl.isTs(raw)) StreamUrl.tsToHls(raw) else raw)
         val agent = all.entries.firstOrNull { it.key.equals("User-Agent", true) }?.value
         val headers = all.filterKeys { !it.equals("User-Agent", true) }
         http?.setUserAgent(agent ?: StreamUrl.USER_AGENT)
@@ -329,7 +347,7 @@ class PlayerActivity : AppCompatActivity() {
         armWatchdog()
         val item = MediaItem.fromUri(url)
         val hls = hlsSources
-        if (!asFile && hls != null && (StreamUrl.isHls(url) || url != raw)) p.setMediaSource(hls.createMediaSource(item))
+        if (!asFile && hls != null && !StreamUrl.isVod(url) && (StreamUrl.isHls(url) || (tsAsHls && StreamUrl.isTs(raw)))) p.setMediaSource(hls.createMediaSource(item))
         else p.setMediaItem(item)
         p.prepare()
         p.playWhenReady = true
@@ -486,15 +504,18 @@ class PlayerActivity : AppCompatActivity() {
         override fun handleOnBackPressed() = hideList()
     }
 
+    private val listHandler = Handler(Looper.getMainLooper())
+
     private fun showList() {
         closeList.isEnabled = true
-        list.visibility = View.VISIBLE
+        Anim.slideIn(list)
         list.setItemChecked(index, true)
         list.setSelection(maxOf(0, index - 3))
         list.requestFocus()
     }
 
     private fun hideList() {
+        listHandler.removeCallbacksAndMessages(null)
         closeList.isEnabled = false
         list.visibility = View.GONE
         showControls()
@@ -547,6 +568,11 @@ class PlayerActivity : AppCompatActivity() {
         return super.onKeyDown(keyCode, event)
     }
 
+    override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+        if (requestCode == 4210 && grantResults.firstOrNull() == android.content.pm.PackageManager.PERMISSION_GRANTED) playCurrent()
+    }
+
     override fun onSaveInstanceState(outState: Bundle) {
         super.onSaveInstanceState(outState)
         outState.putInt(EXTRA_INDEX, index)
@@ -557,7 +583,7 @@ class PlayerActivity : AppCompatActivity() {
 
     private lateinit var infoBar: View
     private lateinit var typedView: TextView
-    private val hideInfo = Runnable { infoBar.visibility = View.GONE }
+    private val hideInfo = Runnable { Anim.sinkOut(infoBar) }
 
     /** Chaîne regardée : ajoutée aux récents et gardée pour la reprise au lancement. */
     private fun remember() {
@@ -591,7 +617,7 @@ class PlayerActivity : AppCompatActivity() {
         }
         nextView.text = next?.let { getString(R.string.next_prog, EpgText.hm(it.start), Epg.title(it)) }.orEmpty()
         nextView.visibility = if (next != null) View.VISIBLE else View.GONE
-        infoBar.visibility = View.VISIBLE
+        Anim.riseIn(infoBar)
         handler.removeCallbacks(hideInfo)
         handler.postDelayed(hideInfo, if (force) 10_000 else 5_000)
         handler.removeCallbacks(infoTick)
@@ -739,7 +765,7 @@ class PlayerActivity : AppCompatActivity() {
             }
             mp.stop()
             val (raw, headers) = StreamUrl.split(list[vlcAlt])
-            val media = org.videolan.libvlc.Media(lib, android.net.Uri.parse(raw))
+            val media = org.videolan.libvlc.Media(lib, android.net.Uri.parse(StreamUrl.playable(raw)))
             val agent = headers.entries.firstOrNull { it.key.equals("User-Agent", true) }?.value
             media.addOption(":http-user-agent=" + (agent ?: StreamUrl.VLC_AGENT))
             headers.entries.firstOrNull { it.key.equals("Referer", true) }?.let { media.addOption(":http-referrer=" + it.value) }

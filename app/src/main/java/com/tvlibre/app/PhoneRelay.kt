@@ -16,9 +16,11 @@ import kotlin.concurrent.thread
  * aussi (envois faits avec l'appli ntfy ou curl).
  */
 class PhoneRelay(private val dir: File, private val onItem: (PhoneSend.Item) -> Unit) {
-    val topic: String = "tvlibre-envoi-" + (1..16).map { ALPHABET.random() }.joinToString("")
-    /** Adresse mise dans le QR code : la page en français, avec le canal après « # » (jamais envoyé au site). */
-    val url: String get() = "$PAGE#t=$topic"
+    /** Clé secrète tirée au hasard (12 lettres/chiffres : QR code moins dense, plus facile à lire). */
+    private val key: String = (1..12).map { java.security.SecureRandom().nextInt(ALPHABET.size).let { ALPHABET[it] } }.joinToString("")
+    val topic: String = "tvlibre-envoi-$key"
+    /** Adresse mise dans le QR code : la page en français, avec la clé après « # » (jamais envoyée au site). */
+    val url: String get() = "$PAGE#k=$key"
 
     /** Réponse à la page du téléphone : « ✅ Reçu par la box : … ». */
     fun ack(text: String) {

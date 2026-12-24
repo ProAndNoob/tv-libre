@@ -47,8 +47,9 @@ object ProUi {
         addState(intArrayOf(), ColorDrawable(Color.TRANSPARENT))
     }
 
-    fun list(ctx: Context): ListView = ListView(ctx).apply {
-        selector = selector(ctx)
+    /** Liste à la télécommande : la ligne choisie grossit (fond de sélection porté par la ligne). */
+    fun list(ctx: Context): ListView = ZoomListView(ctx).apply {
+        selector = ColorDrawable(Color.TRANSPARENT)
         isFocusable = true
         itemsCanFocus = false
         divider = ColorDrawable(0x14FFFFFF)
@@ -75,6 +76,7 @@ object ProUi {
                 orientation = LinearLayout.HORIZONTAL
                 gravity = Gravity.CENTER_VERTICAL
                 setPadding(dp(ctx, 12), dp(ctx, 10), dp(ctx, 12), dp(ctx, 10))
+                background = selector(ctx)
                 addView(text(ctx, 16f).apply { minWidth = dp(ctx, 28) })
                 addView(text(ctx, 16f), LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
                 addView(text(ctx, 13f, MUTED))
@@ -104,6 +106,7 @@ object ProUi {
                 orientation = LinearLayout.HORIZONTAL
                 gravity = Gravity.CENTER_VERTICAL
                 setPadding(dp(ctx, 8), dp(ctx, 6), dp(ctx, 10), dp(ctx, 6))
+                background = selector(ctx)
                 val num = text(ctx, 14f, MUTED).apply { minWidth = dp(ctx, 40); gravity = Gravity.END; setPadding(0, 0, dp(ctx, 10), 0) }
                 val logo = ImageView(ctx).apply { scaleType = ImageView.ScaleType.FIT_CENTER; background = rounded(0x22FFFFFF, dp(ctx, 4).toFloat()) }
                 val col = LinearLayout(ctx).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(ctx, 12), 0, 0, 0) }
