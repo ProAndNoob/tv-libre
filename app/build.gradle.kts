@@ -53,8 +53,8 @@ android {
         create("pro") {
             dimension = "store"
             applicationId = "com.tvlibre.player"
-            versionCode = 18
-            versionName = "3.0"
+            versionCode = 19
+            versionName = "3.1"
             buildConfigField("boolean", "WITH_PRESETS", "true")
             signingConfig = signingConfigs.getByName(if (uploadKeystore != null) "upload" else "debug")
         }
