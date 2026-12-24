@@ -82,6 +82,11 @@ class Prefs(context: Context) {
         if (deleted.any { it in k }) deleted = deleted - k
     }
 
+    /** Catégories masquées en entier (TV Libre) : aussi les chaînes qu'un serveur y ajoute plus tard. */
+    var hiddenGroups: Set<String>
+        get() = sp.getStringSet("hiddenGroups", emptySet())!!.toSet()
+        set(v) = sp.edit().putStringSet("hiddenGroups", v).apply()
+
     /** Masquées + effacées : tout ce qui ne s'affiche pas. */
     val notShown: Set<String> get() = hidden + deleted
 

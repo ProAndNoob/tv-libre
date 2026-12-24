@@ -429,7 +429,14 @@ class ProActivity : AppCompatActivity() {
         channelList.setOnItemClickListener { _, _, pos, _ ->
             val c = channelAdapter.rows.getOrNull(pos) ?: return@setOnItemClickListener
             channelList.setSelection(pos)
-            if (c.url == playing?.url && engine.channel != null) hideList() else play(c)
+            handler.removeCallbacks(pendingPreview)
+            previewing = false
+            if (c.url == playing?.url && engine.channel != null) {
+                // Chaîne déjà en aperçu : OK la met en plein écran (récents, bandeau, chaîne d'avant).
+                prefs.addRecent(c.url)
+                beforeList?.takeIf { it.url != c.url }?.let { previous = it }
+                hideList(); showInfo(5000)
+            } else play(c)
         }
         channelList.setOnItemLongClickListener { _, _, pos, _ -> channelAdapter.rows.getOrNull(pos)?.let { channelMenu(it) }; true }
     }
@@ -442,16 +449,24 @@ class ProActivity : AppCompatActivity() {
      * Pas pour les films et séries (ils démarreraient du début à chaque passage).
      */
     private var pendingPreview = Runnable {}
+    /** Aperçu seulement après un vrai déplacement (▲▼) dans la liste, pas à son ouverture. */
+    private var previewArmed = false
+    /** La chaîne en cours est un aperçu (liste ouverte). */
+    private var previewing = false
+    /** Chaîne regardée avant d'ouvrir la liste (pour « chaîne précédente »). */
+    private var beforeList: Channel? = null
 
     private fun schedulePreview(pos: Int) {
         handler.removeCallbacks(pendingPreview)
-        if (!prefs.previewOnMove || !store.activated) return
+        if (!prefs.previewOnMove || !store.activated || !previewArmed) return
         pendingPreview = Runnable {
-            if (listPanel.visibility != View.VISIBLE || !channelList.hasFocus() || isFinishing) return@Runnable
+            if (listPanel.visibility != View.VISIBLE || !channelList.hasFocus() || !hasWindowFocus() || isFinishing) return@Runnable
             if (channelList.selectedItemPosition != pos) return@Runnable
             val c = channelAdapter.rows.getOrNull(pos) ?: return@Runnable
             if (c.url == playing?.url && engine.channel != null) return@Runnable
-            if (ProGroups.kind(c) != ProGroups.Kind.LIVE || isLockedFor(c) || StreamUrl.isWeb(c.url)) return@Runnable
+            val first = StreamUrl.split(StreamUrl.alternatives(c.url).firstOrNull() ?: c.url).first
+            if (ProGroups.kind(c) != ProGroups.Kind.LIVE || StreamUrl.isVod(c.url) || StreamUrl.vlcOnly(first) ||
+                StorageAccess.isDeviceFile(this, c.url) || isLockedFor(c) || StreamUrl.isWeb(c.url) || Playlists.isAdult(c)) return@Runnable
             play(c, keepList = true)
         }
         handler.postDelayed(pendingPreview, 550)
@@ -494,6 +509,8 @@ class ProActivity : AppCompatActivity() {
         if (message.text.startsWith("⏳")) message.visibility = View.GONE
         menuPanel.visibility = View.GONE
         infoBar.visibility = View.GONE
+        previewArmed = false
+        if (listPanel.visibility != View.VISIBLE) beforeList = playing
         Anim.slideIn(listPanel)
         channelAdapter.playingUrl = playing?.url
         channelAdapter.notifyDataSetChanged()
@@ -504,7 +521,13 @@ class ProActivity : AppCompatActivity() {
         if (all.isEmpty()) showMessage(if (loading) "Chargement des chaînes…" else "Aucune chaîne.\nMenu ☰ > Playlists > ➕ pour ajouter un lien.")
     }
 
-    private fun hideList() { listPanel.visibility = View.GONE; playerView.requestFocus() }
+    private fun hideList() {
+        handler.removeCallbacks(pendingPreview)
+        if (previewing) playing?.let { prefs.addRecent(it.url) }
+        previewing = false
+        listPanel.visibility = View.GONE
+        playerView.requestFocus()
+    }
 
     private fun showMenu() {
         listPanel.visibility = View.GONE
@@ -597,6 +620,15 @@ class ProActivity : AppCompatActivity() {
                 KeyEvent.KEYCODE_DPAD_RIGHT -> { showInfo(6000); return true }
             }
         } else if (listPanel.visibility == View.VISIBLE) {
+            if (channelList.hasFocus() && (k == KeyEvent.KEYCODE_DPAD_UP || k == KeyEvent.KEYCODE_DPAD_DOWN)) previewArmed = true
+            // Chaîne +/− dans la liste ouverte : une page plus haut / plus bas.
+            if (channelList.hasFocus() && (k == KeyEvent.KEYCODE_CHANNEL_UP || k == KeyEvent.KEYCODE_CHANNEL_DOWN || k == KeyEvent.KEYCODE_PAGE_UP || k == KeyEvent.KEYCODE_PAGE_DOWN)) {
+                val page = (channelList.lastVisiblePosition - channelList.firstVisiblePosition).coerceAtLeast(1)
+                val down = k == KeyEvent.KEYCODE_CHANNEL_DOWN || k == KeyEvent.KEYCODE_PAGE_DOWN
+                previewArmed = true
+                channelList.setSelection((channelList.selectedItemPosition + if (down) page else -page).coerceIn(0, (channelAdapter.count - 1).coerceAtLeast(0)))
+                return true
+            }
             if (k == KeyEvent.KEYCODE_DPAD_LEFT && channelList.hasFocus()) {
                 groupList.requestFocus()
                 groupList.setSelection(groups.indexOf(group).coerceAtLeast(0))
@@ -818,6 +850,7 @@ class ProActivity : AppCompatActivity() {
             return
         }
         group = g
+        previewArmed = false
         store.lastGroup = g
         val list = channelsOf(g)
         groupTitle.text = "${label(g)}  ·  ${list.size}"
@@ -873,7 +906,8 @@ class ProActivity : AppCompatActivity() {
             try { startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(StreamUrl.split(c.url).first))) } catch (_: Exception) {}
             return
         }
-        if (playing?.url != c.url) previous = playing
+        previewing = keepList
+        if (!keepList && playing?.url != c.url) previous = playing
         playing = c
         prefs.lastChannel = c
         if (!keepList) prefs.addRecent(c.url)
@@ -900,12 +934,16 @@ class ProActivity : AppCompatActivity() {
     override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults)
         val c = pendingFile; pendingFile = null
-        if (requestCode == 4210 && c != null && grantResults.firstOrNull() == android.content.pm.PackageManager.PERMISSION_GRANTED) play(c)
+        if (requestCode != 4210 || c == null) return
+        if (grantResults.firstOrNull() == android.content.pm.PackageManager.PERMISSION_GRANTED) play(c)
+        else showMessage("Autorisation refusée : impossible de lire ce fichier de la box.", 5000)
     }
 
     /** ExoPlayer n'y arrive pas : le lecteur avancé (VLC, liens de secours) prend la chaîne. */
     private fun openAdvanced(c: Channel) {
         if (isFinishing) return
+        // Aperçu qui échoue pendant qu'on parcourt la liste : pas de plein écran surprise.
+        if (previewing && listPanel.visibility == View.VISIBLE) { showMessage("Pas d'aperçu pour cette chaîne (OK pour l'ouvrir)", 2500); return }
         // Appli cachée : pas d'écran ouvert en arrière-plan (Android le refuse), la liste au retour.
         if (!lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.STARTED)) { fromAdvanced = true; return }
         if (message.text.startsWith("⏳")) message.visibility = View.GONE
@@ -1174,7 +1212,8 @@ class ProActivity : AppCompatActivity() {
     private fun hideGroup(g: String) {
         store.hiddenGroups = store.hiddenGroups + g
         if (group == g) group = ALL
-        refreshAll()
+        val fromColumn = groupList.hasFocus()
+        refreshAll { if (fromColumn) { groupList.setSelection(groups.indexOf(group).coerceAtLeast(0)); groupList.requestFocus() } }
         Toast.makeText(this, "🙈 « $g » masqué. Réglages > Groupes pour le remettre.", Toast.LENGTH_LONG).show()
     }
 

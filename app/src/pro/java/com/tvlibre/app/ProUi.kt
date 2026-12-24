@@ -50,6 +50,8 @@ object ProUi {
     /** Liste à la télécommande : la ligne choisie grossit (fond de sélection porté par la ligne). */
     fun list(ctx: Context): ListView = ZoomListView(ctx).apply {
         selector = ColorDrawable(Color.TRANSPARENT)
+        // Place pour la ligne qui grossit (pas coupée sur les bords).
+        setPadding(dp(ctx, 8), dp(ctx, 4), dp(ctx, 8), dp(ctx, 4))
         isFocusable = true
         itemsCanFocus = false
         divider = ColorDrawable(0x14FFFFFF)

@@ -17,6 +17,7 @@ object ServerMerge {
         val display = HashMap<String, String>() // clé de catégorie -> nom affiché (le premier vu)
         val clean = HashMap<String, String>()
         val seen = HashSet<String>()
+        val regions = HashMap<String, Int>()
         for (list in lists) for (c in list) {
             if (!seen.add(c.url) || Playlists.isAdult(c)) continue
             val kind = ProGroups.kind(c)
@@ -29,7 +30,8 @@ object ServerMerge {
             }
             val g = display.getOrPut(kind.ordinal.toString() + ProGroups.key(shown)) { shown }
             if (kind == ProGroups.Kind.LIVE) {
-                val dk = ProGroups.dupKey(c.name)
+                // Même nom dans deux pays (beIN Sports 1 France / arabe) : deux chaînes différentes.
+                val dk = ProGroups.dupKey(c.name).let { if (it.isEmpty()) it else regions.getOrPut(g) { ProGroups.region(g) }.toString() + ":" + it }
                 if (dk.isNotEmpty()) {
                     val i = firstOf[dk]
                     if (i != null) {

@@ -18,6 +18,9 @@ object Downloader {
     const val TV_LIBRE_URL = "https://github.com/ProAndNoob/tv-libre/releases/download/latest/TVLibre.apk"
     const val PRO_URL = "https://github.com/ProAndNoob/tv-libre/releases/download/lecteur/Lecteur.apk"
 
+    /** Code court de Downloader (aftv.news) pour TV Libre : plus simple à taper à la télécommande. */
+    private fun codeLine(url: String) = if (url == TV_LIBRE_URL) "Code Downloader : 5082500\n\n" else ""
+
     fun open(a: Activity, url: String) {
         runCatching {
             (a.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager).setPrimaryClip(ClipData.newPlainText("lien", url))
@@ -27,7 +30,7 @@ object Downloader {
         if (launch != null) {
             AlertDialog.Builder(a)
                 .setTitle("📥 Downloader")
-                .setMessage("L'adresse est copiée. Dans Downloader, collez-la (ou tapez-la) puis « Go » :\n\n$url")
+                .setMessage(codeLine(url) + "L'adresse est aussi copiée. Dans Downloader, collez-la (ou tapez-la) puis « Go » :\n\n$url")
                 .setPositiveButton("Ouvrir Downloader") { _, _ -> runCatching { a.startActivity(launch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) } }
                 .setNegativeButton(R.string.cancel, null)
                 .show()
@@ -35,7 +38,7 @@ object Downloader {
         }
         AlertDialog.Builder(a)
             .setTitle("📥 Downloader n'est pas installé")
-            .setMessage("Installez Downloader depuis la boutique de la box, puis tapez cette adresse :\n\n$url")
+            .setMessage("Installez Downloader depuis la boutique de la box, puis tapez le code ou l'adresse :\n\n" + codeLine(url) + url)
             .setPositiveButton("Ouvrir dans le navigateur") { _, _ ->
                 runCatching { a.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
             }

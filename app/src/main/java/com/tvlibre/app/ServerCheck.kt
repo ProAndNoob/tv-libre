@@ -16,7 +16,11 @@ object ServerCheck {
         if (!url.startsWith("http")) return State.OK
         val first = once(url, StreamUrl.USER_AGENT)
         if (first != State.DEAD) return first
-        return once(url, StreamUrl.VLC_AGENT)
+        if (once(url, StreamUrl.VLC_AGENT) == State.OK) return State.OK
+        // Serveur Xtream dont la liste M3U est bloquée ou lente : l'appli lit ses chaînes par
+        // l'API (player_api.php) ; s'il y répond, il n'est pas en panne.
+        val code = Xtream.fromUrl(url) ?: return State.DEAD
+        return if (once(Xtream.apiUrl(code), StreamUrl.USER_AGENT) == State.OK) State.OK else State.DEAD
     }
 
     private fun once(url: String, agent: String): State {

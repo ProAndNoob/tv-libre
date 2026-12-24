@@ -29,7 +29,8 @@ class MiniPreview(private val ctx: Context, private val view: PlayerView, privat
     /** Montre [c] après [delayMs] (annulé si on passe à une autre chaîne avant). */
     fun show(c: Channel, delayMs: Long = 450) {
         // Même chaîne (on se déplace dans ses émissions) : on ne relance rien.
-        if (c.url == pendingUrl || (c.url == channel?.url && active)) return
+        if (c.url == channel?.url && active) { handler.removeCallbacksAndMessages(null); pendingUrl = null; return }
+        if (c.url == pendingUrl) return
         handler.removeCallbacksAndMessages(null)
         pendingUrl = c.url
         handler.postDelayed({ pendingUrl = null; start(c) }, delayMs)
@@ -47,6 +48,7 @@ class MiniPreview(private val ctx: Context, private val view: PlayerView, privat
             hint.visibility = View.VISIBLE; hint.setText(R.string.preview_none)
             return
         }
+        view.visibility = View.INVISIBLE // pas la dernière image de l'ancienne chaîne
         hint.visibility = View.VISIBLE
         hint.text = "⏳ ${c.name}"
         playAlt()
@@ -59,7 +61,7 @@ class MiniPreview(private val ctx: Context, private val view: PlayerView, privat
         p.trackSelectionParameters = p.trackSelectionParameters.buildUpon().setMaxVideoSizeSd().build()
         p.addListener(object : Player.Listener {
             override fun onIsPlayingChanged(isPlaying: Boolean) {
-                if (isPlaying && view.visibility != View.VISIBLE) { Anim.fadeIn(view); hint.visibility = View.GONE }
+                if (isPlaying) { if (view.visibility != View.VISIBLE) Anim.fadeIn(view); hint.visibility = View.GONE }
             }
             override fun onPlayerError(error: PlaybackException) {
                 val c = channel ?: return

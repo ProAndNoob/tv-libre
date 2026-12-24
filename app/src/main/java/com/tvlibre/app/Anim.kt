@@ -15,7 +15,7 @@ import android.widget.ListView
  * n'attend jamais.
  */
 object Anim {
-    const val ZOOM = 1.06f
+    const val ZOOM = 1.04f
     private const val FAST = 140L
     private const val SLIDE = 220L
     private val ease = DecelerateInterpolator(1.6f)
@@ -24,7 +24,7 @@ object Anim {
 
     /** Ligne choisie à la télécommande : grossit et passe au-dessus des autres. */
     fun focus(v: View, on: Boolean) {
-        v.pivotX = dp(v, 24f)
+        v.pivotX = v.width / 2f
         v.pivotY = v.height / 2f
         v.animate().cancel()
         v.animate()

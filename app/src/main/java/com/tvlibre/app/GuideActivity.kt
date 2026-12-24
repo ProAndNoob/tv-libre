@@ -101,12 +101,12 @@ class GuideActivity : AppCompatActivity() {
         outState.putString(EXTRA_CATEGORY, category)
     }
 
-    private fun filter(cat: String): List<Channel> = when (cat) {
+    private fun filter(cat: String): List<Channel> { val hidden = prefs.notShown; return when (cat) {
         ALL -> all
         FAVS -> prefs.favorites.let { f -> all.filter { it.url in f } }
         RECENTS -> prefs.recents.mapNotNull { u -> all.firstOrNull { it.url == u } }
         else -> all.filter { it.group == cat }
-    }.filterNot { Playlists.channelKey(it) in prefs.notShown }
+    }.filterNot { Playlists.channelKey(it) in hidden || it.group in prefs.hiddenGroups } }
 
     private fun label(cat: String) = when (cat) {
         ALL -> getString(R.string.all_categories)

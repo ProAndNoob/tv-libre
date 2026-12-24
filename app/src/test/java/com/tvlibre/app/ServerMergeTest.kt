@@ -10,7 +10,7 @@ class ServerMergeTest {
         val a = listOf(
             Channel("TF1 HD", "http://a/1.ts", group = "|FR| GENERAL"),
             Channel("beIN Sports 1", "http://a/2.ts", group = "AR | SPORT"),
-            Channel("Film X", "http://a/movie/u/p/9.mkv", group = "FR | Action"),
+            Channel("Film Action", "http://a/movie/u/p/9.mkv", group = "FR | Action"),
         )
         val b = listOf(
             Channel("TF1 FHD", "http://b/1.ts", group = "FR - General", logo = "http://logo"),

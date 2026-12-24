@@ -507,6 +507,9 @@ class MainActivity : AppCompatActivity() {
             onLong = { i -> categoryMenu(i) },
         )
         findViewById<RecyclerView>(R.id.categoryList).apply {
+            clipToPadding = false
+            clipChildren = false
+            (parent as? android.view.ViewGroup)?.clipChildren = false
             visibility = View.VISIBLE
             layoutManager = LinearLayoutManager(this@MainActivity)
             itemAnimator = null
@@ -814,7 +817,8 @@ class MainActivity : AppCompatActivity() {
         if (countryFilter != null && list.none { Countries.of(it) == countryFilter }) countryFilter = null
         channels = list
         val sort = Playlists.find(prefs.playlistUrl)?.sortGroups ?: true
-        val groups = channels.map { it.group }.distinct()
+        val hiddenG = prefs.hiddenGroups
+        val groups = channels.map { it.group }.distinct().filter { it !in hiddenG }
             .let {
                 when {
                     // Tous mes serveurs fusionnés : Algérie, Maghreb, arabe, France, sport… puis films et séries.
@@ -835,7 +839,8 @@ class MainActivity : AppCompatActivity() {
         val pos = category.selectedItemPosition.coerceAtLeast(0)
         val favs = prefs.favorites
         val hidden = prefs.notShown
-        val kept = channels.filterNot { Playlists.channelKey(it) in hidden }
+        val hiddenG = prefs.hiddenGroups
+        val kept = channels.filterNot { it.group in hiddenG || Playlists.channelKey(it) in hidden }
         // Pays sans aucune chaîne dans cette liste : on ne filtre pas (jamais une liste vide à cause du pays).
         if (countryFilter != null && kept.none { Countries.of(it) == countryFilter }) countryFilter = null
         val country = countryFilter
@@ -994,17 +999,27 @@ class MainActivity : AppCompatActivity() {
         dialog.show()
     }
 
-    /** Masquer toute une catégorie (après confirmation) ; « ♻ Remettre » la rend. */
+    /**
+     * Masquer toute une catégorie (après confirmation) : elle disparaît de la colonne, avec les
+     * chaînes qu'un serveur y ajoutera plus tard. « ♻ Remettre » la rend.
+     */
     private fun confirmDeleteGroup(group: String) {
-        val keys = channels.filter { it.group == group }.map { Playlists.channelKey(it) }
-        if (keys.isEmpty()) return
+        val n = channels.count { it.group == group }
         AlertDialog.Builder(this)
             .setTitle("🙈 Masquer la catégorie « $group » ?")
-            .setMessage("${keys.size} chaînes. Playlist → ♻ pour la remettre.")
+            .setMessage("$n chaînes. Playlist → ♻ pour la remettre.")
             .setPositiveButton("🙈 Masquer") { _, _ ->
-                prefs.hidden = prefs.hidden + keys
+                val shown = categories.getOrNull(category.selectedItemPosition)
+                val at = categories.indexOf(group)
+                prefs.hiddenGroups = prefs.hiddenGroups + group
                 Toast.makeText(this, "🙈 « $group » masquée", Toast.LENGTH_LONG).show()
-                if (categories.getOrNull(category.selectedItemPosition) == group) showCategory(0, focusList = false) else applyFilter()
+                useChannels(channels)
+                val keep = if (shown == null || shown == group) 0 else categories.indexOf(shown).coerceAtLeast(0)
+                showCategory(keep, focusList = false)
+                // La main reste dans la colonne des catégories, sur la voisine.
+                if (wide) findViewById<RecyclerView>(R.id.categoryList).let { rv ->
+                    rv.post { rv.findViewHolderForAdapterPosition(at.coerceIn(0, categories.size - 1))?.itemView?.requestFocus() }
+                }
             }
             .setNegativeButton(R.string.cancel, null)
             .show()
@@ -1037,6 +1052,9 @@ class MainActivity : AppCompatActivity() {
             actions += "📁 $g (${keys.size})" to { prefs.hidden = prefs.hidden - keys.toSet(); applyFilter() }
         }
         hidden.forEach { k -> actions += "   ${k.substringAfter('|')}  ·  ${k.substringBefore('|')}" to { prefs.hidden = prefs.hidden - k; applyFilter() } }
+        prefs.hiddenGroups.sorted().forEach { g ->
+            actions += "📁 Catégorie masquée : $g" to { prefs.hiddenGroups = prefs.hiddenGroups - g; useChannels(channels) }
+        }
         if (deleted.isNotEmpty()) actions += "🗑 Rétablir les chaînes effacées (${deleted.size})" to {
             AlertDialog.Builder(this).setTitle("Rétablir ${deleted.size} chaînes effacées ?")
                 .setPositiveButton(R.string.ok) { _, _ -> prefs.deleted = emptySet(); applyFilter() }
@@ -1057,7 +1075,7 @@ class MainActivity : AppCompatActivity() {
         val mine = prefs.userPlaylists.filter { it !in dead }
         val broken = prefs.userPlaylists.count { it in dead }
         val made = MadePlaylists(filesDir).names()
-        if (mine.isEmpty() && made.isEmpty()) { choosePlaylistAll(); return }
+        if (mine.isEmpty() && made.isEmpty() && broken == 0) { choosePlaylistAll(); return }
         val groups = PlaylistNames.grouped(mine)
         val actions = mutableListOf<Pair<String, () -> Unit>>()
         made.forEach { name -> actions += "📝 $name" to { showMade(name) } }
@@ -1179,10 +1197,13 @@ class MainActivity : AppCompatActivity() {
         if (!force && now - prefs.deadCheckedAt < 12 * 3_600_000L) return
         val mine = prefs.userPlaylists.filter { it.startsWith("http") }
         if (mine.isEmpty()) return
-        prefs.deadCheckedAt = now
         val app = applicationContext
         lifecycleScope.launch(Dispatchers.IO) {
-            if (!ServerCheck.online()) return@launch
+            if (!ServerCheck.online()) {
+                if (force) withContext(Dispatchers.Main) { Toast.makeText(this@MainActivity, "Pas d'Internet : vérification impossible.", Toast.LENGTH_LONG).show() }
+                return@launch
+            }
+            Prefs(app).deadCheckedAt = now
             val limit = Semaphore(4)
             val res = mine.map { u -> async { limit.withPermit { u to runCatching { ServerCheck.check(u) }.getOrDefault(ServerCheck.State.UNKNOWN) } } }
                 .awaitAll().toMap()
@@ -1190,8 +1211,10 @@ class MainActivity : AppCompatActivity() {
             val before = p.deadPlaylists
             ServerCheck.update(p, mine, res)
             val hiddenNow = p.deadPlaylists - before
-            if (hiddenNow.isNotEmpty()) withContext(Dispatchers.Main) {
-                if (!isFinishing) Toast.makeText(this@MainActivity, "⚠ ${hiddenNow.size} serveur(s) en panne caché(s) (Mes playlists → ⚠)", Toast.LENGTH_LONG).show()
+            withContext(Dispatchers.Main) {
+                if (isFinishing) return@withContext
+                if (hiddenNow.isNotEmpty()) Toast.makeText(this@MainActivity, "⚠ ${hiddenNow.size} serveur(s) en panne caché(s) (Mes playlists → ⚠)", Toast.LENGTH_LONG).show()
+                else if (force) Toast.makeText(this@MainActivity, "✅ Vérification faite : ${p.deadPlaylists.size} serveur(s) en panne.", Toast.LENGTH_LONG).show()
             }
         }
     }

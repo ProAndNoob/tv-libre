@@ -116,7 +116,8 @@ class PlayerActivity : AppCompatActivity() {
         }
         list.setOnItemClickListener { _, _, pos, _ ->
             listHandler.removeCallbacksAndMessages(null)
-            if (pos != index) { previous = index; index = pos; playCurrent() }
+            if (pos != index) { previous = beforeList.takeIf { it >= 0 && it != pos } ?: index; index = pos; playCurrent() }
+            else { if (beforeList >= 0 && beforeList != pos) previous = beforeList; remember(); showInfo() }
             hideList()
         }
         // Aperçu en descendant : la chaîne sur laquelle on s'arrête passe derrière la liste,
@@ -124,10 +125,12 @@ class PlayerActivity : AppCompatActivity() {
         list.onItemSelectedListener = object : android.widget.AdapterView.OnItemSelectedListener {
             override fun onItemSelected(p: android.widget.AdapterView<*>?, v: View?, pos: Int, id: Long) {
                 listHandler.removeCallbacksAndMessages(null)
-                if (replay || !Prefs(this@PlayerActivity).previewOnMove || list.visibility != View.VISIBLE || !list.hasFocus()) return
+                if (replay || !listArmed || !Prefs(this@PlayerActivity).previewOnMove || list.visibility != View.VISIBLE || !list.hasFocus()) return
                 listHandler.postDelayed({
-                    if (list.visibility == View.VISIBLE && list.selectedItemPosition == pos && pos != index && !StreamUrl.isVod(urls.getOrElse(pos) { "" })) {
-                        previous = index; index = pos; playCurrent(); list.setItemChecked(index, true)
+                    val u = urls.getOrElse(pos) { "" }
+                    if (list.visibility == View.VISIBLE && hasWindowFocus() && list.selectedItemPosition == pos && pos != index &&
+                        !StreamUrl.isVod(u) && !StorageAccess.isDeviceFile(this@PlayerActivity, u)) {
+                        index = pos; playCurrent(preview = true); list.setItemChecked(index, true)
                     }
                 }, 600)
             }
@@ -279,7 +282,8 @@ class PlayerActivity : AppCompatActivity() {
         } else startVlc()
     }
 
-    private fun playCurrent() {
+    /** [preview] : aperçu depuis la liste (pas dans les récents, pas de bandeau). */
+    private fun playCurrent(preview: Boolean = false) {
         val p = player ?: return
         if (urls.isEmpty()) return
         if (Playlists.isAdult(Channel(names.getOrElse(index) { "" }, urls[index]))) { cutAdult(); return }
@@ -289,8 +293,7 @@ class PlayerActivity : AppCompatActivity() {
         error.visibility = View.GONE
         error.setText(R.string.stream_error)
         title.text = names.getOrElse(index) { "" }
-        remember()
-        showInfo()
+        if (!preview) { remember(); showInfo() }
         applyQuality(p, title.text.toString())
         alt = 0
         asFile = false
@@ -505,17 +508,26 @@ class PlayerActivity : AppCompatActivity() {
     }
 
     private val listHandler = Handler(Looper.getMainLooper())
+    /** Aperçu seulement après un vrai déplacement (▲▼) dans la liste, pas à son ouverture. */
+    private var listArmed = false
+    /** Chaîne regardée avant d'ouvrir la liste. */
+    private var beforeList = -1
 
     private fun showList() {
         closeList.isEnabled = true
+        listArmed = false
+        if (list.visibility != View.VISIBLE) beforeList = index
         Anim.slideIn(list)
         list.setItemChecked(index, true)
-        list.setSelection(maxOf(0, index - 3))
+        list.setSelection(index)
         list.requestFocus()
     }
 
     private fun hideList() {
         listHandler.removeCallbacksAndMessages(null)
+        // Liste fermée sur une chaîne vue en aperçu : elle devient la chaîne regardée.
+        if (list.visibility == View.VISIBLE && beforeList >= 0 && index != beforeList) { previous = beforeList; remember() }
+        beforeList = -1
         closeList.isEnabled = false
         list.visibility = View.GONE
         showControls()
@@ -532,6 +544,8 @@ class PlayerActivity : AppCompatActivity() {
             if (kept) return true
             return super.dispatchKeyEvent(event)
         }
+        if (event.action == KeyEvent.ACTION_DOWN && list.visibility == View.VISIBLE &&
+            (event.keyCode == KeyEvent.KEYCODE_DPAD_UP || event.keyCode == KeyEvent.KEYCODE_DPAD_DOWN)) listArmed = true
         if (event.action == KeyEvent.ACTION_DOWN && event.keyCode in ZAP_KEYS && onKeyDown(event.keyCode, event)) return true
         if (event.action == KeyEvent.ACTION_UP && event.keyCode in ZAP_KEYS && list.visibility != View.VISIBLE &&
             !(event.keyCode == KeyEvent.KEYCODE_DPAD_UP || event.keyCode == KeyEvent.KEYCODE_DPAD_DOWN)) return true
@@ -570,7 +584,9 @@ class PlayerActivity : AppCompatActivity() {
 
     override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults)
-        if (requestCode == 4210 && grantResults.firstOrNull() == android.content.pm.PackageManager.PERMISSION_GRANTED) playCurrent()
+        if (requestCode != 4210) return
+        if (grantResults.firstOrNull() == android.content.pm.PackageManager.PERMISSION_GRANTED) playCurrent()
+        else { error.text = "Autorisation refusée : impossible de lire ce fichier de la box."; error.visibility = View.VISIBLE }
     }
 
     override fun onSaveInstanceState(outState: Bundle) {
