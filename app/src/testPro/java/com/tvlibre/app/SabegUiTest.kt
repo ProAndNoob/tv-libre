@@ -40,7 +40,20 @@ class SabegUiTest {
         Channel("Sport 1", "http://127.0.0.1:9/e.ts", group = "Sport"),
     )
 
+    /** Places du code en mémoire (pas de ntfy.sh pendant les essais). */
+    private class FakeSeats(val ip: String = "1.2.3.4") : Seats.Backend {
+        val seats = mutableListOf<Seats.Seat>()
+        override fun read(codeHash: String) = seats.toList()
+        override fun declare(codeHash: String, device: String, net: String, kind: String) {
+            val t = System.currentTimeMillis() / 1000
+            seats.removeAll { it.device == device }; seats += Seats.Seat(device, net, t, t, kind)
+        }
+        override fun publicIp() = ip
+    }
+    private val fakeSeats = FakeSeats()
+
     @Before fun seed() {
+        Seats.backend = fakeSeats
         Prefs(ctx).epgBuiltIn = false
         // Un guide (injoignable) : le guide déjà en mémoire n'est pas effacé.
         Prefs(ctx).epgUrls = listOf("http://127.0.0.1:9/epg.xml")
@@ -82,6 +95,7 @@ class SabegUiTest {
 
     /** Ces boutons quittent l'appli ou ouvrent une confirmation d'effacement : on ne les touche pas. */
     private val skip = listOf("Quitter", "Supprimer", "🗑")
+    private val panelSkip = listOf("Supprimer", "Effacer")
 
     /** Ouvre [open], puis touche chaque ligne du menu obtenu ; [depth] niveaux de sous-menus. */
     private fun walk(path: String, depth: Int, open: () -> Unit) {
@@ -155,6 +169,35 @@ class SabegUiTest {
             closeAll()
         }
 
+        // Réglages en plein écran : chaque rubrique, chaque ligne, chaque sous-page (Playlists > une playlist).
+        a.settings(); idle()
+        assertTrue(a.settingsPanel.isShown)
+        val panel = a.settingsPanel
+        panel.sections.indices.forEach { si ->
+            panel.show(si, focusRight = true); idle()
+            val labels = panel.rows.map { it.title }
+            labels.forEachIndexed { i, label ->
+                if (panelSkip.any { it in label }) return@forEachIndexed
+                visited += "Réglages ${panel.sections[si].title} > $label"
+                panel.show(si, focusRight = true); idle()
+                val e = panel.rows.getOrNull(i) ?: return@forEachIndexed
+                panel.click(i); idle()
+                if (e.page != null) {
+                    panel.rows.map { it.title }.forEachIndexed { j, sub ->
+                        if (panelSkip.any { it in sub }) return@forEachIndexed
+                        visited += "Réglages ${panel.sections[si].title} > $label > $sub"
+                        panel.show(si, focusRight = true); idle(); panel.click(i); idle()
+                        panel.click(j); idle(); closeAll()
+                    }
+                }
+                closeAll()
+            }
+        }
+        // Retour : sous-page -> page -> rubriques -> fermé.
+        panel.show(0, focusRight = true); idle()
+        a.back(); idle(); a.back(); idle(); a.back(); idle()
+        assertTrue(!panel.isShown)
+
         // Ajout de liens de toutes les formes.
         a.addFromText("http://serveur.tv:8080/get.php?username=u&password=p&type=m3u_plus", "")
         a.addFromText("Host: http://abc.net:25461\nUsername: moi\nPassword: secret", "")
@@ -207,6 +250,35 @@ class SabegUiTest {
         a.play(a.all[0]); idle()
         assertTrue(a.playing == null)
         closeAll()
+    }
+
+    /** 5 appareils déjà activés avec ce code : le 6e est refusé. */
+    @Test fun sixthDeviceRefused() {
+        val testCode = "000033334444"
+        val h = SabegCodes.hash(testCode)
+        SabegCodes.HASHES += h
+        try {
+            for (i in 1..5) fakeSeats.seats += Seats.Seat("autre$i", Seats.netId(h, "1.2.3.4"), 1, 1)
+            ProStore(ctx).codeHash = ""
+            val c1 = Robolectric.buildActivity(ProActivity::class.java).setup()
+            idle(19_000)
+            val d = latest()
+            assertNotNull("Le code doit être demandé", d)
+            fun edits(v: android.view.View): List<android.widget.EditText> = when (v) {
+                is android.widget.EditText -> listOf(v)
+                is android.view.ViewGroup -> (0 until v.childCount).flatMap { edits(v.getChildAt(it)) }
+                else -> emptyList()
+            }
+            val input = edits(d!!.window!!.decorView).first()
+            input.setText(testCode)
+            d.getButton(android.content.DialogInterface.BUTTON_POSITIVE).performClick()
+            var waited = 0
+            while (input.error == null && waited < 15_000) { Thread.sleep(100); waited += 100; idle(50) }
+            assertTrue("6e appareil refusé", input.error?.toString().orEmpty().contains("5 appareils"))
+            assertTrue(!ProStore(ctx).activated)
+            closeAll()
+            c1.pause().stop().destroy()
+        } finally { SabegCodes.HASHES -= h }
     }
 
     /** Code tapé une fois : retenu après fermeture et réouverture (même si les réglages sont perdus). */

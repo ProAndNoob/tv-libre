@@ -337,7 +337,7 @@ class MainActivity : AppCompatActivity() {
     )
 
     private fun installUpdate(apkUrl: String = UPDATE_APK_URL) {
-        AppInstaller.install(this, apkUrl, if (apkUrl == UPDATE_APK_URL) "TV Libre" else "SABEG TV Pro")
+        AppInstaller.install(this, apkUrl, if (apkUrl == UPDATE_APK_URL) "TV Libre" else "SABEG IPTV")
     }
 
 

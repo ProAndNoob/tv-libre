@@ -67,7 +67,7 @@ jobs:
             echo "::warning::Secrets de signature absents : APK signé avec une clé de test (pas de mise à jour possible)."
           fi
           if [ -z "$TVLIBRE_CODE_SECRET" ]; then echo "::warning::Secret TVLIBRE_CODE_SECRET absent : l'APK ne demandera pas de code d'activation."; fi
-          ./gradlew assembleDirectRelease assembleProRelease assembleProDebug assembleDirectDebug
+          ./gradlew assembleDirectRelease assembleProRelease assembleProDebug assembleDirectDebug assembleMondivaRelease
           rm -f "$RUNNER_TEMP/upload.jks"
 
       - name: Taille de l'APK
@@ -89,6 +89,7 @@ jobs:
             app/build/outputs/apk/pro/release/*.apk
             app/build/outputs/apk/pro/debug/*.apk
             app/build/outputs/apk/direct/debug/*.apk
+            app/build/outputs/apk/mondiva/release/*.apk
 
 
 
@@ -119,6 +120,7 @@ jobs:
         run: |
           curl -sSfL -o online-tvlibre.apk https://github.com/ProAndNoob/tv-libre/releases/download/latest/TVLibre.apk || true
           curl -sSfL -o online-lecteur.apk https://github.com/ProAndNoob/tv-libre/releases/download/lecteur/Lecteur.apk || true
+          curl -sSfL -o online-mondiva.apk https://github.com/ProAndNoob/tv-libre/releases/download/mondiva/Mondiva.apk || true
           find apk -name "*.apk"
           cat > essai.sh <<'SH'
           set -u
@@ -149,7 +151,7 @@ jobs:
             adb exec-out screencap -p > "ecran-$pkg-$(date +%s).png" || true
             return 0
           }
-          for pair in "online-tvlibre.apk apk/direct/release/app-direct-release.apk com.tvlibre.app TV_Libre" "online-lecteur.apk apk/pro/release/app-pro-release.apk com.tvlibre.player Mtoussa_TV"; do
+          for pair in "online-tvlibre.apk apk/direct/release/app-direct-release.apk com.tvlibre.app TV_Libre" "online-lecteur.apk apk/pro/release/app-pro-release.apk com.tvlibre.player Mtoussa_TV" "online-mondiva.apk apk/mondiva/release/app-mondiva-release.apk com.mondiva.iptv Mondiva_IPTV_Pro"; do
             set -- $pair
             if [ -s "$1" ]; then
               adb install -r "$1" && { ouvrir "$3" "$4 (version en ligne)" || echo "::warning::La version en ligne de $4 ne s'ouvre pas (diagnostic ci-dessus)"; }
@@ -647,8 +649,20 @@ jobs:
         run: |
           mkdir -p lecteur
           cp apk/pro/release/app-pro-release.apk lecteur/Lecteur.apk
-          awk '/create\("pro"\)/{p=1} p && /versionCode =/{print $3; exit}' app/build.gradle.kts > lecteur/version.txt
+          grep -m1 -oP 'val proCode = \K[0-9]+' app/build.gradle.kts > lecteur/version.txt
           gh release delete lecteur --yes --cleanup-tag || true
           gh release create lecteur lecteur/Lecteur.apk lecteur/version.txt --title "M'toussa TV (dernière version)" --notes "Télécharge Lecteur.apk et ouvre-le sur ta box ou ton téléphone Android."
+        env:
+          GH_TOKEN: ${{ github.token }}
+
+      # Mondiva IPTV Pro : même lecteur sans le nom SABEG (release « mondiva »).
+      - name: Publier Mondiva IPTV Pro
+        if: github.event_name != 'pull_request'
+        run: |
+          mkdir -p mondiva
+          cp apk/mondiva/release/app-mondiva-release.apk mondiva/Mondiva.apk
+          grep -m1 -oP 'val proCode = \K[0-9]+' app/build.gradle.kts > mondiva/version.txt
+          gh release delete mondiva --yes --cleanup-tag || true
+          gh release create mondiva mondiva/Mondiva.apk mondiva/version.txt --title "Mondiva IPTV Pro (dernière version)" --notes "Téléchargez Mondiva.apk et ouvrez-le sur votre box ou votre téléphone Android."
         env:
           GH_TOKEN: ${{ github.token }}

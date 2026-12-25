@@ -68,7 +68,7 @@ object ProUi {
 
     /** Ligne simple (groupes, menu) : icône + texte + nombre. */
     class SimpleAdapter(private val ctx: Context) : BaseAdapter() {
-        data class Row(val icon: String, val label: String, val count: String = "", val accent: Boolean = false)
+        data class Row(val icon: String, val label: String, val count: String = "", val accent: Boolean = false, val iconRes: Int = 0)
         var rows: List<Row> = emptyList()
             set(v) { field = v; notifyDataSetChanged() }
 
@@ -82,13 +82,15 @@ object ProUi {
                 setPadding(dp(ctx, 12), dp(ctx, 10), dp(ctx, 12), dp(ctx, 10))
                 background = selector(ctx)
                 addView(text(ctx, 16f).apply { minWidth = dp(ctx, 28) })
+                addView(ImageView(ctx).apply { setColorFilter(TEXT); visibility = View.GONE }, LinearLayout.LayoutParams(dp(ctx, 24), dp(ctx, 24)).apply { rightMargin = dp(ctx, 14) })
                 addView(text(ctx, 16f), LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
                 addView(text(ctx, 13f, MUTED))
             }
             val r = rows[p]
-            (v.getChildAt(0) as TextView).text = r.icon
-            (v.getChildAt(1) as TextView).apply { text = r.label; setTextColor(if (r.accent) ACCENT else TEXT) }
-            (v.getChildAt(2) as TextView).text = r.count
+            (v.getChildAt(0) as TextView).apply { text = r.icon; visibility = if (r.iconRes != 0) View.GONE else View.VISIBLE }
+            (v.getChildAt(1) as ImageView).apply { if (r.iconRes != 0) { setImageResource(r.iconRes); visibility = View.VISIBLE } else visibility = View.GONE }
+            (v.getChildAt(2) as TextView).apply { text = r.label; setTextColor(if (r.accent) ACCENT else TEXT) }
+            (v.getChildAt(3) as TextView).text = r.count
             return v
         }
     }

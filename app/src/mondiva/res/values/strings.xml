@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Mondiva IPTV Pro : même lecteur que SABEG IPTV, sans le nom SABEG (version publique). -->
+<resources>
+    <string name="app_name">Mondiva IPTV Pro</string>
+    <string name="signature" translatable="false"></string>
+</resources>

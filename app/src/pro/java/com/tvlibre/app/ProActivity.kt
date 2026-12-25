@@ -50,9 +50,9 @@ class ProActivity : AppCompatActivity() {
         const val RECENTS = "\u0001recents"
         const val ALL = "\u0001toutes"
         const val SEARCH = "\u0001recherche"
-        private const val RELEASE = "https://github.com/ProAndNoob/tv-libre/releases/download/lecteur"
+        private const val RELEASE = "https://github.com/ProAndNoob/tv-libre/releases/download/" + BuildConfig.RELEASE_TAG
         const val UPDATE_VERSION_URL = "$RELEASE/version.txt"
-        const val UPDATE_APK_URL = "$RELEASE/Lecteur.apk"
+        const val UPDATE_APK_URL = "$RELEASE/" + BuildConfig.APK_NAME
         const val CATALOGUE_URL = "https://raw.githubusercontent.com/ProAndNoob/tv-libre/main/playlists/catalogue.txt"
         /** Sans Internet vers GitHub : quelques listes de base. */
         private const val CATALOGUE_FALLBACK = "Algérie|https://iptv-org.github.io/iptv/countries/dz.m3u\n" +
@@ -88,6 +88,7 @@ class ProActivity : AppCompatActivity() {
     private lateinit var detailTime: TextView
     private lateinit var detailDesc: TextView
     internal lateinit var menuPanel: LinearLayout
+    internal lateinit var settingsPanel: ProSettings
     private lateinit var menuList: ListView
     private lateinit var infoBar: LinearLayout
     private lateinit var infoNum: TextView
@@ -148,6 +149,7 @@ class ProActivity : AppCompatActivity() {
         handler.postDelayed({ (splash as IntroView).skip() }, IntroView.DURATION + 500)
         handler.postDelayed(autoRefresh, 30 * 60_000L)
         handler.post(tick)
+        handler.postDelayed(seatCheck, 20_000)
         checkForUpdate()
     }
 
@@ -209,6 +211,10 @@ class ProActivity : AppCompatActivity() {
                         // Version d'essai (debug, jamais publiée) : code fictif pour l'essai automatique sur Android.
                         ?: if (BuildConfig.DEBUG && SabegCodes.digits(code) == "000000000000") SabegCodes.HASHES.first() else null
                     if (h != null) {
+                        // 5 appareils au plus par code, du même réseau Internet (la box du foyer).
+                        val fake = BuildConfig.DEBUG && SabegCodes.digits(code) == "000000000000"
+                        val refus = if (fake) null else withContext(Dispatchers.IO) { joinSeat(h) }
+                        if (refus != null) { input.error = refus; return@launch }
                         withContext(Dispatchers.IO) { store.codeHash = h }
                         d.dismiss()
                         Toast.makeText(this@ProActivity, "✅ Activée", Toast.LENGTH_LONG).show()
@@ -218,6 +224,57 @@ class ProActivity : AppCompatActivity() {
             }
         }
         d.show()
+    }
+
+    /** Prend une des 5 places du code. Renvoie la raison du refus, ou null si c'est bon. */
+    /** Box / télé ou téléphone : comptés à part pour Mondiva IPTV Pro (2 + 1). */
+    private val seatKind by lazy { if (isTv(this)) Seats.TV else Seats.PHONE }
+
+    private fun joinSeat(h: String): String? {
+        val me = store.deviceId
+        val ip = Seats.publicIp()
+        val seats = runCatching { Seats.read(h) }.getOrElse { return "Pas d'Internet : réessayez." }
+        val net = if (ip.isEmpty()) "" else Seats.netId(h, ip)
+        return when (Seats.canJoin(seats, me, net, seatKind)) {
+            Seats.Verdict.Full -> "Code déjà utilisé sur ${Seats.limits.text()}."
+            Seats.Verdict.OtherNetwork -> "Ce code est lié à une autre box Internet. Activez depuis le même Wi-Fi que les autres appareils (allumez-en un, puis réessayez)."
+            Seats.Verdict.Ok -> runCatching { Seats.declare(h, me, net, seatKind); store.seatDeclared = System.currentTimeMillis(); null }
+                .getOrElse { "Pas d'Internet : réessayez." }
+        }
+    }
+
+    /** Appareil activé : se redéclare toutes les 4 h ; au-delà de 5 appareils, les derniers perdent l'activation. */
+    private val seatCheck = object : Runnable {
+        override fun run() {
+            handler.postDelayed(this, 30 * 60_000L)
+            val h = store.codeHash
+            if (!store.activated || (BuildConfig.DEBUG && h == SabegCodes.HASHES.first())) return
+            if (System.currentTimeMillis() - store.seatDeclared < Seats.EVERY_MS) return
+            lifecycleScope.launch {
+                val lost = withContext(Dispatchers.IO) {
+                    runCatching {
+                        val me = store.deviceId
+                        val seats = Seats.read(h)
+                        if (!Seats.keeps(seats, me, System.currentTimeMillis() / 1000, seatKind)) return@runCatching true
+                        val ip = Seats.publicIp()
+                        val mine = seats.firstOrNull { it.device == me }?.net.orEmpty()
+                        Seats.declare(h, me, if (ip.isEmpty()) mine else Seats.netId(h, ip), seatKind)
+                        store.seatDeclared = System.currentTimeMillis()
+                        false
+                    }.getOrDefault(false) // Sans Internet : on ne retire rien.
+                }
+                if (lost && !isFinishing) {
+                    store.codeHash = ""
+                    engine.stop()
+                    AlertDialog.Builder(this@ProActivity)
+                        .setTitle("🔑 Activation retirée")
+                        .setMessage("Ce code est déjà utilisé sur ${Seats.limits.text()}.")
+                        .setCancelable(false)
+                        .setPositiveButton("OK") { _, _ -> askActivation() }
+                        .show()
+                }
+            }
+        }
     }
 
     override fun onNewIntent(intent: Intent) {
@@ -310,10 +367,18 @@ class ProActivity : AppCompatActivity() {
         buildInfoBar()
         buildListPanel()
         buildMenu()
+        settingsPanel = ProSettings(this) {
+            if (listPanel.visibility == View.VISIBLE) { if (channelAdapter.rows.isEmpty()) groupList.requestFocus() else channelList.requestFocus() }
+            else if (engine.channel == null) showList() else playerView.requestFocus()
+        }
+        settingsPanel.sections = settingsSections()
+        root.addView(settingsPanel.view, ProUi.full())
 
         // Signature SABEG, bien visible en bas à gauche, loin du bord (télés qui rognent l'image).
         root.addView(ProUi.text(this, 20f, Color.WHITE, bold = true).apply {
             text = getString(R.string.signature)
+            // Mondiva IPTV Pro : pas de nom affiché.
+            if (text.isBlank()) visibility = View.GONE
             alpha = 0.85f
             setShadowLayer(dp(3).toFloat(), 0f, dp(1).toFloat(), Color.BLACK)
             isFocusable = false
@@ -329,7 +394,7 @@ class ProActivity : AppCompatActivity() {
         }
         root.addView(splash, ProUi.full())
         setContentView(root)
-        if (isTv(this)) root.setPadding(dp(24), dp(14), dp(24), dp(14))
+        if (isTv(this)) root.setPadding(dp(24), dp(14), dp(40), dp(14))
     }
 
     private fun buildInfoBar() {
@@ -444,7 +509,11 @@ class ProActivity : AppCompatActivity() {
         // ----- Bas : groupes | chaînes -----
         val bottom = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; setBackgroundColor(navy) }
         val left = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setBackgroundColor(ProUi.PANEL_DARK) }
-        groupList = ProUi.list(this).apply { adapter = groupAdapter }
+        groupList = ProUi.list(this).apply {
+            adapter = groupAdapter
+            // Place sous le dernier groupe : la signature SABEG ne le cache plus.
+            setPadding(paddingLeft, paddingTop, paddingRight, dp(64))
+        }
         left.addView(groupList, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
         val right = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         // Ligne de titre : groupe et nombre à gauche, date et heure à droite (comme un guide).
@@ -452,7 +521,8 @@ class ProActivity : AppCompatActivity() {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
             setBackgroundColor(ProUi.PANEL2)
-            setPadding(dp(12), dp(6), dp(16), dp(6))
+            // Heure loin du bord droit : les télés rognent le bord de l'image.
+            setPadding(dp(12), dp(6), dp(56), dp(6))
         }
         groupTitle = ProUi.text(this, 15f, ProUi.TEXT, bold = true)
         timeHead = ProUi.text(this, 14f, ProUi.MUTED)
@@ -534,7 +604,7 @@ class ProActivity : AppCompatActivity() {
     private fun buildMenu() {
         menuPanel = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setBackgroundColor(ProUi.PANEL)
+            setBackgroundColor(ProSettings.DARK)
             setPadding(0, dp(16), 0, dp(16))
             visibility = View.GONE
             isClickable = true
@@ -548,14 +618,15 @@ class ProActivity : AppCompatActivity() {
         })
         menuList = ProUi.list(this).apply { adapter = menuAdapter }
         menuPanel.addView(menuList, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
-        menuAdapter.rows = menuItems.map { ProUi.SimpleAdapter.Row(it.first, it.second) }
+        menuAdapter.rows = menuItems.map { ProUi.SimpleAdapter.Row("", it.second, iconRes = it.first) }
         menuList.setOnItemClickListener { _, _, pos, _ -> hideMenu(); menuActions.getOrNull(pos)?.invoke() }
         root.addView(menuPanel, FrameLayout.LayoutParams(dp(300), ViewGroup.LayoutParams.MATCH_PARENT, Gravity.START))
     }
 
     private val menuItems = listOf(
-        "📺" to "TV", "📅" to "Guide TV", "🎬" to "Films et séries", "⏺" to "Enregistrements", "▦" to "Multi-écran",
-        "🔍" to "Recherche", "☰" to "Playlists", "⚙" to "Réglages", "⏻" to "Quitter",
+        R.drawable.ic_s_tv to "TV", R.drawable.ic_s_guide to "Guide TV", R.drawable.ic_s_film to "Films et séries",
+        R.drawable.ic_s_record to "Enregistrements", R.drawable.ic_s_multi to "Multi-écran", R.drawable.ic_s_search to "Recherche",
+        R.drawable.ic_s_playlist to "Playlists", R.drawable.ic_s_settings to "Réglages", R.drawable.ic_s_power to "Quitter",
     )
     internal val menuActions: List<() -> Unit> = listOf(
         { showList() }, { openGuide() }, { vod() }, { recordings() }, { multiView() },
@@ -603,6 +674,7 @@ class ProActivity : AppCompatActivity() {
     }
 
     internal fun back() {
+        if (settingsPanel.back()) return
         when {
             menuPanel.visibility == View.VISIBLE -> { hideMenu(); if (engine.channel == null) showList() }
             listPanel.visibility == View.VISIBLE && groupList.hasFocus() -> showMenu()
@@ -639,6 +711,11 @@ class ProActivity : AppCompatActivity() {
         if (event.action != KeyEvent.ACTION_DOWN) return super.dispatchKeyEvent(event)
         val k = event.keyCode
         if (!introFinished) { (splash as IntroView).skip(); return true }
+        // Réglages ouverts : la télécommande sert au panneau (Menu le ferme).
+        if (settingsPanel.isShown) {
+            if (k == KeyEvent.KEYCODE_MENU) { settingsPanel.hide(); return true }
+            return super.dispatchKeyEvent(event)
+        }
         val overlay = listPanel.visibility == View.VISIBLE || menuPanel.visibility == View.VISIBLE
         // Chiffres : aller au numéro de chaîne.
         val digit = when (k) {
@@ -1085,12 +1162,9 @@ class ProActivity : AppCompatActivity() {
     private val pending = mutableListOf<Pair<Boolean, String?>>()
 
     private fun refreshPlaylists(force: Boolean, only: String? = null) {
-        if (loading) { pending += force to only; return }
+        if (loading) { if ((force to only) !in pending) pending += force to only; return }
         val now = System.currentTimeMillis()
-        val due = store.playlists.filter { p ->
-            p.enabled && (only == null || p.id == only) &&
-                (force || store.loadedAt(p.id) == 0L || (p.autoHours > 0 && now - store.loadedAt(p.id) > p.autoHours * 3_600_000L))
-        }
+        val due = store.playlists.filter { p -> p.enabled && (only == null || p.id == only) && (force || isDue(p, now)) }
         if (due.isEmpty()) { refreshEpg(false); afterLoad?.let { afterLoad = null; it() }; return }
         loading = true
         if (all.isEmpty()) showMessage("Chargement des chaînes…")
@@ -1104,7 +1178,10 @@ class ProActivity : AppCompatActivity() {
             // Plusieurs serveurs en même temps (des centaines possibles) : un serveur lent ne bloque pas les autres.
             var doneCount = 0
             val title = if (due.size == 1) due[0].name else "Chargement de ${due.size} listes"
-            DownloadNotice.progress(this@ProActivity, title, 0)
+            // Mise à jour automatique : en silence (pas de bandeau sur l'image). Bandeau seulement à la demande.
+            val shown = force
+            due.forEach { store.setTried(it.id, now) }
+            if (shown) DownloadNotice.progress(this@ProActivity, title, 0)
             // Petite mémoire (box) : moins de listes à la fois, sinon une très grosse liste ferme l'appli.
             val atOnce = if (Runtime.getRuntime().maxMemory() < 400_000_000L) 2 else 6
             for (chunk in due.chunked(atOnce)) {
@@ -1112,7 +1189,7 @@ class ProActivity : AppCompatActivity() {
               for ((p, job) in results) {
                 val r = job.await()
                 doneCount++
-                DownloadNotice.progress(this@ProActivity, title, doneCount * 100 / due.size)
+                if (shown) DownloadNotice.progress(this@ProActivity, title, doneCount * 100 / due.size)
                 r.onSuccess { list ->
                     if (list.isNotEmpty()) lists[p.id] = list
                     else if (lists[p.id].isNullOrEmpty()) errors += "${p.name} : aucune chaîne"
@@ -1125,16 +1202,18 @@ class ProActivity : AppCompatActivity() {
             }
             // Listes sans réponse : réessayées une par une (un serveur peut refuser plusieurs
             // demandes à la fois) avant d'abandonner.
-            for (p in due.filter { lists[it.id].isNullOrEmpty() && it.url != ProStore.TV_LIBRE_LOCAL }) {
+            for (p in due.filter { shown && lists[it.id].isNullOrEmpty() && it.url != ProStore.TV_LIBRE_LOCAL }) {
                 if (isFinishing) return@launch
                 val r = withContext(Dispatchers.IO) { runCatching { load(p).also { if (it.isNotEmpty()) store.saveCache(p.id, it) } } }
                 r.getOrNull()?.takeIf { it.isNotEmpty() }?.let { l -> lists[p.id] = l; errors.removeAll { e -> e.startsWith(p.name + " :") } }
                 store.setLastError(p.id, if (lists[p.id].isNullOrEmpty()) (r.exceptionOrNull()?.message ?: "aucune chaîne") else "")
             }
+            if (!shown) for (p in due) if (lists[p.id].isNullOrEmpty()) store.setLastError(p.id, errors.firstOrNull { it.startsWith(p.name + " :") }?.substringAfter(" : ") ?: "aucune chaîne")
             due.filter { !lists[it.id].isNullOrEmpty() }.forEach { store.setLastError(it.id, "") }
             refreshAll {
                 loading = false
-                DownloadNotice.done(this@ProActivity, title, "${all.size} chaînes" + if (errors.isNotEmpty()) " (${errors.size} listes sans réponse)" else "")
+                if (shown) DownloadNotice.done(this@ProActivity, title, "${all.size} chaînes" + if (errors.isNotEmpty()) " (${errors.size} listes sans réponse)" else "")
+                settingsPanel.refresh()
                 if (pending.isEmpty()) afterLoad?.let { afterLoad = null; it() }
                 if (message.text.startsWith("Chargement") || message.text.startsWith("Aucune")) message.visibility = View.GONE
                 if (errors.isNotEmpty() && force) showMessage(errors.joinToString("\n").take(400), 6000)
@@ -1144,6 +1223,24 @@ class ProActivity : AppCompatActivity() {
                 if (next.isNotEmpty()) refreshPlaylists(next.any { it.first }, next.map { it.second }.distinct().singleOrNull())
             }
         }
+    }
+
+    /**
+     * À recharger tout seul ? Selon son réglage (toutes les X h), jamais plus d'une fois par
+     * 6 h pour une liste qui ne répond pas (avant : réessayée à chaque ouverture et toutes les
+     * 30 min, d'où « Chargement de 3 listes » sans arrêt et l'appli lente).
+     */
+    private fun isDue(p: ProStore.Playlist, now: Long): Boolean {
+        val loaded = store.loadedAt(p.id)
+        val tried = store.triedAt(p.id)
+        val last = maxOf(loaded, tried)
+        if (last == 0L) return true
+        val wait = when {
+            p.autoHours > 0 -> p.autoHours * 3_600_000L
+            loaded == 0L -> 6 * 3_600_000L // jamais chargée (fichier, lien en panne)
+            else -> return false
+        }
+        return now - last > maxOf(wait, if (lists[p.id].isNullOrEmpty()) 6 * 3_600_000L else 0L)
     }
 
     /** Télécharge une playlist (hors du fil principal). */
@@ -1201,6 +1298,7 @@ class ProActivity : AppCompatActivity() {
         AlertDialog.Builder(this)
             .setTitle(title)
             .setItems(items.map { it.first }.toTypedArray()) { _, i -> items[i].second() }
+            .setOnDismissListener { settingsPanel.refresh() }
             .show()
     }
 
@@ -1630,38 +1728,49 @@ class ProActivity : AppCompatActivity() {
     private val pickFile = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri -> uri?.let { importFile(it) } }
     private var pickForBackup = false
 
-    fun playlistsMenu() {
+    /** Playlists : rubrique « Playlists » des réglages, ouverte directement sur la liste. */
+    fun playlistsMenu() = settingsPanel.show(0, focusRight = true)
+
+    private fun ago(t: Long): String {
+        if (t == 0L) return "jamais"
+        val m = (System.currentTimeMillis() - t) / 60_000
+        return when { m < 1 -> "à l'instant"; m < 60 -> "il y a $m min"; m < 1440 -> "il y a ${m / 60} h"; else -> "il y a ${m / 1440} j" }
+    }
+
+    private fun playlistEntries(): List<ProSettings.Entry> {
         val list = store.playlists
-        val items = mutableListOf<Pair<String, () -> Unit>>()
-        items += "➕ Ajouter une playlist ou un serveur" to { addPlaylist() }
-        items += "📱 Envoyer depuis le téléphone (QR code)" to { phoneSend() }
-        // Listes en panne (aucune chaîne + erreur au dernier essai) : cachées automatiquement dans
-        // un seul dossier, jamais effacées ; elles reviennent seules dès qu'elles répondent.
+        val out = mutableListOf<ProSettings.Entry>()
+        out += ProSettings.Entry(R.drawable.ic_s_add, "Ajouter une playlist", "Lien M3U, serveur Xtream, fichier") { addPlaylist() }
+        out += ProSettings.Entry(R.drawable.ic_s_phone, "Envoyer depuis le téléphone", "QR code") { phoneSend() }
+        // Listes en panne (aucune chaîne + erreur au dernier essai) : rangées dans un seul dossier, jamais effacées.
         val broken = list.filter { isBroken(it) }
         list.filterNot { isBroken(it) }.forEach { p ->
             val n = lists[p.id]?.size ?: 0
-            items += "${if (!p.enabled) "⬜" else if (n == 0) "⏳" else "✅"} ${p.name}  ($n)" to { playlistMenu(p) }
+            out += ProSettings.Entry(
+                if (!p.enabled) R.drawable.ic_s_off else if (n == 0) R.drawable.ic_s_loading else R.drawable.ic_s_check,
+                p.name,
+                if (!p.enabled) "Désactivée" else "$n chaînes · mise à jour ${ago(store.loadedAt(p.id))}",
+                page = { playlistPage(p.id) },
+            )
         }
-        if (broken.isNotEmpty()) items.add(2, "⚠ Listes en panne cachées (${broken.size})" to { brokenMenu() })
-        items += "🌐 Chercher de nouvelles listes" to { catalogue() }
-        items += "🔄 Tout mettre à jour maintenant" to { refreshPlaylists(force = true) }
-        items += "📥 Importer (TV Libre, TiviMate, fichier)" to { importMenu() }
-        if (list.isNotEmpty()) items += "🗑 Effacer des serveurs (morts ou inutiles)" to { deleteServers() }
-        dialog("☰ Playlists", items)
+        if (broken.isNotEmpty()) out += ProSettings.Entry(R.drawable.ic_s_warn, "Listes en panne", "${broken.size} liste(s) sans réponse", page = { brokenPage() })
+        out += ProSettings.Entry(R.drawable.ic_s_update, "Tout mettre à jour maintenant") { refreshPlaylists(force = true); Toast.makeText(this, "Mise à jour des playlists…", Toast.LENGTH_SHORT).show() }
+        out += ProSettings.Entry(R.drawable.ic_s_globe, "Chercher de nouvelles listes") { catalogue() }
+        out += ProSettings.Entry(R.drawable.ic_s_import, "Importer", "TV Libre, TiviMate, fichier") { importMenu() }
+        if (list.isNotEmpty()) out += ProSettings.Entry(R.drawable.ic_s_delete, "Effacer des serveurs", "Morts ou inutiles", danger = true) { deleteServers() }
+        return out
+    }
+
+    private fun brokenPage() = ProSettings.Page("Listes en panne") {
+        val broken = store.playlists.filter { isBroken(it) }
+        listOf(
+            ProSettings.Entry(R.drawable.ic_s_update, "Réessayer les ${broken.size} listes") { broken.forEach { p -> refreshPlaylists(force = true, only = p.id) } },
+            ProSettings.Entry(R.drawable.ic_s_delete, "Effacer des listes en panne", danger = true) { deleteServers() },
+        ) + broken.map { p -> ProSettings.Entry(R.drawable.ic_s_warn, p.name, store.lastError(p.id).take(60), page = { playlistPage(p.id) }) }
     }
 
     /** Liste activée qui n'a donné aucune chaîne au dernier essai (erreur notée). */
     private fun isBroken(p: ProStore.Playlist) = p.enabled && lists[p.id].isNullOrEmpty() && store.lastError(p.id).isNotEmpty() && !loading
-
-    private fun brokenMenu() {
-        val broken = store.playlists.filter { isBroken(it) }
-        if (broken.isEmpty()) { playlistsMenu(); return }
-        val items = mutableListOf<Pair<String, () -> Unit>>()
-        items += "🔁 Réessayer les ${broken.size} listes" to { broken.forEach { p -> refreshPlaylists(force = true, only = p.id) } }
-        items += "🗑 Effacer des listes en panne" to { deleteServers() }
-        broken.forEach { p -> items += "❌ ${p.name}  ⚠ ${store.lastError(p.id).take(40)}" to { playlistMenu(p) } }
-        dialog("⚠ Listes en panne (cachées)", items)
-    }
 
     /**
      * Effacer plusieurs serveurs d'un coup : ❌ (sans chaîne) en tête, « Cocher les ❌ » les coche
@@ -1759,22 +1868,30 @@ class ProActivity : AppCompatActivity() {
         }
     }
 
-    private fun playlistMenu(p: ProStore.Playlist) {
-        val autos = listOf(0 to "jamais (à la demande)", 3 to "toutes les 3 h", 6 to "toutes les 6 h", 12 to "toutes les 12 h", 24 to "chaque jour", 168 to "chaque semaine")
-        dialog(p.name, listOf(
-            (if (p.enabled) "⬜ Désactiver" else "✅ Activer") to { store.update(p.copy(enabled = !p.enabled)); refreshAll(); if (!p.enabled) refreshPlaylists(false, p.id) },
-            "🔄 Mettre à jour" to { refreshPlaylists(force = true, only = p.id) },
-            "✏ Renommer" to { askText("Nom", p.name) { store.update(p.copy(name = it)); playlistsMenu() } },
-            "⏱ Mise à jour auto : ${autos.firstOrNull { it.first == p.autoHours }?.second ?: "${p.autoHours} h"}" to {
-                dialog("Mise à jour automatique", autos.map { (h, l) -> l to { store.update(p.copy(autoHours = h)) } })
-            },
-            "📅 Lien du guide TV (EPG) : ${p.epg.ifBlank { "auto" }}" to { askText("Lien XMLTV (vide = automatique)", p.epg) { store.update(p.copy(epg = it)); refreshEpg(true) } },
-            "🗑 Supprimer" to {
-                AlertDialog.Builder(this).setTitle(p.name).setMessage("Supprimer cette playlist de SABEG TV Pro ?")
-                    .setPositiveButton("Supprimer") { _, _ -> store.remove(p.id); lists.remove(p.id); refreshAll() }
-                    .setNegativeButton(R.string.cancel, null).show()
-            },
-        ))
+    private fun playlistPage(id: String): ProSettings.Page {
+        val autos = listOf(0 to "Jamais (à la demande)", 3 to "Toutes les 3 h", 6 to "Toutes les 6 h", 12 to "Toutes les 12 h", 24 to "Chaque jour", 168 to "Chaque semaine")
+        val name = store.playlists.firstOrNull { it.id == id }?.name ?: ""
+        return ProSettings.Page(name) page@{
+            val p = store.playlists.firstOrNull { it.id == id } ?: return@page emptyList()
+            val n = lists[p.id]?.size ?: 0
+            val err = store.lastError(p.id)
+            listOf(
+                ProSettings.Entry(R.drawable.ic_s_check, "Activée", if (err.isNotEmpty() && n == 0) "⚠ $err" else "$n chaînes", toggle = p.enabled) {
+                    store.update(p.copy(enabled = !p.enabled)); refreshAll(); if (!p.enabled) refreshPlaylists(false, p.id)
+                },
+                ProSettings.Entry(R.drawable.ic_s_update, "Mettre à jour", "Dernière mise à jour : ${ago(store.loadedAt(p.id))}") { refreshPlaylists(force = true, only = p.id); Toast.makeText(this, "Mise à jour de « ${p.name} »…", Toast.LENGTH_SHORT).show() },
+                ProSettings.Entry(R.drawable.ic_s_rename, "Nom", p.name) { askText("Nom", p.name) { store.update(p.copy(name = it)); settingsPanel.refresh() } },
+                ProSettings.Entry(R.drawable.ic_s_timer, "Mise à jour automatique", autos.firstOrNull { it.first == p.autoHours }?.second ?: "${p.autoHours} h") {
+                    dialog("Mise à jour automatique", autos.map { (h, l) -> l to { store.update(p.copy(autoHours = h)) } })
+                },
+                ProSettings.Entry(R.drawable.ic_s_guide, "Guide TV (EPG)", p.epg.ifBlank { "Automatique" }) { askText("Lien XMLTV (vide = automatique)", p.epg) { store.update(p.copy(epg = it)); refreshEpg(true); settingsPanel.refresh() } },
+                ProSettings.Entry(R.drawable.ic_s_delete, "Supprimer la playlist", danger = true) {
+                    AlertDialog.Builder(this).setTitle(p.name).setMessage("Supprimer cette playlist de ${getString(R.string.app_name)} ?")
+                        .setPositiveButton("Supprimer") { _, _ -> store.remove(p.id); lists.remove(p.id); refreshAll(); settingsPanel.back() }
+                        .setNegativeButton(R.string.cancel, null).show()
+                },
+            )
+        }
     }
 
     private fun askText(title: String, value: String, ok: (String) -> Unit) {
@@ -1928,7 +2045,7 @@ class ProActivity : AppCompatActivity() {
                     AlertDialog.Builder(this@ProActivity)
                         .setTitle("✅ TV Libre importée")
                         .setMessage("${d.playlists.size} serveurs et playlists, ${d.files.size} listes (mes liens, 📝).\n" +
-                            "SABEG TV Pro : ${store.playlists.count { it.enabled }} playlists, ${all.size} chaînes.")
+                            "${getString(R.string.app_name)} : ${store.playlists.count { it.enabled }} playlists, ${all.size} chaînes.")
                         .setPositiveButton(R.string.ok, null).show()
                 }
             }
@@ -1993,48 +2110,64 @@ class ProActivity : AppCompatActivity() {
 
     // ---------- Réglages ----------
 
-    fun settings() {
-        fun onOff(b: Boolean) = if (b) "oui" else "non"
-        dialog("⚙ Réglages", listOf(
-            "☰ Playlists" to { playlistsMenu() },
-            "📥 Importer (TV Libre, TiviMate, fichier)" to { importMenu() },
-            "📅 Guide TV" to { epgSettings() },
-            "📁 Groupes : afficher / masquer" to { hideGroups() },
-            "↕ Groupes : ordre" to { orderGroups() },
-            "🔒 Contrôle parental" to { parental() },
-            "🙈 Chaînes masquées / effacées" to { restoreHidden() },
-            "👁 Aperçu en descendant dans la liste : ${onOff(prefs.previewOnMove)}" to { prefs.previewOnMove = !prefs.previewOnMove; settings() },
-            "🎚 Qualité : ${prefs.quality.label}" to {
-                val modes = Quality.Mode.values()
-                dialog("Qualité", modes.map { m -> m.label to { prefs.quality = m; Quality.mode = m; playing?.let { play(it) }; Unit } })
+    /** Réglages en plein écran (rubriques à gauche, options à droite). */
+    fun settings() = settingsPanel.show(1)
+
+    private fun onOff(b: Boolean) = if (b) "Activé" else "Désactivé"
+
+    /** Rubriques des réglages ; chaque page relit les valeurs à l'ouverture. */
+    private fun settingsSections(): List<ProSettings.Section> = listOf(
+        ProSettings.Section(R.drawable.ic_s_playlist, "Playlists", ProSettings.Page("Playlists") { playlistEntries() }),
+        ProSettings.Section(R.drawable.ic_s_general, "Général", ProSettings.Page("Général") { listOf(
+            ProSettings.Entry(R.drawable.ic_s_last, "Ouvrir sur la dernière chaîne", toggle = store.startOnLast) { store.startOnLast = !store.startOnLast },
+            ProSettings.Entry(R.drawable.ic_s_eye, "Aperçu en descendant dans la liste", "La chaîne choisie passe dans la petite fenêtre", toggle = prefs.previewOnMove) { prefs.previewOnMove = !prefs.previewOnMove },
+            ProSettings.Entry(R.drawable.ic_s_number, "Numéros des chaînes", toggle = store.showNumbers) { store.showNumbers = !store.showNumbers; channelAdapter.notifyDataSetChanged() },
+            ProSettings.Entry(R.drawable.ic_s_updown, "Touche Haut", if (store.upIsNext) "Chaîne suivante" else "Chaîne précédente") { store.upIsNext = !store.upIsNext },
+        ) }),
+        ProSettings.Section(R.drawable.ic_s_groups, "Chaînes et groupes", ProSettings.Page("Chaînes et groupes") { listOf(
+            ProSettings.Entry(R.drawable.ic_s_tidy, "Rangement automatique", if (store.tidy) "Groupes fusionnés et rangés, chaînes par nom" else "Ordre des serveurs", toggle = store.tidy) { store.tidy = !store.tidy; refreshAll() },
+            ProSettings.Entry(R.drawable.ic_s_dup, "Masquer les chaînes en double", "Une seule ligne par chaîne, les autres serveurs servent de secours", toggle = store.hideDuplicates) { store.hideDuplicates = !store.hideDuplicates; refreshAll() },
+            ProSettings.Entry(R.drawable.ic_s_eye, "Groupes : afficher / masquer", "${store.hiddenGroups.size} masqué(s)") { hideGroups() },
+            ProSettings.Entry(R.drawable.ic_s_sort, "Groupes : ordre") { orderGroups() },
+            ProSettings.Entry(R.drawable.ic_s_eye_off, "Chaînes masquées / effacées", "${prefs.hidden.size + prefs.deleted.size}") { restoreHidden() },
+        ) }),
+        ProSettings.Section(R.drawable.ic_s_play, "Lecture", ProSettings.Page("Lecture") { listOf(
+            ProSettings.Entry(R.drawable.ic_s_quality, "Qualité", prefs.quality.label) {
+                dialog("Qualité", Quality.Mode.values().map { m -> m.label to { prefs.quality = m; Quality.mode = m; playing?.let { play(it) }; Unit } })
             },
-            "🔊 Langue du son : ${prefs.audioLang.ifEmpty { "celle de la chaîne" }}" to {
+            ProSettings.Entry(R.drawable.ic_s_audio, "Langue du son", prefs.audioLang.ifEmpty { "Celle de la chaîne" }) {
                 val langs = listOf("fr" to "Français", "ar" to "العربية", "en" to "English", "" to "Celle de la chaîne")
                 dialog("Langue du son", langs.map { (c, n) -> n to { prefs.audioLang = c } })
             },
-            "▶ Ouvrir sur la dernière chaîne : ${onOff(store.startOnLast)}" to { store.startOnLast = !store.startOnLast; settings() },
-            "🔢 Numéros des chaînes : ${onOff(store.showNumbers)}" to { store.showNumbers = !store.showNumbers; channelAdapter.notifyDataSetChanged(); settings() },
-            "⇅ Haut = chaîne ${if (store.upIsNext) "suivante" else "précédente"}" to { store.upIsNext = !store.upIsNext; settings() },
-            "🗂 Rangement automatique des chaînes : ${onOff(store.tidy)}" to {
-                store.tidy = !store.tidy
-                refreshAll()
-                Toast.makeText(this, if (store.tidy) "Groupes fusionnés et rangés, chaînes par nom" else "Ordre des serveurs", Toast.LENGTH_LONG).show()
+        ) }),
+        ProSettings.Section(R.drawable.ic_s_guide, "Guide TV", ProSettings.Page("Guide TV") { listOf(
+            ProSettings.Entry(R.drawable.ic_s_update, "Mettre à jour le guide maintenant") { refreshEpg(true); Toast.makeText(this, "Mise à jour du guide…", Toast.LENGTH_SHORT).show() },
+            ProSettings.Entry(R.drawable.ic_s_add, "Ajouter un lien de guide (XMLTV)") { askText("Lien XMLTV (.xml ou .xml.gz)", "") { if (it.startsWith("http")) { prefs.epgUrls = prefs.epgUrls + it; refreshEpg(true) } } },
+            ProSettings.Entry(R.drawable.ic_s_delete, "Retirer un lien de guide", "${prefs.epgUrls.size} lien(s)") {
+                val urls = prefs.epgUrls
+                if (urls.isEmpty()) Toast.makeText(this, "Aucun lien ajouté", Toast.LENGTH_SHORT).show()
+                else dialog("Retirer", urls.map { u -> u to { prefs.epgUrls = urls - u; refreshEpg(true) } })
             },
-            "🧬 Masquer les chaînes en double (plusieurs serveurs) : ${onOff(store.hideDuplicates)}" to {
-                store.hideDuplicates = !store.hideDuplicates
-                refreshAll()
-                Toast.makeText(this, if (store.hideDuplicates) "Une seule ligne par chaîne ; les autres serveurs servent de secours" else "Toutes les copies affichées", Toast.LENGTH_LONG).show()
+            ProSettings.Entry(R.drawable.ic_s_globe, "Guides gratuits intégrés", toggle = prefs.epgBuiltIn) { prefs.epgBuiltIn = !prefs.epgBuiltIn; refreshEpg(true) },
+            ProSettings.Entry(R.drawable.ic_s_timer, "Décalage horaire", "${prefs.epgShiftHours} h") {
+                dialog("Décalage", (-6..6).map { h -> "${if (h > 0) "+" else ""}$h h" to { prefs.epgShiftHours = h; Epg.shiftMs = h * 3_600_000L; onEpg() } })
             },
-            "📱 Envoyer depuis le téléphone (QR code)" to { phoneSend() },
-            "🧾 Journal des erreurs" to { errorLog() },
-            "⬆ Mise à jour de l'appli" to { checkForUpdate(manual = true) },
-            "ℹ À propos" to {
+        ) }),
+        ProSettings.Section(R.drawable.ic_s_lock, "Contrôle parental", ProSettings.Page("Contrôle parental") { listOf(
+            ProSettings.Entry(R.drawable.ic_s_lock, if (store.pin.isEmpty()) "Choisir un code" else "Changer le code", if (store.pin.isEmpty()) "Aucun code" else "Code enregistré") { askPin { setPin { settingsPanel.refresh() } } },
+            ProSettings.Entry(R.drawable.ic_s_groups, "Groupes verrouillés", "${store.lockedGroups.size}") { askPin { lockGroups() } },
+            ProSettings.Entry(R.drawable.ic_s_off, "Supprimer le code (tout déverrouiller)") { askPin { store.pin = ""; store.lockedGroups = emptySet(); unlocked = false; refreshAll(); settingsPanel.refresh() } },
+        ) }),
+        ProSettings.Section(R.drawable.ic_s_info, "Autres", ProSettings.Page("Autres") { listOf(
+            ProSettings.Entry(R.drawable.ic_s_update, "Mise à jour de l'appli", "Version ${BuildConfig.VERSION_NAME}") { checkForUpdate(manual = true) },
+            ProSettings.Entry(R.drawable.ic_s_log, "Journal des erreurs") { errorLog() },
+            ProSettings.Entry(R.drawable.ic_s_info, "À propos", "${getString(R.string.app_name)} ${BuildConfig.VERSION_NAME}" + getString(R.string.signature).let { if (it.isBlank()) "" else " · $it" }) {
                 AlertDialog.Builder(this).setTitle(getString(R.string.app_name))
-                    .setMessage("Version ${BuildConfig.VERSION_NAME}\nToutes les fonctions incluses, gratuites, pour toujours.\nSABEG")
+                    .setMessage("Version ${BuildConfig.VERSION_NAME}\nToutes les fonctions incluses, gratuites, pour toujours.\n${getString(R.string.signature)}".trimEnd())
                     .setPositiveButton(R.string.ok, null).show()
             },
-        ))
-    }
+        ) }),
+    )
 
     /** Dernières erreurs (fermetures, écrans noirs, serveurs cassés) : à photographier pour les corriger. */
     private fun errorLog() {
@@ -2052,23 +2185,6 @@ class ProActivity : AppCompatActivity() {
             .setPositiveButton(R.string.ok, null)
             .setNeutralButton("Effacer") { _, _ -> Guard.clear(this) }
             .show()
-    }
-
-    private fun epgSettings() {
-        dialog("📅 Guide TV", listOf(
-            "🔄 Mettre à jour le guide maintenant" to { refreshEpg(true) },
-            "➕ Ajouter un lien de guide (XMLTV)" to { askText("Lien XMLTV (.xml ou .xml.gz)", "") { if (it.startsWith("http")) { prefs.epgUrls = prefs.epgUrls + it; refreshEpg(true) } } },
-            "🗑 Retirer un lien de guide (${prefs.epgUrls.size})" to {
-                val urls = prefs.epgUrls
-                if (urls.isEmpty()) Toast.makeText(this, "Aucun lien ajouté", Toast.LENGTH_SHORT).show()
-                else dialog("Retirer", urls.map { u -> u to { prefs.epgUrls = urls - u; refreshEpg(true) } })
-            },
-            "🌍 Guides gratuits intégrés : ${if (prefs.epgBuiltIn) "oui" else "non"}" to { prefs.epgBuiltIn = !prefs.epgBuiltIn; refreshEpg(true) },
-            "🕒 Décalage horaire : ${prefs.epgShiftHours} h" to {
-                val hours = (-6..6).toList()
-                dialog("Décalage", hours.map { h -> "${if (h > 0) "+" else ""}$h h" to { prefs.epgShiftHours = h; Epg.shiftMs = h * 3_600_000L; onEpg() } })
-            },
-        ))
     }
 
     /** Groupes en direct (masqués compris), tels qu'affichés, dans l'ordre affiché. */
@@ -2136,16 +2252,6 @@ class ProActivity : AppCompatActivity() {
             .setNegativeButton(R.string.cancel, null).show()
     }
 
-    private fun parental() {
-        askPin {
-            dialog("🔒 Contrôle parental", listOf(
-                (if (store.pin.isEmpty()) "🔑 Choisir un code" else "🔑 Changer le code") to { setPin() },
-                "📁 Groupes verrouillés (${store.lockedGroups.size})" to { lockGroups() },
-                "🔓 Supprimer le code (tout déverrouiller)" to { store.pin = ""; store.lockedGroups = emptySet(); unlocked = false; refreshAll() },
-            ))
-        }
-    }
-
     private fun setPin(then: () -> Unit = {}) {
         val input = EditText(this).apply { inputType = InputType.TYPE_CLASS_NUMBER or InputType.TYPE_NUMBER_VARIATION_PASSWORD; hint = "4 chiffres" }
         AlertDialog.Builder(this).setTitle("Nouveau code").setView(input)
@@ -2189,18 +2295,18 @@ class ProActivity : AppCompatActivity() {
         lifecycleScope.launch {
             val latest = withContext(Dispatchers.IO) { runCatching { Loader.download(UPDATE_VERSION_URL).trim().toInt() }.getOrNull() }
             if (latest == null || latest <= BuildConfig.VERSION_CODE) {
-                if (manual) Toast.makeText(this@ProActivity, "SABEG TV Pro est à jour (v${BuildConfig.VERSION_NAME})", Toast.LENGTH_LONG).show()
+                if (manual) Toast.makeText(this@ProActivity, "${getString(R.string.app_name)} est à jour (v${BuildConfig.VERSION_NAME})", Toast.LENGTH_LONG).show()
                 return@launch
             }
             if (isFinishing) return@launch
             AlertDialog.Builder(this@ProActivity).setTitle("⬆ Nouvelle version")
-                .setMessage("Une nouvelle version de SABEG TV Pro est prête. Vos playlists, favoris et réglages sont gardés.")
+                .setMessage("Une nouvelle version de ${getString(R.string.app_name)} est prête. Vos playlists, favoris et réglages sont gardés.")
                 .setPositiveButton("Installer") { _, _ -> installUpdate() }
-                .setNeutralButton("📥 Par Downloader") { _, _ -> Downloader.open(this@ProActivity, Downloader.PRO_URL) }
+                .setNeutralButton("📥 Par Downloader") { _, _ -> Downloader.open(this@ProActivity, UPDATE_APK_URL) }
                 .setNegativeButton("Plus tard", null).show()
         }
     }
 
-    private fun installUpdate() = AppInstaller.install(this, UPDATE_APK_URL, "SABEG TV Pro")
+    private fun installUpdate() = AppInstaller.install(this, UPDATE_APK_URL, getString(R.string.app_name))
 
 }

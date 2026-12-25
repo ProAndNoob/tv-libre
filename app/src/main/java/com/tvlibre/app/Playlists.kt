@@ -250,7 +250,7 @@ https://amg00378-amg00378c4-freelivesports-emea-5637.playouts.now.amagi.tv/playl
      * sont vérifiés, en français, anglais et arabe.
      */
     private val adultWords = Regex(
-        """(\bxxx|\badult|\b18\s*\+|\+\s*18\b|\b16\s*\+|\+\s*16\b|\b18\s*ans|\bnsfw\b|porn|\bsex|sexe|sexy|\berot|hentai|\bmilf\b|\bnud(e|ist|it)|striptease|camgirl|onlyfans|\bfetish|\bbdsm\b|\bhardcore\b|\bx-?rated|film\s*x\b|films\s*x\b|\bcharme\b|libertin|playboy|hustler|penthouse|brazzers|redlight|private\s*tv|dorcel|vivid|\bhot\s*(tv|club)|blue\s*hustler|pink\s*tv|venus\s*tv|xxl\s*tv|babes|spice\s*tv|سكس|إباحي|اباحي|جنس|للكبار|\+١٨)""",
+        """(\bxxx|\bxx\b|\bx\s*x\s*x\b|\bjav\b|\bnaughty\b|\bporno?\b|\badult|\b18\s*\+|\+\s*18\b|\b16\s*\+|\+\s*16\b|\b18\s*ans|\bnsfw\b|porn|\bsex|sexe|sexy|\berot|hentai|\bmilf\b|\bnud(e|ist|it)|striptease|camgirl|onlyfans|\bfetish|\bbdsm\b|\bhardcore\b|\bx-?rated|film\s*x\b|films\s*x\b|\bcharme\b|libertin|playboy|hustler|penthouse|brazzers|redlight|private\s*tv|dorcel|vivid|\bhot\s*(tv|club)|blue\s*hustler|pink\s*tv|venus\s*tv|xxl\s*tv|babes|spice\s*tv|سكس|إباحي|اباحي|جنس|للكبار|\+١٨)""",
         RegexOption.IGNORE_CASE,
     )
 
@@ -258,7 +258,19 @@ https://amg00378-amg00378c4-freelivesports-emea-5637.playouts.now.amagi.tv/playl
     fun isAdultText(text: String?): Boolean = !text.isNullOrBlank() && adultWords.containsMatchIn(text)
 
     fun isAdult(c: Channel): Boolean =
-        isAdultText(c.name) || isAdultText(c.group) || isAdultText(c.tvgId) || isAdultUrl(c.url)
+        isAdultText(c.name) || isAdultText(c.group) || isAdultText(c.tvgId) || isAdultUrl(c.url) || isIsrael(c)
+
+    /**
+     * Chaînes d'Israël : retirées partout, listes ajoutées comprises (demande de l'auteur,
+     * 25/12/2026). Reconnues par le pays (groupe « Israël », « IL | … », identifiant de guide
+     * en .il, écriture hébraïque dans le groupe), jamais par un mot du nom seul.
+     */
+    private val israelGroup = Regex("""(isra[eë]l|ישראל|إسرائيل|اسرائيل|[\u0590-\u05FF]|^\W*il\s*[|:\-]|^\W*il\W*$|\bil\s*\|)""", RegexOption.IGNORE_CASE)
+    private val israelPrefix = Regex("""^\W*il\s*[|:]""", RegexOption.IGNORE_CASE)
+
+    fun isIsrael(c: Channel): Boolean =
+        israelGroup.containsMatchIn(c.group) || israelPrefix.containsMatchIn(c.name) ||
+            c.tvgId.substringBefore('@').lowercase().endsWith(".il")
 
     /**
      * Adresse pour adultes : seulement le serveur et le nom du fichier. Identifiant, mot de passe
