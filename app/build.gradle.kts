@@ -23,6 +23,8 @@ android {
         // Release GitHub où l'appli trouve ses mises à jour, et nom de l'APK.
         buildConfigField("String", "RELEASE_TAG", "\"latest\"")
         buildConfigField("String", "APK_NAME", "\"TVLibre.apk\"")
+        // Mondiva IPTV Pro : listes fournies seulement (aucun serveur ni lien ajouté par l'utilisateur).
+        buildConfigField("boolean", "LOCKED", "false")
     }
 
     buildFeatures {
@@ -43,8 +45,8 @@ android {
     }
 
     // SABEG IPTV et Mondiva IPTV Pro : mêmes numéros de version.
-    val proCode = 20
-    val proName = "3.2"
+    val proCode = 21
+    val proName = "3.3"
 
     flavorDimensions += "store"
     productFlavors {
@@ -77,6 +79,7 @@ android {
             buildConfigField("boolean", "WITH_PRESETS", "true")
             buildConfigField("String", "RELEASE_TAG", "\"mondiva\"")
             buildConfigField("String", "APK_NAME", "\"Mondiva.apk\"")
+            buildConfigField("boolean", "LOCKED", "true")
             signingConfig = signingConfigs.getByName(if (uploadKeystore != null) "upload" else "debug")
         }
         // Version Google Play : simple lecteur, aucune chaîne fournie.
@@ -170,7 +173,7 @@ val copyRobolectric by tasks.registering(Copy::class) {
     into(robolectricDir)
 }
 // Seuls les tests de M'toussa TV utilisent Robolectric.
-tasks.withType<Test>().matching { it.name.startsWith("testPro") }.configureEach {
+tasks.withType<Test>().matching { it.name.startsWith("testPro") || it.name.startsWith("testMondiva") }.configureEach {
     dependsOn(copyRobolectric)
     systemProperty("robolectric.offline", "true")
     systemProperty("robolectric.dependency.dir", robolectricDir.get().asFile.absolutePath)

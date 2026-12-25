@@ -131,7 +131,7 @@ object Sync {
 
     // ---- Réseau ----
 
-    private fun post(topic: String, body: String) {
+    internal fun post(topic: String, body: String) {
         val con = URL(NTFY + topic).openConnection() as HttpURLConnection
         con.requestMethod = "POST"
         con.doOutput = true
@@ -146,7 +146,7 @@ object Sync {
     }
 
     /** Messages encore gardés sur ce canal (du plus ancien au plus récent). */
-    private fun poll(topic: String, since: String): List<String> {
+    internal fun poll(topic: String, since: String): List<String> {
         val con = URL(NTFY + topic + "/raw?poll=1&since=" + URLEncoder.encode(since, "UTF-8")).openConnection() as HttpURLConnection
         con.connectTimeout = 15_000
         con.readTimeout = 30_000

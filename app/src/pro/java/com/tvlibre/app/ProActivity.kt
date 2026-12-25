@@ -164,6 +164,8 @@ class ProActivity : AppCompatActivity() {
 
     /** Après l'ouverture (et l'activation) : dernière chaîne, ou la liste. */
     private fun start() {
+        // Mondiva : seulement les listes fournies ; téléphone et box gérés ensemble.
+        if (BuildConfig.LOCKED) { store.purgeForeign(); handler.removeCallbacks(syncLoop); handler.postDelayed(syncLoop, 5_000) }
         // Tout ce que j'ai dans TV Libre (serveurs, Xtream, playlists, mes liens) arrive tout seul.
         importAll(silent = true)
         val last = prefs.lastChannel?.let { l -> all.firstOrNull { it.url == l.url } }
@@ -1323,6 +1325,7 @@ class ProActivity : AppCompatActivity() {
         }
         if (c.url == playing?.url && engine.channel != null) items += "🔊 Son et sous-titres" to { tracks() }
         items += "🎞 Lecteur avancé (VLC, liens de secours)" to { openAdvanced(c) }
+        if (BuildConfig.LOCKED && !isTv(this)) items += "📡 Caster sur un écran" to { castScreen() }
         items += "ℹ Infos de la chaîne" to { channelInfo(c) }
         items += "🙈 Masquer la chaîne" to {
             prefs.hide(Playlists.channelKey(c)); refreshAll()
@@ -1616,7 +1619,7 @@ class ProActivity : AppCompatActivity() {
                 movieG?.let { g -> "🎬  Films des playlists" to { showList(); selectGroup(g, focusChannels = false); groupList.setSelection(groups.indexOf(g)); groupList.requestFocus(); Unit } },
                 seriesG?.let { g -> "🎞  Séries des playlists" to { showList(); selectGroup(g, focusChannels = false); groupList.setSelection(groups.indexOf(g)); groupList.requestFocus(); Unit } },
             )
-        if (items.isEmpty()) { showMessage("Ajoutez d'abord un serveur (Xtream) dans Playlists.", 4000); return }
+        if (items.isEmpty()) { showMessage(if (BuildConfig.LOCKED) "Aucun film ni série dans les listes." else "Ajoutez d'abord un serveur (Xtream) dans Playlists.", 4000); return }
         Current.channels = all
         dialog("🎬 Films et séries", items)
     }
@@ -1740,8 +1743,11 @@ class ProActivity : AppCompatActivity() {
     private fun playlistEntries(): List<ProSettings.Entry> {
         val list = store.playlists
         val out = mutableListOf<ProSettings.Entry>()
-        out += ProSettings.Entry(R.drawable.ic_s_add, "Ajouter une playlist", "Lien M3U, serveur Xtream, fichier") { addPlaylist() }
-        out += ProSettings.Entry(R.drawable.ic_s_phone, "Envoyer depuis le téléphone", "QR code") { phoneSend() }
+        // Mondiva IPTV Pro : listes fournies seulement, pas d'ajout de serveur, de lien ni de QR code.
+        if (!BuildConfig.LOCKED) {
+            out += ProSettings.Entry(R.drawable.ic_s_add, "Ajouter une playlist", "Lien M3U, serveur Xtream, fichier") { addPlaylist() }
+            out += ProSettings.Entry(R.drawable.ic_s_phone, "Envoyer depuis le téléphone", "QR code") { phoneSend() }
+        }
         // Listes en panne (aucune chaîne + erreur au dernier essai) : rangées dans un seul dossier, jamais effacées.
         val broken = list.filter { isBroken(it) }
         list.filterNot { isBroken(it) }.forEach { p ->
@@ -1756,7 +1762,7 @@ class ProActivity : AppCompatActivity() {
         if (broken.isNotEmpty()) out += ProSettings.Entry(R.drawable.ic_s_warn, "Listes en panne", "${broken.size} liste(s) sans réponse", page = { brokenPage() })
         out += ProSettings.Entry(R.drawable.ic_s_update, "Tout mettre à jour maintenant") { refreshPlaylists(force = true); Toast.makeText(this, "Mise à jour des playlists…", Toast.LENGTH_SHORT).show() }
         out += ProSettings.Entry(R.drawable.ic_s_globe, "Chercher de nouvelles listes") { catalogue() }
-        out += ProSettings.Entry(R.drawable.ic_s_import, "Importer", "TV Libre, TiviMate, fichier") { importMenu() }
+        if (!BuildConfig.LOCKED) out += ProSettings.Entry(R.drawable.ic_s_import, "Importer", "TV Libre, TiviMate, fichier") { importMenu() }
         if (list.isNotEmpty()) out += ProSettings.Entry(R.drawable.ic_s_delete, "Effacer des serveurs", "Morts ou inutiles", danger = true) { deleteServers() }
         return out
     }
@@ -1810,6 +1816,7 @@ class ProActivity : AppCompatActivity() {
     // ---------- Envoi depuis le téléphone (QR code) ----------
 
     private fun phoneSend() {
+        if (BuildConfig.LOCKED) return
         PhoneSendDialog.show(this, "📱 Envoyer depuis le téléphone", export = { M3uParser.write(all) }) { item ->
             when (item) {
                 is PhoneSend.Item.Link -> { addFromText(item.text, item.name); "🔗 Lien reçu" }
@@ -1825,6 +1832,7 @@ class ProActivity : AppCompatActivity() {
 
     /** Fichier reçu du téléphone : vidéo gardée dans « Mes liens », ou liste gardée comme playlist. */
     private fun receiveFile(f: File, name: String): String {
+        if (BuildConfig.LOCKED) { f.delete(); return "" }
         val title = name.substringBeforeLast('.').ifBlank { name }.take(40)
         if (PhoneSend.isVideo(f)) {
             val dest = File(File(store.dir, "videos").apply { mkdirs() }, f.name)
@@ -1860,7 +1868,7 @@ class ProActivity : AppCompatActivity() {
                 .setPositiveButton("Ajouter") { _, _ ->
                     var n = 0
                     fresh.forEachIndexed { i, (name, url) ->
-                        if (checked[i]) { store.add(ProStore.Playlist(store.newId() + i, name, url, autoHours = 24)); n++ }
+                        if (checked[i]) { store.syncRemoved = store.syncRemoved - ChannelSync.hash(url); store.add(ProStore.Playlist(ProStore.CATALOGUE_PREFIX + store.newId() + i, name, url, autoHours = 24)); n++ }
                     }
                     if (n > 0) { Toast.makeText(this@ProActivity, "$n liste(s) ajoutée(s). Chargement…", Toast.LENGTH_LONG).show(); refreshAll(); refreshPlaylists(force = true) }
                 }
@@ -1884,7 +1892,7 @@ class ProActivity : AppCompatActivity() {
                 ProSettings.Entry(R.drawable.ic_s_timer, "Mise à jour automatique", autos.firstOrNull { it.first == p.autoHours }?.second ?: "${p.autoHours} h") {
                     dialog("Mise à jour automatique", autos.map { (h, l) -> l to { store.update(p.copy(autoHours = h)) } })
                 },
-                ProSettings.Entry(R.drawable.ic_s_guide, "Guide TV (EPG)", p.epg.ifBlank { "Automatique" }) { askText("Lien XMLTV (vide = automatique)", p.epg) { store.update(p.copy(epg = it)); refreshEpg(true); settingsPanel.refresh() } },
+                ProSettings.Entry(R.drawable.ic_s_guide, "Guide TV (EPG)", p.epg.ifBlank { "Automatique" }) { if (!BuildConfig.LOCKED) askText("Lien XMLTV (vide = automatique)", p.epg) { store.update(p.copy(epg = it)); refreshEpg(true); settingsPanel.refresh() } },
                 ProSettings.Entry(R.drawable.ic_s_delete, "Supprimer la playlist", danger = true) {
                     AlertDialog.Builder(this).setTitle(p.name).setMessage("Supprimer cette playlist de ${getString(R.string.app_name)} ?")
                         .setPositiveButton("Supprimer") { _, _ -> store.remove(p.id); lists.remove(p.id); refreshAll(); settingsPanel.back() }
@@ -1903,6 +1911,7 @@ class ProActivity : AppCompatActivity() {
 
     /** Un seul champ : on y colle n'importe quoi (M3U, Xtream, message Smarters, lien de chaîne). */
     fun addPlaylist() {
+        if (BuildConfig.LOCKED) return
         val box = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(20), dp(8), dp(20), 0) }
         val link = EditText(this).apply {
             hint = "Colle ici le lien, le code Xtream / Smarters ou plusieurs liens"
@@ -1923,6 +1932,7 @@ class ProActivity : AppCompatActivity() {
     }
 
     private fun addXtream() {
+        if (BuildConfig.LOCKED) return
         val box = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(20), dp(8), dp(20), 0) }
         fun field(h: String, pass: Boolean = false) = EditText(this).apply {
             hint = h; setSingleLine()
@@ -1944,6 +1954,7 @@ class ProActivity : AppCompatActivity() {
 
     /** Texte collé -> playlists (un ou plusieurs liens, code Xtream, lien de chaîne seule). */
     fun addFromText(text: String, name: String) {
+        if (BuildConfig.LOCKED) return
         val t = text.trim()
         if (t.isEmpty()) return
         // Une playlist entière collée (#EXTM3U…) : gardée comme fichier.
@@ -1963,6 +1974,7 @@ class ProActivity : AppCompatActivity() {
     }
 
     private fun addUrl(raw: String, name: String) {
+        if (BuildConfig.LOCKED) return
         val url = ProStore.normalize(raw)
         if (Playlists.isAdultUrl(url) || Playlists.isAdultText(name)) { Toast.makeText(this, "⛔ Contenu pour adultes interdit.", Toast.LENGTH_LONG).show(); return }
         // Chaîne seule (rtmp, udp, .ts, .mp4…) : dans « Mes liens ».
@@ -2007,6 +2019,7 @@ class ProActivity : AppCompatActivity() {
     // ---------- Import ----------
 
     private fun importMenu() {
+        if (BuildConfig.LOCKED) return
         dialog("📥 Importer", listOf(
             "📺 Tout importer de TV Libre (serveurs, Xtream, playlists, mes liens)" to { importAll(silent = false) },
             "💾 Sauvegarde TiviMate (ou autre lecteur)" to { pickForBackup = true; pickFile.launch(arrayOf("*/*")) },
@@ -2028,6 +2041,7 @@ class ProActivity : AppCompatActivity() {
      * de TV Libre. Fait à chaque ouverture et toutes les 30 min : un ajout dans TV Libre arrive ici.
      */
     private fun importAll(silent: Boolean) {
+        if (BuildConfig.LOCKED) { refreshPlaylists(force = false); return }
         lifecycleScope.launch {
             val d = withContext(Dispatchers.IO) { readTvLibre() }
             if (isFinishing) return@launch
@@ -2055,6 +2069,7 @@ class ProActivity : AppCompatActivity() {
 
     /** TV Libre met toutes ses chaînes (et serveurs) à disposition sur la box : 127.0.0.1:8089. */
     private fun importTvLibre() {
+        if (BuildConfig.LOCKED) return
         val existing = store.playlists.firstOrNull { it.url == ProStore.TV_LIBRE_LOCAL }
         if (existing == null) store.add(ProStore.Playlist("tvlibre", "TV Libre (mes chaînes, mes serveurs)", ProStore.TV_LIBRE_LOCAL, autoHours = 6))
         else if (!existing.enabled) store.update(existing.copy(enabled = true))
@@ -2072,6 +2087,7 @@ class ProActivity : AppCompatActivity() {
     }
 
     private fun importFile(uri: Uri) {
+        if (BuildConfig.LOCKED) return
         lifecycleScope.launch {
             val bytes = withContext(Dispatchers.IO) { runCatching { contentResolver.openInputStream(uri)?.use { it.readBytes() } }.getOrNull() }
             if (bytes == null || bytes.isEmpty()) { Toast.makeText(this@ProActivity, "Fichier illisible", Toast.LENGTH_LONG).show(); return@launch }
@@ -2142,12 +2158,14 @@ class ProActivity : AppCompatActivity() {
         ) }),
         ProSettings.Section(R.drawable.ic_s_guide, "Guide TV", ProSettings.Page("Guide TV") { listOf(
             ProSettings.Entry(R.drawable.ic_s_update, "Mettre à jour le guide maintenant") { refreshEpg(true); Toast.makeText(this, "Mise à jour du guide…", Toast.LENGTH_SHORT).show() },
+        ) + (if (BuildConfig.LOCKED) emptyList() else listOf(
             ProSettings.Entry(R.drawable.ic_s_add, "Ajouter un lien de guide (XMLTV)") { askText("Lien XMLTV (.xml ou .xml.gz)", "") { if (it.startsWith("http")) { prefs.epgUrls = prefs.epgUrls + it; refreshEpg(true) } } },
             ProSettings.Entry(R.drawable.ic_s_delete, "Retirer un lien de guide", "${prefs.epgUrls.size} lien(s)") {
                 val urls = prefs.epgUrls
                 if (urls.isEmpty()) Toast.makeText(this, "Aucun lien ajouté", Toast.LENGTH_SHORT).show()
                 else dialog("Retirer", urls.map { u -> u to { prefs.epgUrls = urls - u; refreshEpg(true) } })
             },
+        )) + listOf(
             ProSettings.Entry(R.drawable.ic_s_globe, "Guides gratuits intégrés", toggle = prefs.epgBuiltIn) { prefs.epgBuiltIn = !prefs.epgBuiltIn; refreshEpg(true) },
             ProSettings.Entry(R.drawable.ic_s_timer, "Décalage horaire", "${prefs.epgShiftHours} h") {
                 dialog("Décalage", (-6..6).map { h -> "${if (h > 0) "+" else ""}$h h" to { prefs.epgShiftHours = h; Epg.shiftMs = h * 3_600_000L; onEpg() } })
@@ -2167,7 +2185,136 @@ class ProActivity : AppCompatActivity() {
                     .setPositiveButton(R.string.ok, null).show()
             },
         ) }),
+    ) + (if (BuildConfig.LOCKED) listOf(
+        ProSettings.Section(R.drawable.ic_s_phone, "Téléphone et box", ProSettings.Page("Téléphone et box") { syncEntries() }),
+    ) else emptyList())
+
+    // ---------- Téléphone et box (Mondiva) : gestion synchronisée, caster ----------
+
+    private fun syncEntries(): List<ProSettings.Entry> {
+        val out = mutableListOf<ProSettings.Entry>()
+        if (store.syncTopic.isEmpty()) {
+            out += ProSettings.Entry(R.drawable.ic_s_tv, "Afficher un code sur cet appareil", "Puis tapez-le sur l'autre (téléphone ou box)") { pairShow() }
+            out += ProSettings.Entry(R.drawable.ic_s_number, "Taper le code de l'autre appareil") { pairType() }
+        } else {
+            out += ProSettings.Entry(R.drawable.ic_s_check, "Synchronisation active", "Favoris, chaînes masquées ou effacées, groupes, listes effacées · ${ago(store.syncAt)}")
+            out += ProSettings.Entry(R.drawable.ic_s_update, "Synchroniser maintenant") { syncNow(manual = true) }
+            out += ProSettings.Entry(R.drawable.ic_s_off, "Arrêter la synchronisation", danger = true) {
+                store.syncTopic = ""; store.syncStamp = 0; store.syncDigest = ""; settingsPanel.refresh()
+            }
+        }
+        if (!isTv(this)) out += ProSettings.Entry(R.drawable.ic_s_multi, "Caster sur un écran", "Chromecast, Smart View, Miracast…") { castScreen() }
+        return out
+    }
+
+    /** Ce qui se gère ici et passe sur l'autre appareil (jamais de serveur ni de lien). */
+    private fun syncState(): ChannelSync.State = ChannelSync.State(
+        stamp = store.syncStamp, device = store.deviceId,
+        favorites = prefs.favorites, favOrder = store.favOrder,
+        hidden = prefs.hidden, deleted = prefs.deleted,
+        hiddenGroups = store.hiddenGroups, groupOrder = store.groupOrder,
+        removed = store.syncRemoved + store.removedUrls.map { ChannelSync.hash(it) },
     )
+
+    private fun applySync(st: ChannelSync.State) {
+        prefs.favorites = st.favorites; favs = prefs.favorites
+        store.favOrder = st.favOrder
+        prefs.hidden = st.hidden
+        prefs.deleted = st.deleted
+        store.hiddenGroups = st.hiddenGroups
+        store.groupOrder = st.groupOrder
+        store.syncRemoved = st.removed
+        store.playlists.filter { ChannelSync.hash(it.url) in st.removed }.forEach { p -> store.remove(p.id); lists.remove(p.id) }
+        refreshAll()
+    }
+
+    private var syncing = false
+
+    /** Envoie ce qui a changé ici, puis prend ce que l'autre appareil a changé après. */
+    private fun syncNow(manual: Boolean = false) {
+        val topic = store.syncTopic
+        if (!BuildConfig.LOCKED || topic.isEmpty() || syncing || !store.activated) return
+        syncing = true
+        lifecycleScope.launch {
+            val ok = runCatching {
+                val now = System.currentTimeMillis()
+                val local = syncState()
+                val d = ChannelSync.digest(local)
+                if (d != store.syncDigest) {
+                    store.syncDigest = d; store.syncStamp = now
+                    withContext(Dispatchers.IO) { ChannelSync.publish(topic, local.copy(stamp = now)) }
+                    store.syncSentAt = now
+                }
+                val remote = withContext(Dispatchers.IO) { ChannelSync.latest(topic) }
+                if (remote != null && remote.stamp > store.syncStamp && remote.device != store.deviceId) {
+                    applySync(remote)
+                    store.syncStamp = remote.stamp
+                    store.syncDigest = ChannelSync.digest(syncState())
+                } else if (now - store.syncSentAt > 6 * 3_600_000L) {
+                    // ntfy.sh garde 12 h : on redépose l'état pour l'appareil resté éteint.
+                    withContext(Dispatchers.IO) { ChannelSync.publish(topic, syncState()) }
+                    store.syncSentAt = now
+                }
+                store.syncAt = System.currentTimeMillis()
+            }.isSuccess
+            syncing = false
+            if (manual) {
+                Toast.makeText(this@ProActivity, if (ok) "✅ Synchronisé" else "❌ Pas de connexion, réessayez", Toast.LENGTH_SHORT).show()
+                settingsPanel.refresh()
+            }
+        }
+    }
+
+    private val syncLoop = object : Runnable {
+        override fun run() { syncNow(); handler.postDelayed(this, 60_000L) }
+    }
+
+    /** Cet appareil montre un code ; son état devient celui de départ pour les deux. */
+    private fun pairShow() {
+        val code = Sync.newPairCode()
+        val topic = Sync.newTopic()
+        lifecycleScope.launch {
+            val ok = withContext(Dispatchers.IO) { runCatching { Sync.publishPair(code, topic) }.isSuccess }
+            if (!ok) { Toast.makeText(this@ProActivity, "❌ Pas de connexion Internet", Toast.LENGTH_LONG).show(); return@launch }
+            store.syncTopic = topic; store.syncDigest = ""; store.syncStamp = 0
+            syncNow()
+            AlertDialog.Builder(this@ProActivity).setTitle("Code de jumelage")
+                .setMessage("Sur l'autre appareil : Réglages > Téléphone et box > « Taper le code », puis :\n\n${code.substring(0, 3)} ${code.substring(3)}\n\nValable 30 minutes.")
+                .setPositiveButton(R.string.ok) { _, _ -> settingsPanel.refresh() }.show()
+        }
+    }
+
+    /** Cet appareil tape le code : il prend l'état de l'autre. */
+    private fun pairType() {
+        val input = EditText(this).apply { inputType = InputType.TYPE_CLASS_NUMBER; hint = "123 456" }
+        AlertDialog.Builder(this).setTitle("Code affiché sur l'autre appareil").setView(input)
+            .setPositiveButton(R.string.ok) { _, _ ->
+                val code = input.text.toString().filter { it.isDigit() }
+                if (code.length != 6) { Toast.makeText(this, "Le code a 6 chiffres", Toast.LENGTH_LONG).show(); return@setPositiveButton }
+                lifecycleScope.launch {
+                    val topic = withContext(Dispatchers.IO) { runCatching { Sync.readPair(code) }.getOrNull() }
+                    if (topic == null) { Toast.makeText(this@ProActivity, "❌ Code inconnu ou expiré", Toast.LENGTH_LONG).show(); return@launch }
+                    store.syncTopic = topic
+                    store.syncStamp = 0
+                    store.syncDigest = ChannelSync.digest(syncState())
+                    syncNow(manual = true)
+                }
+            }
+            .setNegativeButton(R.string.cancel, null).show()
+    }
+
+    /** Caster l'écran du téléphone (Chromecast, Smart View, Miracast…) : réglage « Caster » d'Android. */
+    private fun castScreen() {
+        val tries = listOf("android.settings.CAST_SETTINGS", "android.settings.WIFI_DISPLAY_SETTINGS", "com.samsung.android.smartmirroring.SETTINGS")
+        for (action in tries) {
+            try {
+                startActivity(Intent(action).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                Toast.makeText(this, R.string.cast, Toast.LENGTH_SHORT).show()
+                return
+            } catch (_: Exception) {}
+        }
+        Toast.makeText(this, R.string.cast_help, Toast.LENGTH_LONG).show()
+    }
 
     /** Dernières erreurs (fermetures, écrans noirs, serveurs cassés) : à photographier pour les corriger. */
     private fun errorLog() {
