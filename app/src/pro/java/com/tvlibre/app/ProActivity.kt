@@ -336,7 +336,7 @@ class ProActivity : AppCompatActivity() {
         }
         root.addView(splash, ProUi.full())
         setContentView(root)
-        if (isTv(this)) root.setPadding(dp(24), dp(14), dp(24), dp(14))
+        if (isTv(this)) root.setPadding(dp(24), dp(14), dp(40), dp(14))
     }
 
     private fun buildInfoBar() {
@@ -463,7 +463,8 @@ class ProActivity : AppCompatActivity() {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
             setBackgroundColor(ProUi.PANEL2)
-            setPadding(dp(12), dp(6), dp(16), dp(6))
+            // Heure loin du bord droit : les télés rognent le bord de l'image.
+            setPadding(dp(12), dp(6), dp(56), dp(6))
         }
         groupTitle = ProUi.text(this, 15f, ProUi.TEXT, bold = true)
         timeHead = ProUi.text(this, 14f, ProUi.MUTED)
