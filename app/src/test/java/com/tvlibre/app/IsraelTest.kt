@@ -31,4 +31,10 @@ class IsraelTest {
         assertEquals(kept.size, Playlists.noAdult(kept).size)
         kept.forEach { assertFalse(it.toString(), Playlists.isIsrael(it)) }
     }
+
+    /** Adulte : « XX », « XXX », porno… interdits dans les noms de chaînes et de films. */
+    @Test fun adultNamesBlocked() {
+        listOf("XX Hot", "VIP XXX", "Films Porno", "JAV HD", "18+ Night").forEach { assertTrue(it, Playlists.isAdultText(it)) }
+        listOf("Super Bowl LX", "Canal+ Sport", "Rocky XX Story ok?").take(2).forEach { assertFalse(it, Playlists.isAdultText(it)) }
+    }
 }

@@ -250,7 +250,7 @@ https://amg00378-amg00378c4-freelivesports-emea-5637.playouts.now.amagi.tv/playl
      * sont vérifiés, en français, anglais et arabe.
      */
     private val adultWords = Regex(
-        """(\bxxx|\badult|\b18\s*\+|\+\s*18\b|\b16\s*\+|\+\s*16\b|\b18\s*ans|\bnsfw\b|porn|\bsex|sexe|sexy|\berot|hentai|\bmilf\b|\bnud(e|ist|it)|striptease|camgirl|onlyfans|\bfetish|\bbdsm\b|\bhardcore\b|\bx-?rated|film\s*x\b|films\s*x\b|\bcharme\b|libertin|playboy|hustler|penthouse|brazzers|redlight|private\s*tv|dorcel|vivid|\bhot\s*(tv|club)|blue\s*hustler|pink\s*tv|venus\s*tv|xxl\s*tv|babes|spice\s*tv|سكس|إباحي|اباحي|جنس|للكبار|\+١٨)""",
+        """(\bxxx|\bxx\b|\bx\s*x\s*x\b|\bjav\b|\bnaughty\b|\bporno?\b|\badult|\b18\s*\+|\+\s*18\b|\b16\s*\+|\+\s*16\b|\b18\s*ans|\bnsfw\b|porn|\bsex|sexe|sexy|\berot|hentai|\bmilf\b|\bnud(e|ist|it)|striptease|camgirl|onlyfans|\bfetish|\bbdsm\b|\bhardcore\b|\bx-?rated|film\s*x\b|films\s*x\b|\bcharme\b|libertin|playboy|hustler|penthouse|brazzers|redlight|private\s*tv|dorcel|vivid|\bhot\s*(tv|club)|blue\s*hustler|pink\s*tv|venus\s*tv|xxl\s*tv|babes|spice\s*tv|سكس|إباحي|اباحي|جنس|للكبار|\+١٨)""",
         RegexOption.IGNORE_CASE,
     )
 
