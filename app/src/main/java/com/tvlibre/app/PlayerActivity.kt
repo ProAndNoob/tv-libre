@@ -73,6 +73,7 @@ class PlayerActivity : AppCompatActivity() {
     private lateinit var list: ListView
     private lateinit var zapControls: View
     private val handler = Handler(Looper.getMainLooper())
+    private val onTv by lazy { isTv(this) }
     private val hideControls = Runnable {
         if (list.visibility != View.VISIBLE) zapControls.visibility = View.GONE
     }
@@ -159,6 +160,9 @@ class PlayerActivity : AppCompatActivity() {
 
     /** Affiche les petits boutons, puis les cache après 4 secondes. */
     private fun showControls() {
+        // Box / télé : ces boutons ne se touchent pas (pas d'écran tactile) ; leurs fonctions
+        // sont dans « Options » (flèche droite de la télécommande).
+        if (onTv) { zapControls.visibility = View.GONE; return }
         zapControls.visibility = View.VISIBLE
         handler.removeCallbacks(hideControls)
         handler.postDelayed(hideControls, 4_000)
@@ -578,6 +582,7 @@ class PlayerActivity : AppCompatActivity() {
             KeyEvent.KEYCODE_CHANNEL_UP, KeyEvent.KEYCODE_PAGE_UP, KeyEvent.KEYCODE_MEDIA_NEXT -> { zap(1); return true }
             KeyEvent.KEYCODE_CHANNEL_DOWN, KeyEvent.KEYCODE_PAGE_DOWN, KeyEvent.KEYCODE_MEDIA_PREVIOUS -> { zap(-1); return true }
             KeyEvent.KEYCODE_DPAD_LEFT -> if (!playerView.isControllerFullyVisible) { showList(); return true }
+            KeyEvent.KEYCODE_DPAD_RIGHT -> if (onTv && !playerView.isControllerFullyVisible) { tvOptions(); return true }
             KeyEvent.KEYCODE_DPAD_UP -> if (!playerView.isControllerFullyVisible) { zap(-1); return true }
             KeyEvent.KEYCODE_DPAD_DOWN -> if (!playerView.isControllerFullyVisible) { zap(1); return true }
         }
@@ -595,6 +600,20 @@ class PlayerActivity : AppCompatActivity() {
         super.onSaveInstanceState(outState)
         outState.putInt(EXTRA_INDEX, index)
         outState.putInt("previous", previous)
+    }
+
+    /** Box / télé : les fonctions des petits boutons ronds, à la télécommande. */
+    private fun tvOptions() {
+        val items = mutableListOf<Pair<String, () -> Unit>>()
+        if (!replay) items += "📅 Guide TV" to { openGuide() }
+        if (!replay) items += "↩ Chaîne précédente" to { lastChannel() }
+        items += "☰ Liste des chaînes" to { showList() }
+        items += "🔊 Son et sous-titres" to { chooseLanguages() }
+        items += "🔁 Lien de secours suivant" to { nextLink() }
+        items += "⏲ Minuterie d'arrêt" to { chooseSleep() }
+        androidx.appcompat.app.AlertDialog.Builder(this).setTitle("Options")
+            .setItems(items.map { it.first }.toTypedArray()) { _, i -> items[i].second() }
+            .show()
     }
 
     // ---------- Confort : bandeau info, numéros, chaîne précédente, minuterie, guide ----------
