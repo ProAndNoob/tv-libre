@@ -68,7 +68,7 @@ object ProCinema {
  * par une mise à jour de la liste GitHub.
  */
 object ProCinemaUser {
-    val CAN_ADD = BuildConfig.RELEASE_TAG != "mondiva"
+    val CAN_ADD = !BuildConfig.LOCKED
     /** Ligne « ➕ Ajouter un lien » en tête d'une rubrique. */
     const val ADD = "tvlibre-cinema-add:"
 
