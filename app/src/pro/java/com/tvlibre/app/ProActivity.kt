@@ -227,15 +227,18 @@ class ProActivity : AppCompatActivity() {
     }
 
     /** Prend une des 5 places du code. Renvoie la raison du refus, ou null si c'est bon. */
+    /** Box / télé ou téléphone : comptés à part pour Mondiva IPTV Pro (2 + 1). */
+    private val seatKind by lazy { if (isTv(this)) Seats.TV else Seats.PHONE }
+
     private fun joinSeat(h: String): String? {
         val me = store.deviceId
         val ip = Seats.publicIp()
         val seats = runCatching { Seats.read(h) }.getOrElse { return "Pas d'Internet : réessayez." }
         val net = if (ip.isEmpty()) "" else Seats.netId(h, ip)
-        return when (Seats.canJoin(seats, me, net)) {
-            Seats.Verdict.Full -> "Code déjà utilisé sur ${Seats.MAX} appareils."
+        return when (Seats.canJoin(seats, me, net, seatKind)) {
+            Seats.Verdict.Full -> "Code déjà utilisé sur ${Seats.limits.text()}."
             Seats.Verdict.OtherNetwork -> "Ce code est lié à une autre box Internet. Activez depuis le même Wi-Fi que les autres appareils (allumez-en un, puis réessayez)."
-            Seats.Verdict.Ok -> runCatching { Seats.declare(h, me, net); store.seatDeclared = System.currentTimeMillis(); null }
+            Seats.Verdict.Ok -> runCatching { Seats.declare(h, me, net, seatKind); store.seatDeclared = System.currentTimeMillis(); null }
                 .getOrElse { "Pas d'Internet : réessayez." }
         }
     }
@@ -252,10 +255,10 @@ class ProActivity : AppCompatActivity() {
                     runCatching {
                         val me = store.deviceId
                         val seats = Seats.read(h)
-                        if (!Seats.keeps(seats, me, System.currentTimeMillis() / 1000)) return@runCatching true
+                        if (!Seats.keeps(seats, me, System.currentTimeMillis() / 1000, seatKind)) return@runCatching true
                         val ip = Seats.publicIp()
                         val mine = seats.firstOrNull { it.device == me }?.net.orEmpty()
-                        Seats.declare(h, me, if (ip.isEmpty()) mine else Seats.netId(h, ip))
+                        Seats.declare(h, me, if (ip.isEmpty()) mine else Seats.netId(h, ip), seatKind)
                         store.seatDeclared = System.currentTimeMillis()
                         false
                     }.getOrDefault(false) // Sans Internet : on ne retire rien.
@@ -265,7 +268,7 @@ class ProActivity : AppCompatActivity() {
                     engine.stop()
                     AlertDialog.Builder(this@ProActivity)
                         .setTitle("🔑 Activation retirée")
-                        .setMessage("Ce code est déjà utilisé sur ${Seats.MAX} autres appareils.")
+                        .setMessage("Ce code est déjà utilisé sur ${Seats.limits.text()}.")
                         .setCancelable(false)
                         .setPositiveButton("OK") { _, _ -> askActivation() }
                         .show()

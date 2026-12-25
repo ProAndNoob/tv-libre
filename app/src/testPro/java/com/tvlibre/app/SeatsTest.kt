@@ -58,4 +58,26 @@ class SeatsTest {
         assertFalse(Seats.topic(h).contains(h))
         assertEquals(Seats.netId(h, "1.2.3.4"), Seats.netId(h, " 1.2.3.4 "))
     }
+
+    /** Mondiva IPTV Pro : 2 box/télés et 1 téléphone par code. */
+    @Test fun mondivaTwoTvOnePhone() {
+        val lim = Seats.MONDIVA
+        val seats = mutableListOf<Seats.Seat>()
+        assertEquals(Seats.Verdict.Ok, Seats.canJoin(seats, "tv1", "box", Seats.TV, lim)); seats += Seats.Seat("tv1", "box", 1, 1, Seats.TV)
+        assertEquals(Seats.Verdict.Ok, Seats.canJoin(seats, "tv2", "box", Seats.TV, lim)); seats += Seats.Seat("tv2", "box", 2, 2, Seats.TV)
+        assertEquals(Seats.Verdict.Full, Seats.canJoin(seats, "tv3", "box", Seats.TV, lim))
+        assertEquals(Seats.Verdict.Ok, Seats.canJoin(seats, "ph1", "box", Seats.PHONE, lim)); seats += Seats.Seat("ph1", "box", 3, 3, Seats.PHONE)
+        assertEquals(Seats.Verdict.Full, Seats.canJoin(seats, "ph2", "box", Seats.PHONE, lim))
+        // Téléphone passé en 4G (autre réseau) : il garde sa place.
+        seats[2] = Seats.Seat("ph1", "4g", 3, 10, Seats.PHONE)
+        assertTrue(Seats.keeps(seats, "ph1", 20, Seats.PHONE, lim))
+        // Une 3e télé arrivée quand même : c'est elle qui perd la place, pas le téléphone.
+        seats += Seats.Seat("tv3", "box", 4, 4, Seats.TV)
+        assertFalse(Seats.keeps(seats, "tv3", 20, Seats.TV, lim))
+        assertTrue(Seats.keeps(seats, "tv1", 20, Seats.TV, lim))
+        assertTrue(Seats.keeps(seats, "ph1", 20, Seats.PHONE, lim))
+        val p = Seats.parse(listOf("""{"time":5,"event":"message","message":"SEAT1 x n p"}"""))
+        assertEquals(Seats.PHONE, p.first().kind)
+        assertEquals("2 box/télés et 1 téléphone", lim.text())
+    }
 }

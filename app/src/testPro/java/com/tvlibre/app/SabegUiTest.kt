@@ -44,9 +44,9 @@ class SabegUiTest {
     private class FakeSeats(val ip: String = "1.2.3.4") : Seats.Backend {
         val seats = mutableListOf<Seats.Seat>()
         override fun read(codeHash: String) = seats.toList()
-        override fun declare(codeHash: String, device: String, net: String) {
+        override fun declare(codeHash: String, device: String, net: String, kind: String) {
             val t = System.currentTimeMillis() / 1000
-            seats.removeAll { it.device == device }; seats += Seats.Seat(device, net, t, t)
+            seats.removeAll { it.device == device }; seats += Seats.Seat(device, net, t, t, kind)
         }
         override fun publicIp() = ip
     }
