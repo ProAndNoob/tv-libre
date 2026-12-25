@@ -305,14 +305,31 @@ class ProStore(private val ctx: Context) {
     private val activationFile get() = File(dir, "activation")
 
     var codeHash: String
-        get() = sp.getString("codeHash", "").orEmpty().takeIf { SabegCodes.knownHash(it) }
+        get() = sp.getString("codeHash", "").orEmpty().takeIf { knownCode(it) }
             ?: runCatching { activationFile.readText().trim() }.getOrDefault("")
         set(v) {
             sp.edit().putString("codeHash", v).commit()
             runCatching { if (v.isEmpty()) activationFile.delete() else activationFile.writeText(v) }
         }
 
-    val activated: Boolean get() = SabegCodes.knownHash(codeHash)
+    val activated: Boolean get() = codeHash.let { knownCode(it) && !expired(it) }
+
+    /** Code sans limite (empreinte) ou code Mondiva à durée (« t: » + 16 chiffres). */
+    private fun knownCode(h: String) =
+        if (h.startsWith(TimeCodes.PREFIX)) timeCode(h) != null else SabegCodes.knownHash(h)
+
+    fun timeCode(h: String = codeHash): TimeCodes.Code? =
+        if (h.startsWith(TimeCodes.PREFIX)) TimeCodes.decode(h.removePrefix(TimeCodes.PREFIX)) else null
+
+    /** Heure fiable pour les codes à durée (la date de l'appareil peut être changée à la main). */
+    val clock by lazy { TimeCodes.Clock(dir) }
+
+    /** Code à durée pas encore commencé ou déjà fini. */
+    fun expired(h: String = codeHash): Boolean {
+        val c = timeCode(h) ?: return false
+        val now = clock.now()
+        return now < c.start - 3_600_000L || now >= c.end
+    }
 
     /** Identifiant de cet appareil pour la limite de 5 appareils par code (tiré une fois). */
     val deviceId: String
