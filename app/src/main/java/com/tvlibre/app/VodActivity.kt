@@ -104,7 +104,7 @@ class VodActivity : AppCompatActivity() {
             val items = withContext(Dispatchers.IO) {
                 val k = key(shelf)
                 cache[k]?.takeIf { System.currentTimeMillis() - it.first < 3 * 3_600_000L }?.second ?: run {
-                    val own = shelf.sources.isNotEmpty()
+                    val own = shelf.sources.isNotEmpty() && !BuildConfig.LOCKED
                     val srcs = if (own) shelf.sources else (prefs.userPlaylists + prefs.playlistUrl)
                     val codes = srcs.filter { "get.php" in it || "player_api.php" in it || own }
                         .mapNotNull { Xtream.fromUrl(it) }.distinct()
@@ -285,8 +285,11 @@ object ShelfMenu {
         val shelf = prefs.vodShelves.firstOrNull { it.id == id } ?: return
         fun save(s: VodShelves.Shelf) { prefs.vodShelves = prefs.vodShelves.map { if (it.id == s.id) s else it } }
         val actions = listOf<Pair<String, () -> Unit>>(
+        ) + (if (BuildConfig.LOCKED) emptyList() else listOf<Pair<String, () -> Unit>>(
+            // Mondiva IPTV Pro : pas de serveur ajouté à la main.
             ctx.getString(R.string.shelf_add) to { addSource(ctx, shelf) { save(it); changed(false) } },
             ctx.getString(R.string.shelf_sources, shelf.sources.size) to { sources(ctx, shelf) { save(it); changed(false) } },
+        )) + listOf<Pair<String, () -> Unit>>(
             ctx.getString(R.string.shelf_rename) to {
                 ask(ctx, ctx.getString(R.string.shelf_rename), shelf.name) { n -> save(shelf.copy(name = n)); changed(false) }
             },

@@ -29,6 +29,8 @@ class ProStore(private val ctx: Context) {
         const val FILE = "file:"
         const val TV_LIBRE_LOCAL = "http://127.0.0.1:8089/tvlibre.m3u"
         const val LINKS_ID = "liens"
+        /** Listes ajoutées depuis « Chercher de nouvelles listes » (catalogue sur GitHub). */
+        const val CATALOGUE_PREFIX = "cat"
         private fun clean(s: String) = s.replace('\t', ' ').replace('\n', ' ').trim()
 
         fun encode(list: List<Playlist>): String = list.joinToString("\n") {
@@ -81,16 +83,41 @@ class ProStore(private val ctx: Context) {
     }
 
     var playlists: List<Playlist>
-        get() = decode(sp.getString("playlists", null) ?: defaults())
+        get() = decode(sp.getString("playlists", null) ?: defaults()).let { l -> if (BuildConfig.LOCKED) l.filter(::isProvided) else l }
         set(v) {
             sp.edit().putString("playlists", encode(v.distinctBy { it.id })).apply()
             // Films / Séries (écran commun avec TV Libre) : il cherche les serveurs ici.
             Prefs(ctx).userPlaylists = v.filter { it.enabled && it.url.startsWith("http") }.map { it.url }
         }
 
+    /**
+     * Mondiva IPTV Pro : seulement les listes fournies avec l'appli (intégrée, catalogue gratuit).
+     * Rien de ce qui vient d'ailleurs (TV Libre, fichier, lien, QR code) n'y entre.
+     */
+    fun isProvided(p: Playlist) = p.id == "integrees" || p.id.startsWith(CATALOGUE_PREFIX)
+
+    /**
+     * Mondiva : enlève tout ce qui n'est pas fourni (anciennes versions : import TV Libre, liens,
+     * fichiers, guides ajoutés). Fait à chaque ouverture ; rien à faire la plupart du temps.
+     */
+    fun purgeForeign() {
+        if (!BuildConfig.LOCKED) return
+        val raw = decode(sp.getString("playlists", null) ?: defaults())
+        val keep = raw.filter(::isProvided)
+        raw.filterNot(::isProvided).forEach { p ->
+            cacheFile(p.id).delete()
+            if (p.isFile) File(p.url.removePrefix(FILE)).delete()
+        }
+        if (keep.size != raw.size || !sp.contains("playlists")) playlists = keep
+        File(dir, "liens-source.m3u").delete()
+        File(dir, "videos").deleteRecursively()
+        Prefs(ctx).let { pr -> if (pr.epgUrls.isNotEmpty()) pr.epgUrls = emptyList() }
+    }
+
     /** Première ouverture : les chaînes de TV Libre (sur cet appareil) et la liste intégrée. */
     private fun defaults(): String = encode(
-        listOf(
+        if (BuildConfig.LOCKED) listOf(Playlist("integrees", "Chaînes libres (intégrées)", Playlists.MINE_ID, autoHours = 24))
+        else listOf(
             Playlist("tvlibre", "TV Libre (mes chaînes, mes serveurs)", TV_LIBRE_LOCAL, autoHours = 6),
             Playlist("integrees", "Chaînes libres (intégrées)", Playlists.MINE_ID, autoHours = 24),
         )
@@ -99,6 +126,7 @@ class ProStore(private val ctx: Context) {
     fun newId(): String = "p" + System.currentTimeMillis().toString(36)
 
     @Synchronized fun add(p: Playlist) {
+        if (BuildConfig.LOCKED && !isProvided(p)) return
         playlists = playlists.filter { it.url != p.url || p.url.startsWith(FILE) } + p
         // Effacé autrefois puis rajouté à la main : il revient.
         if (p.url in removedUrls) removedUrls = removedUrls - p.url
@@ -170,6 +198,7 @@ class ProStore(private val ctx: Context) {
 
     /** Liens seuls (une chaîne par lien) : gardés dans la playlist « Mes liens ». */
     fun addSingle(name: String, url: String) {
+        if (BuildConfig.LOCKED) return
         val file = File(dir, "liens-source.m3u")
         val old = runCatching { M3uParser.parse(file.readText()) }.getOrDefault(emptyList())
         file.writeText(M3uParser.write((old + Channel(name, url, group = "Mes liens")).distinctBy { it.url }))
@@ -193,6 +222,7 @@ class ProStore(private val ctx: Context) {
      * fichiers (mis à jour à chaque transfert). Rien n'est retiré, rien n'est filtré sauf l'adulte.
      */
     @Synchronized fun merge(d: Transfer.Data): Merged {
+        if (BuildConfig.LOCKED) return Merged(0, 0, playlists.size)
         val old = playlists
         // Ce que j'ai effacé dans M'toussa TV n'est jamais remis.
         val known = old.map { it.url }.toHashSet().apply { addAll(removedUrls) }
@@ -239,6 +269,28 @@ class ProStore(private val ctx: Context) {
     var lockedGroups: Set<String>
         get() = sp.getStringSet("lockedGroups", emptySet())!!.toSet()
         set(v) = sp.edit().putStringSet("lockedGroups", v).apply()
+
+    // ---------- Synchro téléphone <-> box (Mondiva) ----------
+
+    var syncTopic: String
+        get() = sp.getString("syncTopic", "").orEmpty()
+        set(v) = sp.edit().putString("syncTopic", v).apply()
+    var syncStamp: Long
+        get() = sp.getLong("syncStamp", 0)
+        set(v) = sp.edit().putLong("syncStamp", v).apply()
+    var syncDigest: String
+        get() = sp.getString("syncDigest", "").orEmpty()
+        set(v) = sp.edit().putString("syncDigest", v).apply()
+    var syncSentAt: Long
+        get() = sp.getLong("syncSentAt", 0)
+        set(v) = sp.edit().putLong("syncSentAt", v).apply()
+    var syncAt: Long
+        get() = sp.getLong("syncAt", 0)
+        set(v) = sp.edit().putLong("syncAt", v).apply()
+    /** Empreintes des listes effacées sur l'autre appareil. */
+    var syncRemoved: Set<String>
+        get() = sp.getStringSet("syncRemoved", emptySet())!!.toSet()
+        set(v) = sp.edit().putStringSet("syncRemoved", v).apply()
 
     /** Ordre des favoris (adresses), choisi par l'utilisateur. */
     var favOrder: List<String>

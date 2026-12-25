@@ -29,7 +29,7 @@ jobs:
       - name: Tests M'toussa TV
         run: |
           set +e
-          ./gradlew testProDebugUnitTest --info > pro-tests.log 2>&1
+          ./gradlew testProDebugUnitTest testMondivaDebugUnitTest --info > pro-tests.log 2>&1
           code=$?
           grep -E "^e: |Boutons essayés|FAILED" pro-tests.log | head -60
           grep -A12 "What went wrong" pro-tests.log | head -40
@@ -161,6 +161,19 @@ jobs:
             adb shell am force-stop "$3"
             ouvrir "$3" "$4 (2e ouverture)" || fail=1
           done
+          # Ouverture de Mondiva (20 s) filmée sur l'émulateur ; la vidéo est écrite dans le journal
+          # (base64, entre deux repères) pour pouvoir la regarder sans télécharger d'artefact.
+          adb shell am force-stop com.mondiva.iptv
+          adb logcat -c
+          adb shell monkey -p com.mondiva.iptv -c android.intent.category.LAUNCHER 1 >/dev/null 2>&1
+          adb shell screenrecord --time-limit 21 --size 640x360 --bit-rate 900000 /sdcard/intro.mp4 || true
+          adb pull /sdcard/intro.mp4 intro-mondiva.mp4 >/dev/null 2>&1 || true
+          pid=$(adb shell pidof com.mondiva.iptv | tr -d '\r')
+          if [ -z "$pid" ] || adb logcat -d -b crash | grep -q "com.mondiva.iptv"; then
+            echo "::error title=Intro Mondiva::l'appli s'est fermée pendant l'ouverture"; adb logcat -d -b crash | tail -40; fail=1
+          else echo "::notice title=Intro Mondiva::20 s jouées sans plantage ($(stat -c %s intro-mondiva.mp4 2>/dev/null) octets filmés)"; fi
+          adb logcat -d | grep -iE "AudioTrack|mondiva" | tail -15
+          echo "=== INTRO-MP4-DEBUT ==="; base64 -w 100 intro-mondiva.mp4 2>/dev/null; echo "=== INTRO-MP4-FIN ==="
           # M'toussa TV, parcours complet (version d'essai, code fictif) : intro, activation,
           # liste, lecture d'une chaîne, fermeture puis réouverture sans code.
           tap() { # tape au centre de l'élément dont le texte est $1
