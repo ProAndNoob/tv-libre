@@ -1,0 +1,7 @@
+#EXTM3U
+# Rubriques en bas de SABEG IPTV et Mondiva IPTV Pro : Cinéma français, Cinéma anglais, Séries, Reportages.
+# Une entrée = 2 lignes : #EXTINF avec group-title (la rubrique) et le nom, puis le lien.
+# Liens gratuits et légaux seulement. Ce qui est ajouté ici arrive dans l'appli sans mise à jour.
+# Exemple :
+# #EXTINF:-1 tvg-logo="https://.../affiche.jpg" group-title="Cinéma français",Titre du film
+# https://.../film.mp4

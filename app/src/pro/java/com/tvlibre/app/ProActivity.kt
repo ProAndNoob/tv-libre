@@ -166,6 +166,7 @@ class ProActivity : AppCompatActivity() {
     private fun start() {
         // Tout ce que j'ai dans TV Libre (serveurs, Xtream, playlists, mes liens) arrive tout seul.
         importAll(silent = true)
+        loadCinema()
         val last = prefs.lastChannel?.let { l -> all.firstOrNull { it.url == l.url } }
         when {
             intent.getStringExtra(EXTRA_OPEN) == "recordings" -> recordings()
@@ -317,7 +318,7 @@ class ProActivity : AppCompatActivity() {
 
     /** Toutes les 30 min : playlists à mettre à jour (selon le réglage de chacune). */
     private val autoRefresh = object : Runnable {
-        override fun run() { importAll(silent = true); handler.postDelayed(this, 30 * 60_000L) }
+        override fun run() { importAll(silent = true); loadCinema(); handler.postDelayed(this, 30 * 60_000L) }
     }
 
     /** Horloge, avancement des émissions, contrôle adulte (toutes les 20 s). */
@@ -546,7 +547,12 @@ class ProActivity : AppCompatActivity() {
             }
             override fun onNothingSelected(p: android.widget.AdapterView<*>?) {}
         })
-        groupList.setOnItemClickListener { _, _, pos, _ -> groups.getOrNull(pos)?.let { selectGroup(it, focusChannels = true) } }
+        groupList.setOnItemClickListener { _, _, pos, _ ->
+            groups.getOrNull(pos)?.let { g ->
+                if (g in ProCinema.KEYS && channelsOf(g).isEmpty()) { selectGroup(g, focusChannels = false); showMessage("${label(g)} : les liens arrivent bientôt.", 3000) }
+                else selectGroup(g, focusChannels = true)
+            }
+        }
         groupList.setOnItemLongClickListener { _, _, pos, _ -> groups.getOrNull(pos)?.let { groupMenu(it) }; true }
         channelList.setOnItemSelectedListener(object : android.widget.AdapterView.OnItemSelectedListener {
             override fun onItemSelected(p: android.widget.AdapterView<*>?, v: View?, pos: Int, id: Long) {
@@ -558,6 +564,7 @@ class ProActivity : AppCompatActivity() {
         channelList.setOnItemClickListener { _, _, pos, _ ->
             val c = channelAdapter.rows.getOrNull(pos) ?: return@setOnItemClickListener
             channelList.setSelection(pos)
+            if (c.url.startsWith(ProCinemaUser.ADD)) { addCinemaLink(c.url.removePrefix(ProCinemaUser.ADD)); return@setOnItemClickListener }
             handler.removeCallbacks(pendingPreview)
             previewing = false
             if (c.url == playing?.url && engine.channel != null) {
@@ -567,7 +574,20 @@ class ProActivity : AppCompatActivity() {
                 hideList(); showInfo(5000)
             } else play(c)
         }
-        channelList.setOnItemLongClickListener { _, _, pos, _ -> channelAdapter.rows.getOrNull(pos)?.let { channelMenu(it) }; true }
+        channelList.setOnItemLongClickListener { _, _, pos, _ ->
+            val c = channelAdapter.rows.getOrNull(pos)
+            when {
+                c == null || c.url.startsWith(ProCinemaUser.ADD) -> {}
+                // Mon lien dans une rubrique du bas : le supprimer (SABEG IPTV).
+                group in ProCinema.KEYS && cinemaUser.values.any { l -> l.any { it.url == c.url } } ->
+                    AlertDialog.Builder(this).setTitle(c.name)
+                        .setPositiveButton("▶ Regarder") { _, _ -> play(c) }
+                        .setNeutralButton("🗑 Supprimer ce lien") { _, _ -> ProCinemaUser.remove(store.dir, c.url); applyCinema(null) }
+                        .setNegativeButton(R.string.cancel, null).show()
+                else -> channelMenu(c)
+            }
+            true
+        }
     }
 
     private var pendingGroup = Runnable {}
@@ -594,7 +614,7 @@ class ProActivity : AppCompatActivity() {
             val c = channelAdapter.rows.getOrNull(pos) ?: return@Runnable
             if (c.url == playing?.url && engine.channel != null) return@Runnable
             val first = StreamUrl.split(StreamUrl.alternatives(c.url).firstOrNull() ?: c.url).first
-            if (ProGroups.kind(c) != ProGroups.Kind.LIVE || StreamUrl.isVod(c.url) || StreamUrl.vlcOnly(first) ||
+            if (group in ProCinema.KEYS || ProGroups.kind(c) != ProGroups.Kind.LIVE || StreamUrl.isVod(c.url) || StreamUrl.vlcOnly(first) ||
                 StorageAccess.isDeviceFile(this, c.url) || isLockedFor(c) || StreamUrl.isWeb(c.url) || Playlists.isAdult(c)) return@Runnable
             play(c, keepList = true)
         }
@@ -807,6 +827,58 @@ class ProActivity : AppCompatActivity() {
     private var byGroup: Map<String, List<Channel>> = emptyMap()
     private var byUrl: Map<String, Channel> = emptyMap()
     private var backups: Map<String, List<String>> = emptyMap()
+    /** Rubriques du bas (Cinéma français, Cinéma anglais, Séries, Reportages) : liste GitHub + mes liens. */
+    private var cinema: Map<String, List<Channel>> = emptyMap()
+    private var cinemaUser: Map<String, List<Channel>> = emptyMap()
+    private var cinemaByUrl: Map<String, Channel> = emptyMap()
+    private var cinemaLoadedAt = 0L
+
+    private fun applyCinema(fromGitHub: Map<String, List<Channel>>?) {
+        if (fromGitHub != null) cinema = fromGitHub
+        cinemaUser = ProCinemaUser.load(store.dir)
+        cinemaByUrl = (cinemaUser.values.flatten() + cinema.values.flatten()).associateBy { it.url }
+        if (::groupList.isInitialized && groups.isNotEmpty()) {
+            if (group in ProCinema.KEYS) selectGroup(group, focusChannels = false)
+            else groupAdapter.rows = groups.map { ProUi.SimpleAdapter.Row(icon(it), label(it), if (it == SEARCH) "" else channelsOf(it).size.toString(), accent = it == group) }
+        }
+    }
+
+    /** Liste GitHub des rubriques du bas : tout de suite celle gardée, puis la nouvelle (au plus toutes les 3 h). */
+    private fun loadCinema(force: Boolean = false) {
+        val now = System.currentTimeMillis()
+        if (!force && now - cinemaLoadedAt < 3 * 3600_000L && cinemaLoadedAt > 0) return
+        cinemaLoadedAt = now
+        lifecycleScope.launch {
+            if (cinema.isEmpty()) applyCinema(withContext(Dispatchers.IO) { ProCinema.loadSaved(store.dir) })
+            val fresh = withContext(Dispatchers.IO) { ProCinema.download(store.dir) }
+            if (fresh == null) cinemaLoadedAt = now - 2 * 3600_000L // nouvel essai dans 1 h
+            if (!isFinishing && fresh != null) applyCinema(fresh)
+        }
+    }
+
+    private fun cinemaOf(key: String): List<Channel> {
+        val shelf = ProCinema.shelf(key) ?: return emptyList()
+        val add = if (ProCinemaUser.CAN_ADD) listOf(Channel("➕  Ajouter un lien", ProCinemaUser.ADD + key, group = shelf.label)) else emptyList()
+        return add + cinemaUser[key].orEmpty() + cinema[key].orEmpty().filter { c -> cinemaUser[key].orEmpty().none { it.url == c.url } }
+    }
+
+    /** SABEG IPTV : ajouter un lien (film, série, reportage) dans une rubrique du bas. */
+    private fun addCinemaLink(key: String) {
+        val shelf = ProCinema.shelf(key) ?: return
+        val box = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(20), dp(8), dp(20), 0) }
+        val name = EditText(this).apply { hint = "Titre"; setSingleLine() }
+        val link = EditText(this).apply { hint = "Lien (http://… .mp4, .m3u8, YouTube…)"; setSingleLine(); inputType = InputType.TYPE_TEXT_VARIATION_URI or InputType.TYPE_CLASS_TEXT }
+        box.addView(name); box.addView(link)
+        AlertDialog.Builder(this).setTitle("➕ ${shelf.icon} ${shelf.label}").setView(box)
+            .setPositiveButton("Ajouter") { _, _ ->
+                val u = link.text.toString().trim().let { if (it.isNotEmpty() && "://" !in it) "http://$it" else it }
+                if (!u.startsWith("http", true) && !u.startsWith("rtmp", true)) { Toast.makeText(this, "Lien non valable", Toast.LENGTH_LONG).show(); return@setPositiveButton }
+                if (!ProCinemaUser.add(store.dir, key, name.text.toString().trim(), u)) { Toast.makeText(this, "Lien refusé", Toast.LENGTH_LONG).show(); return@setPositiveButton }
+                applyCinema(null)
+                Toast.makeText(this, "✅ Ajouté dans ${shelf.label}", Toast.LENGTH_SHORT).show()
+            }
+            .setNegativeButton(R.string.cancel, null).show()
+    }
 
     /** La chaîne avec, en secours, ses liens sur les autres serveurs (doublons masqués). */
     private fun withBackups(c: Channel): Channel {
@@ -925,7 +997,8 @@ class ProActivity : AppCompatActivity() {
         for (l in byG.values) for (c in l) byU.putIfAbsent(c.url, c)
         // Favori ou chaîne récente qui est un doublon masqué : on montre la chaîne gardée.
         for ((dup, kept) in dupOf) byU[kept]?.let { byU.putIfAbsent(dup, it) }
-        val groups = listOf(SEARCH, ALL, FAVS, RECENTS) + visible
+        // En bas : Cinéma français, Cinéma anglais, Séries, Reportages.
+        val groups = listOf(SEARCH, ALL, FAVS, RECENTS) + visible + ProCinema.KEYS
         return Built(all, numbers, groups, byG, byU, liveNames, backups)
     }
 
@@ -934,7 +1007,7 @@ class ProActivity : AppCompatActivity() {
         if (BuildConfig.DEBUG) android.util.Log.i("MtoussaGroupes", "${all.size} en direct ; " + groups.drop(4).take(40).joinToString(" ¦ "))
         favs = prefs.favorites
         Current.channels = all
-        playing = playing?.let { p -> byUrl[p.url] ?: p }
+        playing = playing?.let { p -> byUrl[p.url] ?: cinemaByUrl[p.url] ?: p }
         if (group !in groups || isLockedGroup(group) && !unlocked) group = ALL
         showGroups()
     }
@@ -960,19 +1033,20 @@ class ProActivity : AppCompatActivity() {
         ALL -> all
         FAVS -> {
             val order = store.favOrder.withIndex().associate { it.value to it.index }
-            favs.mapNotNull { byUrl[it] }.distinctBy { it.url }.sortedWith(compareBy({ order[it.url] ?: Int.MAX_VALUE }, { numbers[it.url] ?: 0 }))
+            favs.mapNotNull { byUrl[it] ?: cinemaByUrl[it] }.distinctBy { it.url }.sortedWith(compareBy({ order[it.url] ?: Int.MAX_VALUE }, { numbers[it.url] ?: 0 }))
         }
-        RECENTS -> prefs.recents.mapNotNull { byUrl[it] }.distinctBy { it.url }
+        RECENTS -> prefs.recents.mapNotNull { byUrl[it] ?: cinemaByUrl[it] }.distinctBy { it.url }
         SEARCH -> emptyList()
+        in ProCinema.KEYS -> cinemaOf(g)
         else -> byGroup[g].orEmpty()
     }
 
     private fun label(g: String) = when (g) {
-        ALL -> "Toutes les chaînes"; FAVS -> "Favoris"; RECENTS -> "Récents"; SEARCH -> "Rechercher"; else -> g
+        ALL -> "Toutes les chaînes"; FAVS -> "Favoris"; RECENTS -> "Récents"; SEARCH -> "Rechercher"; else -> ProCinema.shelf(g)?.label ?: g
     }
 
     private fun icon(g: String) = when (g) {
-        ALL -> "📺"; FAVS -> "★"; RECENTS -> "🕘"; SEARCH -> "🔍"; else -> if (isLockedGroup(g)) "🔒" else if (sportWord.containsMatchIn(g)) "⚽" else "▸"
+        ALL -> "📺"; FAVS -> "★"; RECENTS -> "🕘"; SEARCH -> "🔍"; in ProCinema.KEYS -> ProCinema.shelf(g)!!.icon; else -> if (isLockedGroup(g)) "🔒" else if (sportWord.containsMatchIn(g)) "⚽" else "▸"
     }
 
     private fun showGroups() {
@@ -1398,6 +1472,10 @@ class ProActivity : AppCompatActivity() {
     internal fun groupMenu(g: String) {
         if (g == SEARCH) { search(); return }
         if (g == ALL || g == RECENTS) { dialog(label(g), listOf("📅 Guide TV de ce groupe" to { openGuide() })); return }
+        if (g in ProCinema.KEYS) {
+            if (ProCinemaUser.CAN_ADD) dialog(label(g), listOf("➕ Ajouter un lien" to { addCinemaLink(g) }))
+            return
+        }
         if (g == FAVS) { dialog(label(g), listOf("↕ Ranger les favoris" to { channelsOf(FAVS).firstOrNull()?.let { moveFavorite(it) } ?: Unit }, "📅 Guide des favoris" to { group = FAVS; openGuide() })); return }
         val locked = isLockedGroup(g)
         dialog(g, listOf(
@@ -1411,7 +1489,7 @@ class ProActivity : AppCompatActivity() {
     }
 
     private fun moveGroup(g: String, delta: Int) {
-        val visible = groups.filter { it != ALL && it != FAVS && it != RECENTS && it != SEARCH }
+        val visible = groups.filter { it != ALL && it != FAVS && it != RECENTS && it != SEARCH && it !in ProCinema.KEYS }
         val names = visible.toMutableList()
         val i = names.indexOf(g); if (i < 0) return
         names.removeAt(i)
@@ -1611,7 +1689,11 @@ class ProActivity : AppCompatActivity() {
         // Films et séries venus des playlists : rangés dans leurs groupes, après les chaînes en direct.
         val movieG = groups.firstOrNull { it.startsWith(ProGroups.MOVIE_PREFIX) }
         val seriesG = groups.firstOrNull { it.startsWith(ProGroups.SERIES_PREFIX) }
-        val items = shelves.map { s -> "${s.icon}  ${s.name}" to { engine.stop(); resumeOnReturn = true; VodActivity.open(this, s.id) } } +
+        // Rubriques du bas de la liste (Cinéma français, Cinéma anglais, Séries, Reportages).
+        val bottom = ProCinema.SHELVES.map { s ->
+            "${s.icon}  ${s.label}" to { showList(); selectGroup(s.key, focusChannels = false); groupList.setSelection(groups.indexOf(s.key).coerceAtLeast(0)); groupList.requestFocus(); Unit }
+        }
+        val items = bottom + shelves.map { s -> "${s.icon}  ${s.name}" to { engine.stop(); resumeOnReturn = true; VodActivity.open(this, s.id) } } +
             listOfNotNull(
                 movieG?.let { g -> "🎬  Films des playlists" to { showList(); selectGroup(g, focusChannels = false); groupList.setSelection(groups.indexOf(g)); groupList.requestFocus(); Unit } },
                 seriesG?.let { g -> "🎞  Séries des playlists" to { showList(); selectGroup(g, focusChannels = false); groupList.setSelection(groups.indexOf(g)); groupList.requestFocus(); Unit } },
