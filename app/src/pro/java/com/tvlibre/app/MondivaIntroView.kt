@@ -27,7 +27,7 @@ import kotlin.math.sin
  *  11 – 16 s   tir, le ballon file en pleine lucarne, le gardien plonge du mauvais côté : « BUT ! »,
  *              confettis, feux d'artifice, le stade explose ;
  *  16 – 20 s   ballon entouré des drapeaux du monde, puis le nom de l'appli.
- * Tout est dessiné par l'appli (aucune image, aucune vraie personne) et la musique de fanfare
+ * Tout est dessiné par l'appli (aucune image, aucune vraie personne) et la musique (ambiance Ramadan, oud, qanoun, ney, darbouka)
  * est jouée par [MondivaMusic] : l'APK ne grossit presque pas.
  */
 class MondivaIntroView(ctx: Context, private val title: String, private val onEnd: () -> Unit) : View(ctx), Intro {
