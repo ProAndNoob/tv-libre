@@ -23,7 +23,7 @@ import kotlin.math.sin
  * algérien, ils se rejoignent en un seul grand téléviseur au drapeau flottant, puis le nom
  * de l'appli s'écrit. Dessin entièrement fait par l'appli (aucune image).
  */
-class IntroView(ctx: Context, private val title: String, private val onEnd: () -> Unit) : View(ctx) {
+class IntroView(ctx: Context, private val title: String, private val onEnd: () -> Unit) : View(ctx), Intro {
     companion object {
         const val DURATION = 18_000L
         val GREEN = Color.rgb(0, 98, 51)
@@ -42,7 +42,9 @@ class IntroView(ctx: Context, private val title: String, private val onEnd: () -
 
     init { setBackgroundColor(Color.rgb(6, 10, 16)) }
 
-    fun skip() { if (!ended) { ended = true; onEnd() } }
+    override val duration = DURATION
+
+    override fun skip() { if (!ended) { ended = true; onEnd() } }
 
     private fun ease(t: Float) = t.coerceIn(0f, 1f).let { it * it * (3 - 2 * it) }
     private fun seg(t: Float, a: Float, b: Float) = ((t - a) / (b - a)).coerceIn(0f, 1f)

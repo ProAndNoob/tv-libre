@@ -146,7 +146,7 @@ class ProActivity : AppCompatActivity() {
         }
 
         // Fin assurée même si l'animation n'est pas dessinée (écran éteint…).
-        handler.postDelayed({ (splash as IntroView).skip() }, IntroView.DURATION + 500)
+        handler.postDelayed({ (splash as Intro).skip() }, (splash as Intro).duration + 500)
         handler.postDelayed(autoRefresh, 30 * 60_000L)
         handler.post(tick)
         handler.postDelayed(seatCheck, 20_000)
@@ -387,10 +387,12 @@ class ProActivity : AppCompatActivity() {
             setMargins(dp(48), 0, 0, dp(30))
         })
 
-        // Ouverture animée : téléviseurs et drapeau algérien qui se rejoignent (18 s, une touche pour passer).
-        splash = IntroView(this, getString(R.string.app_name)) { introDone() }.apply {
+        // Ouverture animée (une touche pour passer) : SABEG IPTV = téléviseurs et drapeau algérien (18 s),
+        // Mondiva IPTV Pro = drapeaux du monde, stade et but, musique d'ambiance Ramadan (20 s).
+        splash = (if (BuildConfig.RELEASE_TAG == "mondiva") MondivaIntroView(this, getString(R.string.app_name)) { introDone() }
+            else IntroView(this, getString(R.string.app_name)) { introDone() }).apply {
             isClickable = true
-            setOnClickListener { (it as IntroView).skip() }
+            setOnClickListener { (it as Intro).skip() }
         }
         root.addView(splash, ProUi.full())
         setContentView(root)
@@ -710,7 +712,7 @@ class ProActivity : AppCompatActivity() {
         }
         if (event.action != KeyEvent.ACTION_DOWN) return super.dispatchKeyEvent(event)
         val k = event.keyCode
-        if (!introFinished) { (splash as IntroView).skip(); return true }
+        if (!introFinished) { (splash as Intro).skip(); return true }
         // Réglages ouverts : la télécommande sert au panneau (Menu le ferme).
         if (settingsPanel.isShown) {
             if (k == KeyEvent.KEYCODE_MENU) { settingsPanel.hide(); return true }
