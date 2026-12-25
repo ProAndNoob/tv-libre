@@ -149,6 +149,7 @@ class ProActivity : AppCompatActivity() {
         handler.postDelayed({ (splash as IntroView).skip() }, IntroView.DURATION + 500)
         handler.postDelayed(autoRefresh, 30 * 60_000L)
         handler.post(tick)
+        handler.postDelayed(seatCheck, 20_000)
         checkForUpdate()
     }
 
@@ -210,6 +211,10 @@ class ProActivity : AppCompatActivity() {
                         // Version d'essai (debug, jamais publiée) : code fictif pour l'essai automatique sur Android.
                         ?: if (BuildConfig.DEBUG && SabegCodes.digits(code) == "000000000000") SabegCodes.HASHES.first() else null
                     if (h != null) {
+                        // 5 appareils au plus par code, du même réseau Internet (la box du foyer).
+                        val fake = BuildConfig.DEBUG && SabegCodes.digits(code) == "000000000000"
+                        val refus = if (fake) null else withContext(Dispatchers.IO) { joinSeat(h) }
+                        if (refus != null) { input.error = refus; return@launch }
                         withContext(Dispatchers.IO) { store.codeHash = h }
                         d.dismiss()
                         Toast.makeText(this@ProActivity, "✅ Activée", Toast.LENGTH_LONG).show()
@@ -219,6 +224,54 @@ class ProActivity : AppCompatActivity() {
             }
         }
         d.show()
+    }
+
+    /** Prend une des 5 places du code. Renvoie la raison du refus, ou null si c'est bon. */
+    private fun joinSeat(h: String): String? {
+        val me = store.deviceId
+        val ip = Seats.publicIp()
+        val seats = runCatching { Seats.read(h) }.getOrElse { return "Pas d'Internet : réessayez." }
+        val net = if (ip.isEmpty()) "" else Seats.netId(h, ip)
+        return when (Seats.canJoin(seats, me, net)) {
+            Seats.Verdict.Full -> "Code déjà utilisé sur ${Seats.MAX} appareils."
+            Seats.Verdict.OtherNetwork -> "Ce code est lié à une autre box Internet. Activez depuis le même Wi-Fi que les autres appareils (allumez-en un, puis réessayez)."
+            Seats.Verdict.Ok -> runCatching { Seats.declare(h, me, net); store.seatDeclared = System.currentTimeMillis(); null }
+                .getOrElse { "Pas d'Internet : réessayez." }
+        }
+    }
+
+    /** Appareil activé : se redéclare toutes les 4 h ; au-delà de 5 appareils, les derniers perdent l'activation. */
+    private val seatCheck = object : Runnable {
+        override fun run() {
+            handler.postDelayed(this, 30 * 60_000L)
+            val h = store.codeHash
+            if (!store.activated || (BuildConfig.DEBUG && h == SabegCodes.HASHES.first())) return
+            if (System.currentTimeMillis() - store.seatDeclared < Seats.EVERY_MS) return
+            lifecycleScope.launch {
+                val lost = withContext(Dispatchers.IO) {
+                    runCatching {
+                        val me = store.deviceId
+                        val seats = Seats.read(h)
+                        if (!Seats.keeps(seats, me, System.currentTimeMillis() / 1000)) return@runCatching true
+                        val ip = Seats.publicIp()
+                        val mine = seats.firstOrNull { it.device == me }?.net.orEmpty()
+                        Seats.declare(h, me, if (ip.isEmpty()) mine else Seats.netId(h, ip))
+                        store.seatDeclared = System.currentTimeMillis()
+                        false
+                    }.getOrDefault(false) // Sans Internet : on ne retire rien.
+                }
+                if (lost && !isFinishing) {
+                    store.codeHash = ""
+                    engine.stop()
+                    AlertDialog.Builder(this@ProActivity)
+                        .setTitle("🔑 Activation retirée")
+                        .setMessage("Ce code est déjà utilisé sur ${Seats.MAX} autres appareils.")
+                        .setCancelable(false)
+                        .setPositiveButton("OK") { _, _ -> askActivation() }
+                        .show()
+                }
+            }
+        }
     }
 
     override fun onNewIntent(intent: Intent) {

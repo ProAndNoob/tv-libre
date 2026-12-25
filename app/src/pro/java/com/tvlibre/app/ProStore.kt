@@ -262,6 +262,25 @@ class ProStore(private val ctx: Context) {
 
     val activated: Boolean get() = SabegCodes.knownHash(codeHash)
 
+    /** Identifiant de cet appareil pour la limite de 5 appareils par code (tiré une fois). */
+    val deviceId: String
+        get() {
+            val f = File(dir, "appareil")
+            val known = sp.getString("deviceId", "").orEmpty().ifEmpty { runCatching { f.readText().trim() }.getOrDefault("") }
+            if (Regex("^[a-z0-9]{16}$").matches(known)) return known
+            val chars = "abcdefghijkmnpqrstuvwxyz23456789"
+            val rnd = java.security.SecureRandom()
+            val id = (1..16).map { chars[rnd.nextInt(chars.length)] }.joinToString("")
+            sp.edit().putString("deviceId", id).commit()
+            runCatching { f.writeText(id) }
+            return id
+        }
+
+    /** Dernière déclaration de cet appareil sur le canal du code (ms). */
+    var seatDeclared: Long
+        get() = sp.getLong("seatDeclared", 0L)
+        set(v) = sp.edit().putLong("seatDeclared", v).apply()
+
     // ---------- Contrôle parental ----------
 
     var pin: String
