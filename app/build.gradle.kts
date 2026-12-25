@@ -1,3 +1,7 @@
+import java.io.FileInputStream
+import java.security.KeyStore
+import java.security.MessageDigest
+
 plugins {
     id("com.android.application")
     id("org.jetbrains.kotlin.android")
@@ -192,9 +196,9 @@ fun timeKey(keystore: String?): String {
     if (keystore == null) return ""
     val pass = System.getenv("TVLIBRE_KEYSTORE_PASSWORD")?.toCharArray() ?: return ""
     return runCatching {
-        val ks = java.security.KeyStore.getInstance("PKCS12")
-        java.io.FileInputStream(keystore).use { ks.load(it, pass) }
-        val md = java.security.MessageDigest.getInstance("SHA-256")
+        val ks = KeyStore.getInstance("PKCS12")
+        FileInputStream(keystore).use { ks.load(it, pass) }
+        val md = MessageDigest.getInstance("SHA-256")
         md.update("mondiva-duree-v1:".toByteArray())
         md.update(ks.getKey("tvlibre", pass).encoded)
         md.digest().joinToString("") { "%02x".format(it) }
