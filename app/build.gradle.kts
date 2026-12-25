@@ -1,3 +1,7 @@
+import java.io.FileInputStream
+import java.security.KeyStore
+import java.security.MessageDigest
+
 plugins {
     id("com.android.application")
     id("org.jetbrains.kotlin.android")
@@ -25,6 +29,8 @@ android {
         buildConfigField("String", "APK_NAME", "\"TVLibre.apk\"")
         // Mondiva IPTV Pro : listes fournies seulement (aucun serveur ni lien ajouté par l'utilisateur).
         buildConfigField("boolean", "LOCKED", "false")
+        // Codes Mondiva à durée limitée : clé tirée de la clé de signature (vide = refusés).
+        buildConfigField("String", "TIME_KEY", "\"\"")
     }
 
     buildFeatures {
@@ -45,8 +51,8 @@ android {
     }
 
     // SABEG IPTV et Mondiva IPTV Pro : mêmes numéros de version.
-    val proCode = 23
-    val proName = "3.5"
+    val proCode = 24
+    val proName = "3.6"
 
     flavorDimensions += "store"
     productFlavors {
@@ -80,6 +86,9 @@ android {
             buildConfigField("String", "RELEASE_TAG", "\"mondiva\"")
             buildConfigField("String", "APK_NAME", "\"Mondiva.apk\"")
             buildConfigField("boolean", "LOCKED", "true")
+            val tk = timeKey(uploadKeystore)
+            if (uploadKeystore != null && tk.isEmpty()) error("Clé des codes Mondiva à durée introuvable dans la clé de signature")
+            buildConfigField("String", "TIME_KEY", "\"$tk\"")
             signingConfig = signingConfigs.getByName(if (uploadKeystore != null) "upload" else "debug")
         }
         // Version Google Play : simple lecteur, aucune chaîne fournie.
@@ -177,4 +186,21 @@ tasks.withType<Test>().matching { it.name.startsWith("testPro") || it.name.start
     dependsOn(copyRobolectric)
     systemProperty("robolectric.offline", "true")
     systemProperty("robolectric.dependency.dir", robolectricDir.get().asFile.absolutePath)
+}
+
+/**
+ * Clé des codes Mondiva à durée : SHA-256 de « mondiva-duree-v1: » + clé privée de signature
+ * (secret GitHub). Rien dans le dépôt ; la page de l'auteur qui fait les codes a la même clé.
+ */
+fun timeKey(keystore: String?): String {
+    if (keystore == null) return ""
+    val pass = System.getenv("TVLIBRE_KEYSTORE_PASSWORD")?.toCharArray() ?: return ""
+    return runCatching {
+        val ks = KeyStore.getInstance("PKCS12")
+        FileInputStream(keystore).use { ks.load(it, pass) }
+        val md = MessageDigest.getInstance("SHA-256")
+        md.update("mondiva-duree-v1:".toByteArray())
+        md.update(ks.getKey("tvlibre", pass).encoded)
+        md.digest().joinToString("") { "%02x".format(it) }
+    }.getOrDefault("")
 }
