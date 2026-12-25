@@ -50,9 +50,9 @@ class ProActivity : AppCompatActivity() {
         const val RECENTS = "\u0001recents"
         const val ALL = "\u0001toutes"
         const val SEARCH = "\u0001recherche"
-        private const val RELEASE = "https://github.com/ProAndNoob/tv-libre/releases/download/lecteur"
+        private const val RELEASE = "https://github.com/ProAndNoob/tv-libre/releases/download/" + BuildConfig.RELEASE_TAG
         const val UPDATE_VERSION_URL = "$RELEASE/version.txt"
-        const val UPDATE_APK_URL = "$RELEASE/Lecteur.apk"
+        const val UPDATE_APK_URL = "$RELEASE/" + BuildConfig.APK_NAME
         const val CATALOGUE_URL = "https://raw.githubusercontent.com/ProAndNoob/tv-libre/main/playlists/catalogue.txt"
         /** Sans Internet vers GitHub : quelques listes de base. */
         private const val CATALOGUE_FALLBACK = "Algérie|https://iptv-org.github.io/iptv/countries/dz.m3u\n" +
@@ -321,6 +321,8 @@ class ProActivity : AppCompatActivity() {
         // Signature SABEG, bien visible en bas à gauche, loin du bord (télés qui rognent l'image).
         root.addView(ProUi.text(this, 20f, Color.WHITE, bold = true).apply {
             text = getString(R.string.signature)
+            // Mondiva IPTV Pro : pas de nom affiché.
+            if (text.isBlank()) visibility = View.GONE
             alpha = 0.85f
             setShadowLayer(dp(3).toFloat(), 0f, dp(1).toFloat(), Color.BLACK)
             isFocusable = false
@@ -1987,7 +1989,7 @@ class ProActivity : AppCompatActivity() {
                     AlertDialog.Builder(this@ProActivity)
                         .setTitle("✅ TV Libre importée")
                         .setMessage("${d.playlists.size} serveurs et playlists, ${d.files.size} listes (mes liens, 📝).\n" +
-                            "SABEG IPTV : ${store.playlists.count { it.enabled }} playlists, ${all.size} chaînes.")
+                            "${getString(R.string.app_name)} : ${store.playlists.count { it.enabled }} playlists, ${all.size} chaînes.")
                         .setPositiveButton(R.string.ok, null).show()
                 }
             }
@@ -2103,9 +2105,9 @@ class ProActivity : AppCompatActivity() {
         ProSettings.Section(R.drawable.ic_s_info, "Autres", ProSettings.Page("Autres") { listOf(
             ProSettings.Entry(R.drawable.ic_s_update, "Mise à jour de l'appli", "Version ${BuildConfig.VERSION_NAME}") { checkForUpdate(manual = true) },
             ProSettings.Entry(R.drawable.ic_s_log, "Journal des erreurs") { errorLog() },
-            ProSettings.Entry(R.drawable.ic_s_info, "À propos", "${getString(R.string.app_name)} ${BuildConfig.VERSION_NAME} · SABEG") {
+            ProSettings.Entry(R.drawable.ic_s_info, "À propos", "${getString(R.string.app_name)} ${BuildConfig.VERSION_NAME}" + getString(R.string.signature).let { if (it.isBlank()) "" else " · $it" }) {
                 AlertDialog.Builder(this).setTitle(getString(R.string.app_name))
-                    .setMessage("Version ${BuildConfig.VERSION_NAME}\nToutes les fonctions incluses, gratuites, pour toujours.\nSABEG")
+                    .setMessage("Version ${BuildConfig.VERSION_NAME}\nToutes les fonctions incluses, gratuites, pour toujours.\n${getString(R.string.signature)}".trimEnd())
                     .setPositiveButton(R.string.ok, null).show()
             },
         ) }),
@@ -2237,18 +2239,18 @@ class ProActivity : AppCompatActivity() {
         lifecycleScope.launch {
             val latest = withContext(Dispatchers.IO) { runCatching { Loader.download(UPDATE_VERSION_URL).trim().toInt() }.getOrNull() }
             if (latest == null || latest <= BuildConfig.VERSION_CODE) {
-                if (manual) Toast.makeText(this@ProActivity, "SABEG IPTV est à jour (v${BuildConfig.VERSION_NAME})", Toast.LENGTH_LONG).show()
+                if (manual) Toast.makeText(this@ProActivity, "${getString(R.string.app_name)} est à jour (v${BuildConfig.VERSION_NAME})", Toast.LENGTH_LONG).show()
                 return@launch
             }
             if (isFinishing) return@launch
             AlertDialog.Builder(this@ProActivity).setTitle("⬆ Nouvelle version")
-                .setMessage("Une nouvelle version de SABEG IPTV est prête. Vos playlists, favoris et réglages sont gardés.")
+                .setMessage("Une nouvelle version de ${getString(R.string.app_name)} est prête. Vos playlists, favoris et réglages sont gardés.")
                 .setPositiveButton("Installer") { _, _ -> installUpdate() }
-                .setNeutralButton("📥 Par Downloader") { _, _ -> Downloader.open(this@ProActivity, Downloader.PRO_URL) }
+                .setNeutralButton("📥 Par Downloader") { _, _ -> Downloader.open(this@ProActivity, UPDATE_APK_URL) }
                 .setNegativeButton("Plus tard", null).show()
         }
     }
 
-    private fun installUpdate() = AppInstaller.install(this, UPDATE_APK_URL, "SABEG IPTV")
+    private fun installUpdate() = AppInstaller.install(this, UPDATE_APK_URL, getString(R.string.app_name))
 
 }

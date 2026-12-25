@@ -67,10 +67,10 @@ class TvLibreApp : Application(), ImageLoaderFactory {
         if (!BuildConfig.WITH_PRESETS || resumed == null) return
         if (!manual && System.currentTimeMillis() - updateShownAt < 3_600_000L) return
         lastCheck = System.currentTimeMillis()
-        val pro = BuildConfig.APPLICATION_ID == "com.tvlibre.player"
+        val pro = BuildConfig.APK_NAME != "TVLibre.apk"
         // Version d'essai (jamais publiée) : serveur de mise à jour de l'essai automatique.
         val test = if (BuildConfig.DEBUG) runCatching { java.io.File(filesDir, "update-base.txt").readText().trim() }.getOrNull() else null
-        val base = test?.takeIf { it.startsWith("http") } ?: ("https://github.com/ProAndNoob/tv-libre/releases/download/" + if (pro) "lecteur" else "latest")
+        val base = test?.takeIf { it.startsWith("http") } ?: ("https://github.com/ProAndNoob/tv-libre/releases/download/" + BuildConfig.RELEASE_TAG)
         Thread {
             val got = runCatching { Loader.download("$base/version.txt").trim().lines().first().trim().toInt() }
             val latest = got.getOrNull()
@@ -88,13 +88,13 @@ class TvLibreApp : Application(), ImageLoaderFactory {
                 val a = resumed ?: return@post
                 if (a.isFinishing) return@post
                 updateShownAt = System.currentTimeMillis()
-                val name = if (pro) "SABEG IPTV" else "TV Libre"
+                val name = getString(R.string.app_name)
                 runCatching {
                     androidx.appcompat.app.AlertDialog.Builder(a)
                         .setTitle("⬆ Mise à jour de $name")
                         .setMessage("Une nouvelle version est prête (petit fichier). Vos chaînes, serveurs et réglages sont gardés.")
-                        .setPositiveButton("Installer maintenant") { _, _ -> AppInstaller.install(a, "$base/" + if (pro) "Lecteur.apk" else "TVLibre.apk", name) }
-                        .setNeutralButton("📥 Par Downloader") { _, _ -> Downloader.open(a, if (pro) Downloader.PRO_URL else Downloader.TV_LIBRE_URL) }
+                        .setPositiveButton("Installer maintenant") { _, _ -> AppInstaller.install(a, "$base/" + BuildConfig.APK_NAME, name) }
+                        .setNeutralButton("📥 Par Downloader") { _, _ -> Downloader.open(a, if (pro) "$base/" + BuildConfig.APK_NAME else Downloader.TV_LIBRE_URL) }
                         .setNegativeButton("Plus tard", null)
                         .show()
                 }

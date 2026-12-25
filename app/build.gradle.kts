@@ -20,6 +20,9 @@ android {
         // Absent (compilation ailleurs) : aucun code n'est demandé.
         val codeSecret = (System.getenv("TVLIBRE_CODE_SECRET") ?: "").filter { it.isLetterOrDigit() }
         buildConfigField("String", "CODE_SECRET", "\"$codeSecret\"")
+        // Release GitHub où l'appli trouve ses mises à jour, et nom de l'APK.
+        buildConfigField("String", "RELEASE_TAG", "\"latest\"")
+        buildConfigField("String", "APK_NAME", "\"TVLibre.apk\"")
     }
 
     buildFeatures {
@@ -39,6 +42,10 @@ android {
         }
     }
 
+    // SABEG IPTV et Mondiva IPTV Pro : mêmes numéros de version.
+    val proCode = 20
+    val proName = "3.2"
+
     flavorDimensions += "store"
     productFlavors {
         // APK à installer directement, avec les playlists prêtes (« Mes chaînes »…).
@@ -53,9 +60,23 @@ android {
         create("pro") {
             dimension = "store"
             applicationId = "com.tvlibre.player"
-            versionCode = 20
-            versionName = "3.2"
+            versionCode = proCode
+            versionName = proName
             buildConfigField("boolean", "WITH_PRESETS", "true")
+            buildConfigField("String", "RELEASE_TAG", "\"lecteur\"")
+            buildConfigField("String", "APK_NAME", "\"Lecteur.apk\"")
+            signingConfig = signingConfigs.getByName(if (uploadKeystore != null) "upload" else "debug")
+        }
+        // Mondiva IPTV Pro : le même lecteur que SABEG IPTV, sans le nom SABEG (version publique).
+        // Appli à part (autre identifiant), release « mondiva ».
+        create("mondiva") {
+            dimension = "store"
+            applicationId = "com.mondiva.iptv"
+            versionCode = proCode
+            versionName = proName
+            buildConfigField("boolean", "WITH_PRESETS", "true")
+            buildConfigField("String", "RELEASE_TAG", "\"mondiva\"")
+            buildConfigField("String", "APK_NAME", "\"Mondiva.apk\"")
             signingConfig = signingConfigs.getByName(if (uploadKeystore != null) "upload" else "debug")
         }
         // Version Google Play : simple lecteur, aucune chaîne fournie.
@@ -63,6 +84,16 @@ android {
             dimension = "store"
             buildConfigField("boolean", "WITH_PRESETS", "false")
             signingConfig = if (uploadKeystore != null) signingConfigs.getByName("upload") else null
+        }
+    }
+
+    sourceSets {
+        // Nom et signature à part : SABEG IPTV (pro) ou Mondiva IPTV Pro (sans SABEG).
+        getByName("pro") { res.srcDir("src/pro/brand") }
+        getByName("mondiva") {
+            java.srcDir("src/pro/java")
+            res.srcDirs("src/pro/res", "src/mondiva/res")
+            manifest.srcFile("src/pro/AndroidManifest.xml")
         }
     }
 
