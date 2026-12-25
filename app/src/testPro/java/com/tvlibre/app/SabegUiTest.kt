@@ -82,6 +82,7 @@ class SabegUiTest {
 
     /** Ces boutons quittent l'appli ou ouvrent une confirmation d'effacement : on ne les touche pas. */
     private val skip = listOf("Quitter", "Supprimer", "🗑")
+    private val panelSkip = listOf("Supprimer", "Effacer")
 
     /** Ouvre [open], puis touche chaque ligne du menu obtenu ; [depth] niveaux de sous-menus. */
     private fun walk(path: String, depth: Int, open: () -> Unit) {
@@ -154,6 +155,35 @@ class SabegUiTest {
             walk("Menu $i", 2) { action() }
             closeAll()
         }
+
+        // Réglages en plein écran : chaque rubrique, chaque ligne, chaque sous-page (Playlists > une playlist).
+        a.settings(); idle()
+        assertTrue(a.settingsPanel.isShown)
+        val panel = a.settingsPanel
+        panel.sections.indices.forEach { si ->
+            panel.show(si, focusRight = true); idle()
+            val labels = panel.rows.map { it.title }
+            labels.forEachIndexed { i, label ->
+                if (panelSkip.any { it in label }) return@forEachIndexed
+                visited += "Réglages ${panel.sections[si].title} > $label"
+                panel.show(si, focusRight = true); idle()
+                val e = panel.rows.getOrNull(i) ?: return@forEachIndexed
+                panel.click(i); idle()
+                if (e.page != null) {
+                    panel.rows.map { it.title }.forEachIndexed { j, sub ->
+                        if (panelSkip.any { it in sub }) return@forEachIndexed
+                        visited += "Réglages ${panel.sections[si].title} > $label > $sub"
+                        panel.show(si, focusRight = true); idle(); panel.click(i); idle()
+                        panel.click(j); idle(); closeAll()
+                    }
+                }
+                closeAll()
+            }
+        }
+        // Retour : sous-page -> page -> rubriques -> fermé.
+        panel.show(0, focusRight = true); idle()
+        a.back(); idle(); a.back(); idle(); a.back(); idle()
+        assertTrue(!panel.isShown)
 
         // Ajout de liens de toutes les formes.
         a.addFromText("http://serveur.tv:8080/get.php?username=u&password=p&type=m3u_plus", "")

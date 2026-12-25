@@ -88,7 +88,7 @@ class TvLibreApp : Application(), ImageLoaderFactory {
                 val a = resumed ?: return@post
                 if (a.isFinishing) return@post
                 updateShownAt = System.currentTimeMillis()
-                val name = if (pro) "SABEG TV Pro" else "TV Libre"
+                val name = if (pro) "SABEG IPTV" else "TV Libre"
                 runCatching {
                     androidx.appcompat.app.AlertDialog.Builder(a)
                         .setTitle("⬆ Mise à jour de $name")

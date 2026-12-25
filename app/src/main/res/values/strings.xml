@@ -256,9 +256,9 @@
     <string name="tm_running">Toutes mes chaînes à jour pour TiviMate</string>
     <string name="tm_auto">📤 TiviMate à jour tout seul : %1$s</string>
     <string name="vlc_download">Moteur VLC : téléchargement (une seule fois)… %1$d %%</string>
-    <string name="mtoussa_install">Installer SABEG TV Pro</string>
-    <string name="mtoussa_open">Ouvrir SABEG TV Pro</string>
+    <string name="mtoussa_install">Installer SABEG IPTV</string>
+    <string name="mtoussa_open">Ouvrir SABEG IPTV</string>
     <string name="install_download_failed">Téléchargement impossible (%1$s). Vérifiez Internet puis réessayez, ou ouvrez Downloader et tapez le code 5082500.</string>
     <string name="install_failed">Installation refusée par Android : %1$s</string>
-    <string name="install_allow_manual">Autorisez l\'appli à installer des mises à jour : Paramètres → Ma Fire TV (ou Applications) → Options pour les développeurs → Installer des applis inconnues → TV Libre / SABEG TV Pro : Activé. Puis revenez et réessayez.</string>
+    <string name="install_allow_manual">Autorisez l\'appli à installer des mises à jour : Paramètres → Ma Fire TV (ou Applications) → Options pour les développeurs → Installer des applis inconnues → TV Libre / SABEG IPTV : Activé. Puis revenez et réessayez.</string>
 </resources>

@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Icône dessinée pour SABEG IPTV (traits simples). -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp" android:height="24dp" android:viewportWidth="24" android:viewportHeight="24">
+    <path android:pathData="M5,4h14a1,1 0 0 1 1,1v14a1,1 0 0 1 -1,1h-14a1,1 0 0 1 -1,-1v-14a1,1 0 0 1 1,-1z M8,4v16 M16,4v16 M4,9h4 M4,15h4 M16,9h4 M16,15h4" android:strokeColor="#FFFFFFFF" android:strokeWidth="1.8"
+        android:strokeLineCap="round" android:strokeLineJoin="round" android:fillColor="#00000000" />
+</vector>

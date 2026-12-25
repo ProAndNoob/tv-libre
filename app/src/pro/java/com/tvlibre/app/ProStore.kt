@@ -156,6 +156,10 @@ class ProStore(private val ctx: Context) {
     }
     fun loadedAt(id: String): Long = sp.getLong("loaded:$id", 0)
 
+    /** Dernier essai de chargement (réussi ou non) : une liste en panne n'est pas réessayée sans arrêt. */
+    fun triedAt(id: String): Long = sp.getLong("tried:$id", 0)
+    fun setTried(id: String, t: Long) { sp.edit().putLong("tried:$id", t).apply() }
+
     /** Dernière erreur d'une playlist (vide : chargée). */
     fun lastError(id: String): String = sp.getString("err:$id", "").orEmpty()
     fun setLastError(id: String, e: String) = sp.edit().putString("err:$id", e).apply()
