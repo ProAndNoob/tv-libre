@@ -291,8 +291,6 @@ class ProStore(private val ctx: Context) {
     var syncRemoved: Set<String>
         get() = sp.getStringSet("syncRemoved", emptySet())!!.toSet()
         set(v) = sp.edit().putStringSet("syncRemoved", v).apply()
-    val deviceId: String
-        get() = sp.getString("deviceId", null) ?: java.util.UUID.randomUUID().toString().take(12).also { sp.edit().putString("deviceId", it).apply() }
 
     /** Ordre des favoris (adresses), choisi par l'utilisateur. */
     var favOrder: List<String>
