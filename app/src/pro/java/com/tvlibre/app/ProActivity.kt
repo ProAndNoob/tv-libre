@@ -388,7 +388,7 @@ class ProActivity : AppCompatActivity() {
         })
 
         // Ouverture animée (une touche pour passer) : SABEG IPTV = téléviseurs et drapeau algérien (18 s),
-        // Mondiva IPTV Pro = drapeaux du monde, stade et but avec fanfare (20 s).
+        // Mondiva IPTV Pro = drapeaux du monde, stade et but, musique d'ambiance Ramadan (20 s).
         splash = (if (BuildConfig.RELEASE_TAG == "mondiva") MondivaIntroView(this, getString(R.string.app_name)) { introDone() }
             else IntroView(this, getString(R.string.app_name)) { introDone() }).apply {
             isClickable = true
