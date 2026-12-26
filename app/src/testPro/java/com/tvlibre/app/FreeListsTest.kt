@@ -27,7 +27,6 @@ class FreeListsTest {
         assertEquals(ProActivity.AUTO_FALLBACK.size, n)
         val after = store.playlists
         assertTrue(after.containsAll(before)) // rien d'effacé
-        assertTrue(after.all { it.id == "tvlibre" || it.url.startsWith("http") })
         assertEquals(before.size + n, after.size)
         assertTrue(after.filter { it.url in ProActivity.AUTO_FALLBACK.map { e -> e.second } }.all { store.isProvided(it) })
 

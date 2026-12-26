@@ -57,6 +57,9 @@ class SabegUiTest {
         Prefs(ctx).epgBuiltIn = false
         // Un guide (injoignable) : le guide déjà en mémoire n'est pas effacé.
         Prefs(ctx).epgUrls = listOf("http://127.0.0.1:9/epg.xml")
+        // Les listes gratuites ajoutées toutes seules (des milliers de chaînes) : déjà proposées ici.
+        ctx.getSharedPreferences("sabeg", android.content.Context.MODE_PRIVATE).edit()
+            .putStringSet("autoOffered", ProActivity.AUTO_FALLBACK.map { it.second }.toSet()).commit()
         val store = ProStore(ctx)
         store.playlists = listOf(
             ProStore.Playlist("tvlibre", "TV Libre", ProStore.TV_LIBRE_LOCAL, autoHours = 6),
