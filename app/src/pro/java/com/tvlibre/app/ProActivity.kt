@@ -63,14 +63,13 @@ class ProActivity : AppCompatActivity() {
             "Chaînes en arabe|https://iptv-org.github.io/iptv/languages/ara.m3u\n" +
             "Sport|https://iptv-org.github.io/iptv/categories/sports.m3u"
         /** Listes ajoutées toutes seules chez tout le monde (fichier du dépôt : d'autres arrivent sans mise à jour). */
-        const val AUTO_URL = "https://raw.githubusercontent.com/ProAndNoob/tv-libre/main/playlists/automatique.txt"
+        /** var : les tests la remplacent (pas d'Internet). */
+        @JvmStatic var autoUrl = "https://raw.githubusercontent.com/ProAndNoob/tv-libre/main/playlists/automatique.txt"
         private const val IPTV_ORG = "https://iptv-org.github.io/iptv/"
         /** Sans Internet vers GitHub : les mêmes listes (arabe, français, anglais, kabyle, sport). */
         val AUTO_FALLBACK = listOf(
-            "Algérie" to "countries/dz", "France" to "countries/fr", "Maroc" to "countries/ma", "Tunisie" to "countries/tn",
-            "Arabie saoudite" to "countries/sa", "Émirats" to "countries/ae", "Qatar" to "countries/qa", "Égypte" to "countries/eg",
-            "Liban" to "countries/lb", "Royaume-Uni" to "countries/uk", "Chaînes en arabe" to "languages/ara",
-            "Chaînes en français" to "languages/fra", "Chaînes en anglais" to "languages/eng", "Chaînes en kabyle" to "languages/kab",
+            "Algérie" to "countries/dz", "Chaînes en arabe" to "languages/ara", "Chaînes en français" to "languages/fra",
+            "Chaînes en anglais" to "languages/eng", "Chaînes en kabyle" to "languages/kab",
             "Chaînes en tamazight" to "languages/tzm", "Sport" to "categories/sports",
         ).map { (n, p) -> n to "$IPTV_ORG$p.m3u" }
 
@@ -177,7 +176,12 @@ class ProActivity : AppCompatActivity() {
         if (introFinished || isFinishing) return
         introFinished = true
         splash.animate().alpha(0f).setDuration(400).withEndAction { splash.visibility = View.GONE }.start()
-        if (store.activated) start() else askActivation()
+        val tc = store.timeCode()
+        when {
+            store.activated -> { start(); checkTimeCode() }
+            tc != null -> askActivation(ended(tc))
+            else -> askActivation()
+        }
     }
 
     /** Après l'ouverture (et l'activation) : dernière chaîne, ou la liste. */
@@ -189,7 +193,7 @@ class ProActivity : AppCompatActivity() {
         store.addFreeLists(AUTO_FALLBACK)
         importAll(silent = true)
         lifecycleScope.launch {
-            val text = withContext(Dispatchers.IO) { runCatching { Loader.download(AUTO_URL) }.getOrNull() } ?: return@launch
+            val text = withContext(Dispatchers.IO) { runCatching { Loader.download(autoUrl) }.getOrNull() } ?: return@launch
             if (!isFinishing && store.addFreeLists(parseLists(text)) > 0) refreshPlaylists(force = false)
         }
         loadCinema()
@@ -202,12 +206,19 @@ class ProActivity : AppCompatActivity() {
         }
     }
 
-    /** L'appli ne marche qu'avec un code donné par son auteur (12 chiffres). */
-    private fun askActivation() {
-        if (isFinishing) return
+    /** Mondiva IPTV Pro : codes à durée limitée (16 chiffres) en plus des codes sans limite (12). */
+    private val timeCodes get() = BuildConfig.RELEASE_TAG == "mondiva" && TimeCodes.key.length == 64
+
+    private var activationDialog: AlertDialog? = null
+
+    /** L'appli ne marche qu'avec un code donné par son auteur (12 chiffres, ou 16 pour un code à durée). */
+    private fun askActivation(reason: String? = null) {
+        if (isFinishing || activationDialog?.isShowing == true) return
+        val why = reason ?: store.timeCode()?.takeIf { store.expired() }?.let { ended(it) }
+        val max = if (timeCodes) 16 else 12
         val input = EditText(this).apply {
             inputType = InputType.TYPE_CLASS_NUMBER
-            hint = "1234-5678-9012"
+            hint = if (timeCodes) "1234-5678-9012-3456" else "1234-5678-9012"
             setSingleLine()
             textSize = 24f
             gravity = Gravity.CENTER
@@ -217,23 +228,32 @@ class ProActivity : AppCompatActivity() {
                 override fun onTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
                 override fun afterTextChanged(e: android.text.Editable?) {
                     if (busy || e == null) return
-                    val f = SabegCodes.format(e.toString())
+                    val f = SabegCodes.format(e.toString(), max)
                     if (f != e.toString()) { busy = true; e.replace(0, e.length, f); busy = false }
                 }
             })
         }
         val d = AlertDialog.Builder(this)
             .setTitle("🔑 Code d'activation")
-            .setMessage("Tape le code reçu pour activer ${getString(R.string.app_name)}.")
+            .setMessage((why?.let { it + "\n\n" } ?: "") + "Tapez le code reçu pour activer ${getString(R.string.app_name)}.")
             .setView(input)
             .setCancelable(false)
             .setPositiveButton("Activer", null)
             .setNegativeButton("Quitter") { _, _ -> finishAffinity() }
             .create()
+        activationDialog = d
         d.setOnShowListener {
             d.getButton(android.content.DialogInterface.BUTTON_POSITIVE).setOnClickListener {
                 val code = input.text.toString()
                 lifecycleScope.launch {
+                    if (timeCodes && TimeCodes.isTimeCode(SabegCodes.digits(code))) {
+                        val res = withContext(Dispatchers.IO) { activateTimeCode(SabegCodes.digits(code)) }
+                        if (res.first != null) { input.error = res.first; return@launch }
+                        d.dismiss()
+                        Toast.makeText(this@ProActivity, "✅ Activée jusqu'au ${res.second}", Toast.LENGTH_LONG).show()
+                        start()
+                        return@launch
+                    }
                     val h = withContext(Dispatchers.Default) { SabegCodes.check(code) }
                         // Version d'essai (debug, jamais publiée) : code fictif pour l'essai automatique sur Android.
                         ?: if (BuildConfig.DEBUG && SabegCodes.digits(code) == "000000000000") SabegCodes.HASHES.first() else null
@@ -251,6 +271,48 @@ class ProActivity : AppCompatActivity() {
             }
         }
         d.show()
+    }
+
+    /**
+     * Code à durée : vérifié avec l'heure d'Internet (pas celle de l'appareil, qu'on peut changer).
+     * Renvoie (raison du refus, null) ou (null, date de fin lisible).
+     */
+    private fun activateTimeCode(digits: String): Pair<String?, String> {
+        val c = TimeCodes.decode(digits) ?: return "Code faux" to ""
+        val net = TimeCodes.netTime() ?: return "Pas d'Internet : réessayez." to ""
+        store.clock.setNetTime(net)
+        val now = store.clock.now()
+        if (now < c.start - 3_600_000L) return "Ce code marche à partir du ${TimeCodes.dateText(c.start)}." to ""
+        if (now >= c.end) return "Ce code est terminé depuis le ${TimeCodes.dateText(c.end)}." to ""
+        val h = TimeCodes.PREFIX + digits
+        joinSeat(h)?.let { return it to "" }
+        store.codeHash = h
+        return null to TimeCodes.dateText(c.end)
+    }
+
+    private fun ended(c: TimeCodes.Code) =
+        if (store.clock.now() < c.start) "⏳ Votre code ${c.kind.label} marche à partir du ${TimeCodes.dateText(c.start)}."
+        else "⏳ Votre abonnement ${c.kind.label} est terminé (${TimeCodes.dateText(c.end)})."
+
+    /** Code à durée fini (ou date reculée) : lecture arrêtée, nouveau code demandé. */
+    private fun timeCodeEnded(): Boolean {
+        val c = store.timeCode() ?: return false
+        if (!store.expired()) return false
+        engine.stop()
+        askActivation(ended(c))
+        return true
+    }
+
+    /** À l'ouverture : heure d'Internet pour les codes à durée, et rappel 3 jours avant la fin. */
+    private fun checkTimeCode() {
+        if (store.timeCode() == null) return
+        lifecycleScope.launch {
+            withContext(Dispatchers.IO) { TimeCodes.netTime()?.let { store.clock.setNetTime(it) } }
+            if (isFinishing || timeCodeEnded()) return@launch
+            val c = store.timeCode() ?: return@launch
+            if (c.end - store.clock.now() < 3 * 24 * 3_600_000L)
+                Toast.makeText(this@ProActivity, "⏳ Abonnement jusqu'au ${TimeCodes.dateText(c.end)}", Toast.LENGTH_LONG).show()
+        }
     }
 
     /** Prend une des 5 places du code. Renvoie la raison du refus, ou null si c'est bon. */
@@ -274,6 +336,7 @@ class ProActivity : AppCompatActivity() {
     private val seatCheck = object : Runnable {
         override fun run() {
             handler.postDelayed(this, 30 * 60_000L)
+            if (timeCodeEnded()) return
             val h = store.codeHash
             if (!store.activated || (BuildConfig.DEBUG && h == SabegCodes.HASHES.first())) return
             if (System.currentTimeMillis() - store.seatDeclared < Seats.EVERY_MS) return
@@ -1345,7 +1408,8 @@ class ProActivity : AppCompatActivity() {
             due.forEach { store.setTried(it.id, now) }
             if (shown) DownloadNotice.progress(this@ProActivity, title, 0)
             // Petite mémoire (box) : moins de listes à la fois, sinon une très grosse liste ferme l'appli.
-            val atOnce = if (Runtime.getRuntime().maxMemory() < 400_000_000L) 2 else 6
+            val mem = Runtime.getRuntime().maxMemory()
+            val atOnce = if (mem < 300_000_000L) 1 else if (mem < 400_000_000L) 2 else 6
             for (chunk in due.chunked(atOnce)) {
               val results = chunk.map { p -> p to async(Dispatchers.IO) { runCatching { load(p).also { if (it.isNotEmpty()) store.saveCache(p.id, it) } } } }
               for ((p, job) in results) {
