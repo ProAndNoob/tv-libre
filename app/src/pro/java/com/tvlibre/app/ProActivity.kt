@@ -1502,7 +1502,8 @@ class ProActivity : AppCompatActivity() {
             val title = if (due.size == 1) due[0].name else "Chargement de ${due.size} listes"
             // Mise à jour automatique : en silence (pas de bandeau sur l'image). Bandeau seulement à la demande.
             val shown = force
-            due.forEach { store.setTried(it.id, now) }
+            // « Essayée » seulement quand son essai est fini : appli fermée en plein chargement, les listes
+            // pas encore faites sont reprises à la prochaine ouverture (avant : attente de 24 h).
             if (shown) DownloadNotice.progress(this@ProActivity, title, 0)
             // Petite mémoire (box) : moins de listes à la fois, sinon une très grosse liste ferme l'appli.
             val mem = Runtime.getRuntime().maxMemory()
@@ -1511,6 +1512,7 @@ class ProActivity : AppCompatActivity() {
               val results = chunk.map { p -> p to async(Dispatchers.IO) { runCatching { load(p).also { if (it.isNotEmpty()) store.saveCache(p.id, it) } } } }
               for ((p, job) in results) {
                 val r = job.await()
+                store.setTried(p.id, System.currentTimeMillis())
                 doneCount++
                 if (shown) DownloadNotice.progress(this@ProActivity, title, doneCount * 100 / due.size)
                 r.onSuccess { list ->
@@ -1563,6 +1565,8 @@ class ProActivity : AppCompatActivity() {
             loaded == 0L -> 6 * 3_600_000L // jamais chargée (fichier, lien en panne)
             else -> return false
         }
+        // Liste automatique jamais arrivée (connexion lente, coupure) : réessayée 30 min après, pas le lendemain.
+        if (p.autoHours > 0 && lists[p.id].isNullOrEmpty()) return now - last > 30 * 60_000L
         return now - last > maxOf(wait, if (lists[p.id].isNullOrEmpty()) 6 * 3_600_000L else 0L)
     }
 
