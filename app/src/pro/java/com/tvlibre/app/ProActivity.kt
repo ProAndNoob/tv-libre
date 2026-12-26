@@ -46,6 +46,8 @@ class ProActivity : AppCompatActivity() {
 
     companion object {
         const val EXTRA_OPEN = "open"
+        const val EXTRA_URL = "url"
+        const val EXTRA_NAME = "name"
         const val FAVS = "\u0001favoris"
         const val RECENTS = "\u0001recents"
         const val ALL = "\u0001toutes"
@@ -122,7 +124,7 @@ class ProActivity : AppCompatActivity() {
         }
     }
 
-    private val onEpg: () -> Unit = { channelAdapter.notifyDataSetChanged(); updateDetails(); updateInfo() }
+    private val onEpg: () -> Unit = { channelAdapter.notifyDataSetChanged(); updateDetails(); updateInfo(); eventsChanged() }
 
     // ---------- Démarrage ----------
 
@@ -149,6 +151,7 @@ class ProActivity : AppCompatActivity() {
         loadSaved()
         lifecycleScope.launch { EpgStore.loadSaved(applicationContext) }
         Recorder.armAll(this)
+        EventAlarms.arm(this)
         // Guide TV : « Enregistrer cette émission » dans le menu d'un programme.
         GuideHooks.extra = { act, c, p ->
             val now = System.currentTimeMillis()
@@ -194,9 +197,12 @@ class ProActivity : AppCompatActivity() {
             if (!isFinishing && store.addFreeLists(parseLists(text)) > 0) refreshPlaylists(force = false)
         }
         loadCinema()
+        if (store.eventAlerts) askNotifications()
+        eventsChanged()
         val last = prefs.lastChannel?.let { l -> all.firstOrNull { it.url == l.url } }
         when {
             intent.getStringExtra(EXTRA_OPEN) == "recordings" -> recordings()
+            intent.getStringExtra(EXTRA_OPEN) == "play" -> openFromAlert(intent)
             // Dernière chaîne restée noire la fois d'avant : la liste, pas un nouvel écran noir.
             store.startOnLast && last != null && store.lastPlayOk -> play(last)
             else -> showList()
@@ -367,6 +373,97 @@ class ProActivity : AppCompatActivity() {
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         if (intent.getStringExtra(EXTRA_OPEN) == "recordings") recordings()
+        else if (intent.getStringExtra(EXTRA_OPEN) == "play" && introFinished && store.activated) openFromAlert(intent)
+    }
+
+    // ---------- Matchs et grands événements beIN ----------
+
+    /** Android 13+ : autorisation des notifications (demandée une fois). */
+    private fun askNotifications() {
+        if (android.os.Build.VERSION.SDK_INT < 33) return
+        if (checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS) == android.content.pm.PackageManager.PERMISSION_GRANTED) return
+        if (store.notifAsked) return
+        store.notifAsked = true
+        requestPermissions(arrayOf(android.Manifest.permission.POST_NOTIFICATIONS), 5)
+    }
+
+    private var eventsShown = false
+    private var eventsJob: kotlinx.coroutines.Job? = null
+
+    /** Notification touchée : la chaîne du match. */
+    private fun openFromAlert(i: Intent) {
+        val url = i.getStringExtra(EXTRA_URL) ?: return
+        i.removeExtra(EXTRA_OPEN)
+        play(all.firstOrNull { it.url == url } ?: Channel(i.getStringExtra(EXTRA_NAME).orEmpty(), url))
+    }
+
+    /** Guide mis à jour : notifications programmées, et la fenêtre des matchs une fois à l'ouverture. */
+    private val eventsRun = Runnable { computeEvents() }
+
+    /** Le guide prévient souvent pendant son chargement : un seul calcul, 15 s après le dernier signal. */
+    private fun eventsChanged() {
+        handler.removeCallbacks(eventsRun)
+        handler.postDelayed(eventsRun, 15_000)
+    }
+
+    private fun computeEvents() {
+        val list = all
+        if (list.isEmpty() || Epg.data.isEmpty() || !introFinished || !store.activated) return
+        // Un calcul à la fois (des dizaines de milliers de chaînes) : on relance après.
+        // Ni pendant le chargement des listes (mémoire déjà très prise sur les petites box), ni deux calculs à la fois.
+        if (loading || eventsJob?.isActive == true) { eventsChanged(); return }
+        eventsJob = lifecycleScope.launch {
+            val now = System.currentTimeMillis()
+            val events = withContext(Dispatchers.Default) {
+                runCatching { BigEvents.find(list, { Epg.shifted(Epg.progs(it)) }, now, 72) }.getOrDefault(emptyList())
+            }
+            withContext(Dispatchers.IO) { EventAlarms.plan(applicationContext, events) }
+            if (!eventsShown && store.eventAlerts) {
+                val soon = events.filter { it.prog.start < now + 24 * 3_600_000L }
+                if (soon.isNotEmpty()) { eventsShown = true; showEvents(soon) }
+            }
+        }
+    }
+
+    private fun eventLine(e: BigEvents.Event, now: Long): String {
+        val icon = if (e.athletics) "🏃" else "⚽"
+        val time = if (e.live(now)) "🔴 EN DIRECT" else "${EpgText.day(e.prog.start)} ${EpgText.hm(e.prog.start)}"
+        return "$icon  $time   ${e.title}   ·  ${e.channel.name}"
+    }
+
+    /** Liste des matchs et grands événements beIN en direct et à venir (24 h). */
+    private fun showEvents(events: List<BigEvents.Event>) {
+        if (isFinishing) return
+        val now = System.currentTimeMillis()
+        val shown = events.take(40)
+        AlertDialog.Builder(this)
+            .setTitle("⚽ Matchs et grands événements beIN")
+            .setItems(shown.map { eventLine(it, now) }.toTypedArray()) { _, i ->
+                val e = shown[i]
+                if (e.live(System.currentTimeMillis())) play(e.channel)
+                else {
+                    val on = prefs.reminders.any { it.url == e.channel.url && it.start == e.prog.start }
+                    dialog(e.title, listOf(
+                        "▶ Regarder ${e.channel.name}" to { play(e.channel) },
+                        (if (on) "🔕 Retirer le rappel" else "🔔 Me le rappeler au début") to { toggleReminder(e.channel, e.prog) },
+                    ))
+                }
+            }
+            .setNegativeButton("Fermer", null)
+            .show()
+    }
+
+    /** Menu « Matchs beIN » : calcul tout de suite, même si la fenêtre a déjà été montrée. */
+    private fun eventsNow() {
+        val list = all
+        lifecycleScope.launch {
+            val now = System.currentTimeMillis()
+            val events = withContext(Dispatchers.Default) {
+                runCatching { BigEvents.find(list, { Epg.shifted(Epg.progs(it)) }, now, 24) }.getOrDefault(emptyList())
+            }
+            if (events.isEmpty()) Toast.makeText(this@ProActivity, "Aucun match beIN trouvé dans le guide pour les prochaines 24 h", Toast.LENGTH_LONG).show()
+            else showEvents(events)
+        }
     }
 
     override fun onDestroy() {
@@ -2327,6 +2424,15 @@ class ProActivity : AppCompatActivity() {
         ) }),
         ProSettings.Section(R.drawable.ic_s_guide, "Guide TV", ProSettings.Page("Guide TV") { listOf(
             ProSettings.Entry(R.drawable.ic_s_update, "Mettre à jour le guide maintenant") { refreshEpg(true); Toast.makeText(this, "Mise à jour du guide…", Toast.LENGTH_SHORT).show() },
+            ProSettings.Entry(R.drawable.ic_s_guide, "⚽ Voir les matchs beIN (24 h)") { eventsNow() },
+            ProSettings.Entry(R.drawable.ic_s_timer, "Alertes matchs et grands événements beIN", toggle = store.eventAlerts) {
+                store.eventAlerts = !store.eventAlerts
+                if (store.eventAlerts) askNotifications()
+                eventsChanged(); settingsPanel.refresh()
+            },
+            ProSettings.Entry(R.drawable.ic_s_timer, "Notification avant le match", "${store.eventLead} min") {
+                dialog("Prévenir avant le début", listOf(5, 10, 15, 30, 60).map { m -> "$m min" to { store.eventLead = m; EventAlarms.arm(this); settingsPanel.refresh() } })
+            },
         ) + (if (BuildConfig.LOCKED) emptyList() else listOf(
             ProSettings.Entry(R.drawable.ic_s_add, "Ajouter un lien de guide (XMLTV)") { askText("Lien XMLTV (.xml ou .xml.gz)", "") { if (it.startsWith("http")) { prefs.epgUrls = prefs.epgUrls + it; refreshEpg(true) } } },
             ProSettings.Entry(R.drawable.ic_s_delete, "Retirer un lien de guide", "${prefs.epgUrls.size} lien(s)") {
