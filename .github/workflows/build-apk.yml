@@ -224,6 +224,17 @@ jobs:
           echo "::notice title=Son::$son"
           if echo "$son" | grep -q "Son coupé" && echo "$son" | grep -qE "[0-9]+ %"; then echo "::notice title=Son::muet et volume affichés"; else echo "::error title=Son::barre non affichée ($son)"; fail=1; fi
           vivant "son et volume" || fail=1
+          # Menu d'une chaîne (bleu, animé) : ouvert avec Menu, une ligne plus bas, photographié.
+          sleep 3
+          adb shell input keyevent KEYCODE_MENU
+          sleep 2
+          adb shell input keyevent KEYCODE_DPAD_DOWN
+          sleep 1
+          adb exec-out screencap -p > "ecran-menu-chaine.png" || true
+          vivant "menu de la chaîne" || fail=1
+          echo "=== MENU-PNG-DEBUT ==="; base64 -w 100 ecran-menu-chaine.png 2>/dev/null; echo "=== MENU-PNG-FIN ==="
+          adb shell input keyevent KEYCODE_BACK
+          sleep 1
           adb shell am force-stop com.tvlibre.player
           adb logcat -b all -c
           adb shell monkey -p com.tvlibre.player -c android.intent.category.LAUNCHER 1 >/dev/null 2>&1

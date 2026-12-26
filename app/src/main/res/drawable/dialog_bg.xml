@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Fond bleu des menus et fenêtres (plus de gris), même bleu que l'écran derrière. -->
+<inset xmlns:android="http://schemas.android.com/apk/res/android"
+    android:insetLeft="16dp" android:insetRight="16dp"
+    android:insetTop="16dp" android:insetBottom="16dp">
+    <shape android:shape="rectangle">
+        <gradient android:angle="270" android:startColor="#FF1B3C78" android:centerColor="#FF163060" android:endColor="#FF0E2142" />
+        <corners android:radius="16dp" />
+        <stroke android:width="2dp" android:color="#FF5AA9FF" />
+    </shape>
+</inset>
