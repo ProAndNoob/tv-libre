@@ -60,7 +60,8 @@ class ProActivity : AppCompatActivity() {
             "Chaînes en arabe|https://iptv-org.github.io/iptv/languages/ara.m3u\n" +
             "Sport|https://iptv-org.github.io/iptv/categories/sports.m3u"
         /** Listes ajoutées toutes seules chez tout le monde (fichier du dépôt : d'autres arrivent sans mise à jour). */
-        const val AUTO_URL = "https://raw.githubusercontent.com/ProAndNoob/tv-libre/main/playlists/automatique.txt"
+        /** var : les tests la remplacent (pas d'Internet). */
+        @JvmStatic var autoUrl = "https://raw.githubusercontent.com/ProAndNoob/tv-libre/main/playlists/automatique.txt"
         private const val IPTV_ORG = "https://iptv-org.github.io/iptv/"
         /** Sans Internet vers GitHub : les mêmes listes (arabe, français, anglais, kabyle, sport). */
         val AUTO_FALLBACK = listOf(
@@ -184,7 +185,7 @@ class ProActivity : AppCompatActivity() {
         store.addFreeLists(AUTO_FALLBACK)
         importAll(silent = true)
         lifecycleScope.launch {
-            val text = withContext(Dispatchers.IO) { runCatching { Loader.download(AUTO_URL) }.getOrNull() } ?: return@launch
+            val text = withContext(Dispatchers.IO) { runCatching { Loader.download(autoUrl) }.getOrNull() } ?: return@launch
             if (!isFinishing && store.addFreeLists(parseLists(text)) > 0) refreshPlaylists(force = false)
         }
         loadCinema()
