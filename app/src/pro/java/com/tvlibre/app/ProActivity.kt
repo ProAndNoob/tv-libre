@@ -703,6 +703,7 @@ class ProActivity : AppCompatActivity() {
     }
 
     private fun hideList() {
+        if (moving != null) cancelMove()
         handler.removeCallbacks(pendingPreview)
         if (previewing) playing?.let { prefs.addRecent(it.url) }
         previewing = false
@@ -768,6 +769,8 @@ class ProActivity : AppCompatActivity() {
             return super.dispatchKeyEvent(event)
         }
         // Favori pris : ▲▼ le déplacent, OK / Retour le déposent, ► dépose et ouvre le menu.
+        // Liste fermée ou autre groupe : plus rien à déplacer.
+        if (moving != null && (listPanel.visibility != View.VISIBLE || channelAdapter.rows.none { it.url == moving?.url })) cancelMove()
         moving?.let { c ->
             // OK tenu (appui long) : la box répète la touche, on ne dépose pas tout de suite.
             if (event.repeatCount > 0 && k != KeyEvent.KEYCODE_DPAD_UP && k != KeyEvent.KEYCODE_DPAD_DOWN) return true
@@ -1147,6 +1150,7 @@ class ProActivity : AppCompatActivity() {
             askPin { unlocked = true; selectGroup(g, focusChannels) }
             return
         }
+        if (moving != null && g != group) cancelMove()
         group = g
         previewArmed = false
         store.lastGroup = g
@@ -1683,11 +1687,19 @@ class ProActivity : AppCompatActivity() {
         val c = moving ?: return
         val rows = channelAdapter.rows
         val from = rows.indexOfFirst { it.url == c.url }
+        if (rows.isEmpty()) return
         val target = to.coerceIn(0, rows.size - 1)
         if (from < 0 || target == from) return
         channelAdapter.rows = FavFolders.move(rows, from, target)
         channelList.setSelection(target)
         groupTitle.text = "${label(group)}  ·  ↕ ${target + 1} / ${rows.size}"
+    }
+
+    /** Lâche la chaîne sans rien changer. */
+    private fun cancelMove() {
+        moving = null
+        channelAdapter.movingUrl = null
+        channelAdapter.notifyDataSetChanged()
     }
 
     /** Dépose la chaîne à sa nouvelle place et garde cet ordre. */
