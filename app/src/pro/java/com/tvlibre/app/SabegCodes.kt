@@ -29,7 +29,7 @@ object SabegCodes {
     fun knownHash(h: String) = h in HASHES
 
     /** Mettre en forme pendant la saisie : 1234-5678-9012. */
-    fun format(code: String): String = digits(code).take(12).chunked(4).joinToString("-")
+    fun format(code: String, max: Int = 12): String = digits(code).take(max).chunked(4).joinToString("-")
 
     /** Codes de l'appli installée : SABEG IPTV ou Mondiva IPTV Pro (listes séparées). */
     internal val HASHES: HashSet<String> by lazy { if (BuildConfig.RELEASE_TAG == "mondiva") MondivaCodes.HASHES else SABEG_HASHES }
