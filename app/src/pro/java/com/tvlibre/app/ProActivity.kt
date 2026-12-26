@@ -53,7 +53,6 @@ class ProActivity : AppCompatActivity() {
         const val SEARCH = "\u0001recherche"
         /** Dossiers des favoris (sous « Favoris ») : « \u0001fav:fr », « \u0001fav:sport »… */
         const val FAV_DIR = "\u0001fav:"
-        val FAV_DIRS = FavFolders.Folder.values().map { FAV_DIR + it.key }
         private const val RELEASE = "https://github.com/ProAndNoob/tv-libre/releases/download/" + BuildConfig.RELEASE_TAG
         const val UPDATE_VERSION_URL = "$RELEASE/version.txt"
         const val UPDATE_APK_URL = "$RELEASE/" + BuildConfig.APK_NAME
@@ -1045,12 +1044,12 @@ class ProActivity : AppCompatActivity() {
         // Favori ou chaîne récente qui est un doublon masqué : on montre la chaîne gardée.
         for ((dup, kept) in dupOf) byU[kept]?.let { byU.putIfAbsent(dup, it) }
         // En bas : Cinéma français, Cinéma anglais, Séries, Reportages.
-        val groups = listOf(SEARCH, ALL, FAVS) + FAV_DIRS + RECENTS + visible + ProCinema.KEYS
+        val groups = listOf(SEARCH, ALL, FAVS, RECENTS) + visible + ProCinema.KEYS
         return Built(all, numbers, groups, byG, byU, liveNames, backups)
     }
 
     private fun applyBuilt(b: Built) {
-        all = b.all; numbers = b.numbers; groups = b.groups; byGroup = b.byGroup; byUrl = b.byUrl; liveGroups = b.liveGroups; backups = b.backups
+        all = b.all; numbers = b.numbers; groups = withFavDirs(b.groups); byGroup = b.byGroup; byUrl = b.byUrl; liveGroups = b.liveGroups; backups = b.backups
         if (BuildConfig.DEBUG) android.util.Log.i("MtoussaGroupes", "${all.size} en direct ; " + groups.drop(4).take(40).joinToString(" ¦ "))
         favs = prefs.favorites
         Current.channels = all
@@ -1079,7 +1078,7 @@ class ProActivity : AppCompatActivity() {
     private fun channelsOf(g: String): List<Channel> = when (g) {
         ALL -> all
         FAVS -> favChannels()
-        in FAV_DIRS -> favChannels().filter { folderOf(it).key == g.removePrefix(FAV_DIR) }
+        in favDirs() -> favChannels().filter { folderOf(it) == g.removePrefix(FAV_DIR) }
         RECENTS -> prefs.recents.mapNotNull { byUrl[it] ?: cinemaByUrl[it] }.distinctBy { it.url }
         SEARCH -> emptyList()
         in ProCinema.KEYS -> cinemaOf(g)
@@ -1093,22 +1092,45 @@ class ProActivity : AppCompatActivity() {
     }
 
     /** Dossier d'un favori : celui choisi, sinon celui qui convient. */
-    private fun folderOf(c: Channel): FavFolders.Folder = FavFolders.Folder.of(store.favFolders[c.url]) ?: FavFolders.guess(c)
+    private fun folderOf(c: Channel): String = store.favFolders[c.url]?.takeIf { it in favKeys() } ?: bestFolder(c)
 
-    private fun isFavGroup(g: String) = g == FAVS || g in FAV_DIRS
+    /** Dossiers : Français, Arabe, Sport, Cinéma, puis les listes écrites par l'utilisateur (Kids, Docu…). */
+    private fun favKeys(): List<String> = FavFolders.Folder.values().map { it.key } + store.favNames.keys.filter(FavFolders::isCustom)
+    private fun favDirs(): List<String> = favKeys().map { FAV_DIR + it }
+    private fun favLabel(key: String): String = store.favNames[key] ?: FavFolders.Folder.of(key)?.label ?: key
+    private fun favIcon(key: String): String = FavFolders.Folder.of(key)?.icon ?: "📁"
+
+    /** Dossiers des favoris rangés juste sous « Favoris » (arborescence). */
+    private fun withFavDirs(gs: List<String>): List<String> {
+        val base = gs.filter { !it.startsWith(FAV_DIR) }
+        val i = base.indexOf(FAVS)
+        return if (i < 0) base else base.take(i + 1) + favDirs() + base.drop(i + 1)
+    }
+
+    /** Dossier conseillé : une liste écrite qui va avec la chaîne (Kids, Docu…), sinon Français, Arabe, Sport, Cinéma. */
+    private fun bestFolder(c: Channel): String {
+        val none = ProGroups.genre("")
+        val g = ProGroups.genre(c.group).takeIf { it != none } ?: ProGroups.genre(c.name)
+        if (g in 5 until none) store.favNames.filterKeys(FavFolders::isCustom).entries
+            .firstOrNull { ProGroups.genre(it.value) == g }?.let { return it.key }
+        return FavFolders.guess(c).key
+    }
+
+    private fun isFavGroup(g: String) = g == FAVS || g.startsWith(FAV_DIR)
     /** Groupes de l'appli (pas ceux des playlists). */
     private fun isSpecial(g: String) = g == ALL || g == RECENTS || g == SEARCH || isFavGroup(g)
 
     private fun label(g: String) = when (g) {
         ALL -> "Toutes les chaînes"; FAVS -> "Favoris"; RECENTS -> "Récents"; SEARCH -> "Rechercher"
-        in FAV_DIRS -> FavFolders.Folder.of(g.removePrefix(FAV_DIR))!!.label
+        in favDirs() -> favLabel(g.removePrefix(FAV_DIR))
         else -> ProCinema.shelf(g)?.label ?: g
     }
 
     private fun icon(g: String) = when (g) {
         ALL -> "📺"; FAVS -> "★"; RECENTS -> "🕘"; SEARCH -> "🔍"
         // Arborescence : les dossiers sous « Favoris ».
-        in FAV_DIRS -> if (g == FAV_DIRS.last()) "  └" else "  ├" in ProCinema.KEYS -> ProCinema.shelf(g)!!.icon; else -> if (isLockedGroup(g)) "🔒" else if (sportWord.containsMatchIn(g)) "⚽" else "▸"
+        in favDirs() -> if (g == favDirs().last()) "  └" else "  ├"
+        in ProCinema.KEYS -> ProCinema.shelf(g)!!.icon; else -> if (isLockedGroup(g)) "🔒" else if (sportWord.containsMatchIn(g)) "⚽" else "▸"
     }
 
     private fun showGroups() {
@@ -1444,7 +1466,7 @@ class ProActivity : AppCompatActivity() {
         items += "▶ Regarder" to { play(c) }
         if (fav) {
             items += "↕ Déplacer dans les favoris" to { moveFavorite(c) }
-            items += "📁 Changer de dossier (${folderOf(c).label})" to { pickFolder(c) }
+            items += "📁 Changer de liste (${favLabel(folderOf(c))})" to { pickFolder(c) }
             items += "☆ Retirer des favoris" to { removeFavorite(c) }
         } else items += "★ Ajouter aux favoris" to { pickFolder(c) }
         items += "📅 Guide de la chaîne" to { openGuide(c.url) }
@@ -1541,7 +1563,9 @@ class ProActivity : AppCompatActivity() {
             dialog(label(g), listOf(
                 "↕ Ranger : déplacer une chaîne" to { (channelsOf(g).getOrNull(if (g == group) channelList.selectedItemPosition else 0) ?: channelsOf(g).firstOrNull())?.let { c -> if (g != group) selectGroup(g, focusChannels = true); moveFavorite(c) } ?: Unit },
                 "📅 Guide des favoris" to { group = g; openGuide() },
-            ))
+            ) + (if (g == FAVS) listOf("✏ Nouvelle liste (écrire son nom)" to { writeFavName(null) })
+                else listOf("✏ Renommer la liste" to { writeFavName(g.removePrefix(FAV_DIR)) }) +
+                    (if (FavFolders.isCustom(g.removePrefix(FAV_DIR))) listOf("🗑 Supprimer la liste" to { deleteFavList(g.removePrefix(FAV_DIR)) }) else emptyList())))
             return
         }
         val locked = isLockedGroup(g)
@@ -1572,20 +1596,56 @@ class ProActivity : AppCompatActivity() {
      */
     private fun pickFolder(c: Channel) {
         val already = c.url in favs
-        val best = if (already) folderOf(c) else FavFolders.guess(c)
-        val order = listOf(best) + FavFolders.Folder.values().filter { it != best }
-        dialog(if (already) "📁 ${c.name} : quel dossier ?" else "★ ${c.name} : dans quel favori ?", order.map { f ->
-            "${f.icon}  ${f.label}" + (if (f == best) (if (already) "  (actuel)" else "  (conseillé)") else "") to {
-                if (!already) {
-                    prefs.favorites = prefs.favorites + c.url
-                    favs = prefs.favorites
-                    store.favOrder = store.favOrder - c.url + c.url
-                }
-                store.favFolders = store.favFolders + (c.url to f.key)
-                refreshGroupsKeep()
-                Toast.makeText(this, "★ ${c.name} → Favoris > ${f.label}", Toast.LENGTH_SHORT).show()
+        val best = if (already) folderOf(c) else bestFolder(c)
+        val order = listOf(best) + favKeys().filter { it != best }
+        fun put(key: String) {
+            if (!already) {
+                prefs.favorites = prefs.favorites + c.url
+                favs = prefs.favorites
+                store.favOrder = store.favOrder - c.url + c.url
             }
-        })
+            store.favFolders = store.favFolders + (c.url to key)
+            refreshGroupsKeep()
+            Toast.makeText(this, "★ ${c.name} → Favoris > ${favLabel(key)}", Toast.LENGTH_SHORT).show()
+        }
+        dialog(if (already) "📁 ${c.name} : quelle liste ?" else "★ ${c.name} : dans quelle liste ?", order.map { k ->
+            "${favIcon(k)}  ${favLabel(k)}" + (if (k == best) (if (already) "  (actuelle)" else "  (conseillée)") else "") to { put(k) }
+        } + ("✏  Nouvelle liste (écrire son nom)…" to { writeFavName(null) { put(it) } }))
+    }
+
+    /**
+     * Écrire le nom d'une liste de favoris : nouvelle liste (Kids, Docu…) si [key] est null,
+     * sinon nouveau nom de cette liste. [done] reçoit la clé de la liste.
+     */
+    private fun writeFavName(key: String?, done: (String) -> Unit = {}) {
+        val input = EditText(this).apply {
+            setSingleLine(); hint = "Kids, Docu, Coran, Infos…"
+            if (key != null) { setText(favLabel(key)); selectAll() }
+        }
+        AlertDialog.Builder(this)
+            .setTitle(if (key == null) "✏ Nom de la nouvelle liste" else "✏ Renommer la liste")
+            .setView(input)
+            .setPositiveButton(R.string.ok) { _, _ ->
+                val name = input.text.toString().trim().take(40)
+                if (name.isEmpty()) return@setPositiveButton
+                val k = key ?: store.favNames.entries.firstOrNull { FavFolders.isCustom(it.key) && it.value.equals(name, ignoreCase = true) }?.key
+                    ?: FavFolders.newKey(store.favNames)
+                store.favNames = store.favNames + (k to name)
+                groups = withFavDirs(groups)
+                showGroups()
+                done(k)
+            }
+            .setNegativeButton(R.string.cancel, null).show()
+        input.requestFocus()
+    }
+
+    /** Supprimer une liste écrite : ses chaînes restent favorites et vont dans le dossier qui convient. */
+    private fun deleteFavList(key: String) {
+        store.favNames = store.favNames - key
+        store.favFolders = store.favFolders.filterValues { it != key }
+        groups = withFavDirs(groups)
+        if (group == FAV_DIR + key) group = FAVS
+        showGroups()
     }
 
     private fun removeFavorite(c: Channel) {
@@ -1606,7 +1666,7 @@ class ProActivity : AppCompatActivity() {
     private fun moveFavorite(c: Channel) {
         if (c.url !in favs) return
         if (listPanel.visibility != View.VISIBLE) showList()
-        if (!isFavGroup(group) || channelsOf(group).none { it.url == c.url }) selectGroup(FAV_DIR + folderOf(c).key, focusChannels = true)
+        if (!isFavGroup(group) || channelsOf(group).none { it.url == c.url }) selectGroup(FAV_DIR + folderOf(c), focusChannels = true)
         val i = channelAdapter.rows.indexOfFirst { it.url == c.url }
         if (i < 0) return
         moving = c; movedByFinger = false
@@ -1836,7 +1896,7 @@ class ProActivity : AppCompatActivity() {
         hideMenu(); hideList()
         if (all.isEmpty()) { showMessage("Aucune chaîne pour le guide.", 3000); return }
         Current.channels = all
-        val cat = when (group) { ALL -> GuideActivity.ALL; FAVS, in FAV_DIRS -> GuideActivity.FAVS; RECENTS -> GuideActivity.RECENTS; else -> group }
+        val cat = when (group) { ALL -> GuideActivity.ALL; FAVS, in favDirs() -> GuideActivity.FAVS; RECENTS -> GuideActivity.RECENTS; else -> group }
         engine.stop(); resumeOnReturn = true
         GuideActivity.open(this, cat, url ?: playing?.url)
     }
@@ -2451,6 +2511,7 @@ class ProActivity : AppCompatActivity() {
         hiddenGroups = store.hiddenGroups, groupOrder = store.groupOrder,
         removed = store.syncRemoved + store.removedUrls.map { ChannelSync.hash(it) },
         favFolders = store.favFolders,
+        favNames = store.favNames,
     )
 
     private fun applySync(st: ChannelSync.State) {
@@ -2458,6 +2519,7 @@ class ProActivity : AppCompatActivity() {
         store.favOrder = st.favOrder
         // Un appareil encore à l'ancienne version n'envoie pas les dossiers : on garde les nôtres.
         if (st.favFolders.isNotEmpty()) store.favFolders = st.favFolders
+        if (st.favNames.isNotEmpty()) store.favNames = st.favNames
         prefs.hidden = st.hidden
         prefs.deleted = st.deleted
         store.hiddenGroups = st.hiddenGroups

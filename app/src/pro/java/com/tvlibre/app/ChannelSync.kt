@@ -26,6 +26,8 @@ object ChannelSync {
         val removed: Set<String>,
         /** Dossier de chaque favori (adresse → fr, ar, sport, cinema). */
         val favFolders: Map<String, String> = emptyMap(),
+        /** Listes de favoris écrites par l'utilisateur : clé → nom. */
+        val favNames: Map<String, String> = emptyMap(),
     )
 
     fun hash(url: String): String =
@@ -45,6 +47,7 @@ object ChannelSync {
         s.groupOrder.forEach { appendLine("grouporder\t${clean(it)}") }
         s.removed.forEach { appendLine("removed\t${clean(it)}") }
         s.favFolders.forEach { (url, k) -> appendLine("favdir\t${clean(k)}\t${clean(url)}") }
+        s.favNames.forEach { (k, n) -> appendLine("favname\t${clean(k)}\t${clean(n)}") }
     }
 
     fun decode(text: String): State? {
@@ -64,6 +67,7 @@ object ChannelSync {
             all("hidegroup").toSet(), all("grouporder"),
             all("removed").filter { Regex("^[0-9a-f]{32}$").matches(it) }.toSet(),
             FavFolders.decode(all("favdir").joinToString("\n")),
+            FavFolders.decodeNames(all("favname").joinToString("\n")),
         )
     }
 

@@ -43,4 +43,14 @@ class FavFoldersTest {
     @Test fun orderChosenThenArrival() {
         assertEquals(listOf("b", "a", "c"), FavFolders.ordered(listOf("a", "b", "c"), listOf("b", "z")))
     }
+
+    @Test fun listsWrittenByUser() {
+        val names = mapOf("u1" to "Kids", "fr" to "Mes chaînes FR")
+        assertEquals("u2", FavFolders.newKey(names))
+        assertEquals(names, FavFolders.decodeNames(FavFolders.encodeNames(names + ("bad" to "x"))))
+        assertEquals(mapOf("http://k" to "u1"), FavFolders.decode(FavFolders.encode(mapOf("http://k" to "u1"))))
+        // « Kids » et « Docu » reconnus comme genres (la chaîne pour enfants est proposée dans Kids).
+        assertEquals(ProGroups.genre("FR | Jeunesse"), ProGroups.genre("Kids"))
+        assertEquals(ProGroups.genre("Discovery"), ProGroups.genre("Docu"))
+    }
 }

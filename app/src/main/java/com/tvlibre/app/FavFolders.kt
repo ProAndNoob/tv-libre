@@ -18,6 +18,28 @@ object FavFolders {
         }
     }
 
+    private val customKey = Regex("""u\d{1,9}""")
+
+    /** Liste écrite par l'utilisateur (clé « u1 », « u2 »…). */
+    fun isCustom(key: String) = customKey.matches(key)
+    fun isValid(key: String) = Folder.of(key) != null || isCustom(key)
+
+    /** Clé libre pour une nouvelle liste. */
+    fun newKey(names: Map<String, String>): String =
+        "u" + ((names.keys.filter(::isCustom).maxOfOrNull { it.drop(1).toLong() } ?: 0L) + 1)
+
+    /** Noms écrits par l'utilisateur (listes à lui, ou nouveau nom d'un dossier) : clé → nom. */
+    fun decodeNames(text: String): Map<String, String> =
+        text.lineSequence().mapNotNull { l ->
+            val i = l.indexOf('\t')
+            if (i <= 0) null else l.substring(0, i).takeIf(::isValid)?.let { it to l.substring(i + 1).trim() }
+        }.filter { it.second.isNotEmpty() }.toMap()
+
+    fun encodeNames(m: Map<String, String>): String =
+        m.entries.filter { isValid(it.key) && it.value.isNotBlank() }.joinToString("\n") { "${it.key}\t${clean(it.value)}" }
+
+    private fun clean(s: String) = s.replace('\n', ' ').replace('\t', ' ').trim().take(40)
+
     private val sportWord = Regex("""(?i)(\bsports?\b|\bbein\b|football|\bfoot\b|\bssc\b|al\s?kass|alkass|رياض|كرة)""")
     private val arabicScript = Regex("""[\u0600-\u06FF]""")
 
@@ -39,11 +61,11 @@ object FavFolders {
     fun decode(text: String): Map<String, String> =
         text.lineSequence().mapNotNull { l ->
             val i = l.indexOf('\t')
-            if (i <= 0) null else Folder.of(l.substring(0, i))?.let { l.substring(i + 1) to it.key }
+            if (i <= 0) null else l.substring(0, i).takeIf(::isValid)?.let { l.substring(i + 1) to it }
         }.toMap()
 
     fun encode(m: Map<String, String>): String =
-        m.entries.filter { Folder.of(it.value) != null && '\n' !in it.key }.joinToString("\n") { "${it.value}\t${it.key}" }
+        m.entries.filter { isValid(it.value) && '\n' !in it.key }.joinToString("\n") { "${it.value}\t${it.key}" }
 
     /** Ordre de tous les favoris : celui choisi d'abord, puis les autres dans leur ordre d'arrivée. */
     fun ordered(favorites: Collection<String>, order: List<String>): List<String> {
