@@ -437,4 +437,25 @@ class ProStore(private val ctx: Context) {
     var schedules: List<Recorder.Job>
         get() = Recorder.decode(sp.getString("schedules", "").orEmpty())
         set(v) = sp.edit().putString("schedules", Recorder.encode(v)).apply()
+
+    // ---------- Grands événements beIN ----------
+
+    /** Matchs et grands événements beIN : fenêtre à l'ouverture et notification avant le début. */
+    var eventAlerts: Boolean
+        get() = sp.getBoolean("eventAlerts", true)
+        set(v) = sp.edit().putBoolean("eventAlerts", v).apply()
+
+    var notifAsked: Boolean
+        get() = sp.getBoolean("notifAsked", false)
+        set(v) = sp.edit().putBoolean("notifAsked", v).apply()
+
+    /** Minutes avant le début pour la notification. */
+    var eventLead: Int
+        get() = sp.getInt("eventLead", 15)
+        set(v) = sp.edit().putInt("eventLead", v).apply()
+
+    /** Événements dont la notification est programmée (titre, chaîne, adresse, début). */
+    var eventAlarms: List<EventAlarms.Item>
+        get() = EventAlarms.decode(sp.getString("eventAlarms", "").orEmpty())
+        set(v) = sp.edit().putString("eventAlarms", EventAlarms.encode(v)).apply()
 }
