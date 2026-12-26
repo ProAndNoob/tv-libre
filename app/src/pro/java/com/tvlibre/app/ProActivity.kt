@@ -59,6 +59,21 @@ class ProActivity : AppCompatActivity() {
             "France|https://iptv-org.github.io/iptv/countries/fr.m3u\n" +
             "Chaînes en arabe|https://iptv-org.github.io/iptv/languages/ara.m3u\n" +
             "Sport|https://iptv-org.github.io/iptv/categories/sports.m3u"
+        /** Listes ajoutées toutes seules chez tout le monde (fichier du dépôt : d'autres arrivent sans mise à jour). */
+        const val AUTO_URL = "https://raw.githubusercontent.com/ProAndNoob/tv-libre/main/playlists/automatique.txt"
+        private const val IPTV_ORG = "https://iptv-org.github.io/iptv/"
+        /** Sans Internet vers GitHub : les mêmes listes (arabe, français, anglais, kabyle, sport). */
+        val AUTO_FALLBACK = listOf(
+            "Algérie" to "countries/dz", "France" to "countries/fr", "Maroc" to "countries/ma", "Tunisie" to "countries/tn",
+            "Arabie saoudite" to "countries/sa", "Émirats" to "countries/ae", "Qatar" to "countries/qa", "Égypte" to "countries/eg",
+            "Liban" to "countries/lb", "Royaume-Uni" to "countries/uk", "Chaînes en arabe" to "languages/ara",
+            "Chaînes en français" to "languages/fra", "Chaînes en anglais" to "languages/eng", "Chaînes en kabyle" to "languages/kab",
+            "Chaînes en tamazight" to "languages/tzm", "Sport" to "categories/sports",
+        ).map { (n, p) -> n to "$IPTV_ORG$p.m3u" }
+
+        fun parseLists(text: String): List<Pair<String, String>> = text.lines().map { it.trim() }
+            .filter { it.isNotEmpty() && !it.startsWith("#") && '|' in it }
+            .map { it.substringBefore('|').trim() to it.substringAfter('|').trim() }
     }
 
     private lateinit var store: ProStore
@@ -167,7 +182,13 @@ class ProActivity : AppCompatActivity() {
         // Mondiva : seulement les listes fournies ; téléphone et box gérés ensemble.
         if (BuildConfig.LOCKED) { store.purgeForeign(); handler.removeCallbacks(syncLoop); handler.postDelayed(syncLoop, 5_000) }
         // Tout ce que j'ai dans TV Libre (serveurs, Xtream, playlists, mes liens) arrive tout seul.
+        // Toutes les chaînes gratuites pour tout le monde (pas seulement la liste intégrée).
+        store.addFreeLists(AUTO_FALLBACK)
         importAll(silent = true)
+        lifecycleScope.launch {
+            val text = withContext(Dispatchers.IO) { runCatching { Loader.download(AUTO_URL) }.getOrNull() } ?: return@launch
+            if (!isFinishing && store.addFreeLists(parseLists(text)) > 0) refreshPlaylists(force = false)
+        }
         loadCinema()
         val last = prefs.lastChannel?.let { l -> all.firstOrNull { it.url == l.url } }
         when {

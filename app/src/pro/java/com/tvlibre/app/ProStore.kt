@@ -123,6 +123,27 @@ class ProStore(private val ctx: Context) {
         )
     )
 
+    /**
+     * Listes gratuites ajoutées toutes seules (installation neuve comme mise à jour) : chaque
+     * adresse une seule fois. Une liste effacée par l'utilisateur ne revient jamais, rien n'est
+     * retiré. Renvoie le nombre de listes ajoutées.
+     */
+    @Synchronized fun addFreeLists(entries: List<Pair<String, String>>): Int {
+        val offered = sp.getStringSet("autoOffered", emptySet())!!.toSet()
+        val have = playlists.map { it.url }.toSet()
+        val removed = syncRemoved
+        val fresh = entries.filter { (n, u) ->
+            u.startsWith("http") && u !in offered && u !in have && u !in removedUrls &&
+                ChannelSync.hash(u) !in removed && !Playlists.isAdultText(n) && !Playlists.isAdultUrl(u)
+        }.distinctBy { it.second }
+        if (fresh.isNotEmpty()) {
+            val base = newId()
+            playlists = playlists + fresh.mapIndexed { i, (n, u) -> Playlist(CATALOGUE_PREFIX + base + "a" + i, n, u, autoHours = 24) }
+        }
+        sp.edit().putStringSet("autoOffered", offered + entries.map { it.second }).apply()
+        return fresh.size
+    }
+
     fun newId(): String = "p" + System.currentTimeMillis().toString(36)
 
     @Synchronized fun add(p: Playlist) {
