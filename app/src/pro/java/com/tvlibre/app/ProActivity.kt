@@ -10,6 +10,7 @@ import android.os.Looper
 import android.text.InputType
 import android.view.Gravity
 import android.view.KeyEvent
+import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
 import android.view.WindowManager
@@ -50,6 +51,9 @@ class ProActivity : AppCompatActivity() {
         const val RECENTS = "\u0001recents"
         const val ALL = "\u0001toutes"
         const val SEARCH = "\u0001recherche"
+        /** Dossiers des favoris (sous « Favoris ») : « \u0001fav:fr », « \u0001fav:sport »… */
+        const val FAV_DIR = "\u0001fav:"
+        val FAV_DIRS = FavFolders.Folder.values().map { FAV_DIR + it.key }
         private const val RELEASE = "https://github.com/ProAndNoob/tv-libre/releases/download/" + BuildConfig.RELEASE_TAG
         const val UPDATE_VERSION_URL = "$RELEASE/version.txt"
         const val UPDATE_APK_URL = "$RELEASE/" + BuildConfig.APK_NAME
@@ -609,10 +613,13 @@ class ProActivity : AppCompatActivity() {
                         .setPositiveButton("▶ Regarder") { _, _ -> play(c) }
                         .setNeutralButton("🗑 Supprimer ce lien") { _, _ -> ProCinemaUser.remove(store.dir, c.url); applyCinema(null) }
                         .setNegativeButton(R.string.cancel, null).show()
+                // Favoris : appuyer longtemps prend la chaîne pour la déplacer (doigt ou ▲▼, puis lâcher / OK).
+                isFavGroup(group) -> moveFavorite(c)
                 else -> channelMenu(c)
             }
             true
         }
+        channelList.setOnTouchListener { _, e -> onMoveTouch(e) }
     }
 
     private var pendingGroup = Runnable {}
@@ -760,6 +767,21 @@ class ProActivity : AppCompatActivity() {
         if (settingsPanel.isShown) {
             if (k == KeyEvent.KEYCODE_MENU) { settingsPanel.hide(); return true }
             return super.dispatchKeyEvent(event)
+        }
+        // Favori pris : ▲▼ le déplacent, OK / Retour le déposent, ► dépose et ouvre le menu.
+        moving?.let { c ->
+            // OK tenu (appui long) : la box répète la touche, on ne dépose pas tout de suite.
+            if (event.repeatCount > 0 && k != KeyEvent.KEYCODE_DPAD_UP && k != KeyEvent.KEYCODE_DPAD_DOWN) return true
+            val at = channelAdapter.rows.indexOfFirst { it.url == c.url }
+            when (k) {
+                KeyEvent.KEYCODE_DPAD_UP -> moveTo(at - 1)
+                KeyEvent.KEYCODE_DPAD_DOWN -> moveTo(at + 1)
+                KeyEvent.KEYCODE_CHANNEL_UP, KeyEvent.KEYCODE_PAGE_UP -> moveTo(at - 5)
+                KeyEvent.KEYCODE_CHANNEL_DOWN, KeyEvent.KEYCODE_PAGE_DOWN -> moveTo(at + 5)
+                KeyEvent.KEYCODE_DPAD_RIGHT, KeyEvent.KEYCODE_MENU -> { dropMove(); channelMenu(c) }
+                else -> dropMove()
+            }
+            return true
         }
         val overlay = listPanel.visibility == View.VISIBLE || menuPanel.visibility == View.VISIBLE
         // Chiffres : aller au numéro de chaîne.
@@ -1023,7 +1045,7 @@ class ProActivity : AppCompatActivity() {
         // Favori ou chaîne récente qui est un doublon masqué : on montre la chaîne gardée.
         for ((dup, kept) in dupOf) byU[kept]?.let { byU.putIfAbsent(dup, it) }
         // En bas : Cinéma français, Cinéma anglais, Séries, Reportages.
-        val groups = listOf(SEARCH, ALL, FAVS, RECENTS) + visible + ProCinema.KEYS
+        val groups = listOf(SEARCH, ALL, FAVS) + FAV_DIRS + RECENTS + visible + ProCinema.KEYS
         return Built(all, numbers, groups, byG, byU, liveNames, backups)
     }
 
@@ -1056,22 +1078,37 @@ class ProActivity : AppCompatActivity() {
 
     private fun channelsOf(g: String): List<Channel> = when (g) {
         ALL -> all
-        FAVS -> {
-            val order = store.favOrder.withIndex().associate { it.value to it.index }
-            favs.mapNotNull { byUrl[it] ?: cinemaByUrl[it] }.distinctBy { it.url }.sortedWith(compareBy({ order[it.url] ?: Int.MAX_VALUE }, { numbers[it.url] ?: 0 }))
-        }
+        FAVS -> favChannels()
+        in FAV_DIRS -> favChannels().filter { folderOf(it).key == g.removePrefix(FAV_DIR) }
         RECENTS -> prefs.recents.mapNotNull { byUrl[it] ?: cinemaByUrl[it] }.distinctBy { it.url }
         SEARCH -> emptyList()
         in ProCinema.KEYS -> cinemaOf(g)
         else -> byGroup[g].orEmpty()
     }
 
+    /** Tous les favoris, dans l'ordre choisi (numéro de chaîne pour ceux jamais rangés). */
+    private fun favChannels(): List<Channel> {
+        val byNum = favs.sortedBy { numbers[it] ?: Int.MAX_VALUE }
+        return FavFolders.ordered(byNum, store.favOrder).mapNotNull { byUrl[it] ?: cinemaByUrl[it] }.distinctBy { it.url }
+    }
+
+    /** Dossier d'un favori : celui choisi, sinon celui qui convient. */
+    private fun folderOf(c: Channel): FavFolders.Folder = FavFolders.Folder.of(store.favFolders[c.url]) ?: FavFolders.guess(c)
+
+    private fun isFavGroup(g: String) = g == FAVS || g in FAV_DIRS
+    /** Groupes de l'appli (pas ceux des playlists). */
+    private fun isSpecial(g: String) = g == ALL || g == RECENTS || g == SEARCH || isFavGroup(g)
+
     private fun label(g: String) = when (g) {
-        ALL -> "Toutes les chaînes"; FAVS -> "Favoris"; RECENTS -> "Récents"; SEARCH -> "Rechercher"; else -> ProCinema.shelf(g)?.label ?: g
+        ALL -> "Toutes les chaînes"; FAVS -> "Favoris"; RECENTS -> "Récents"; SEARCH -> "Rechercher"
+        in FAV_DIRS -> FavFolders.Folder.of(g.removePrefix(FAV_DIR))!!.label
+        else -> ProCinema.shelf(g)?.label ?: g
     }
 
     private fun icon(g: String) = when (g) {
-        ALL -> "📺"; FAVS -> "★"; RECENTS -> "🕘"; SEARCH -> "🔍"; in ProCinema.KEYS -> ProCinema.shelf(g)!!.icon; else -> if (isLockedGroup(g)) "🔒" else if (sportWord.containsMatchIn(g)) "⚽" else "▸"
+        ALL -> "📺"; FAVS -> "★"; RECENTS -> "🕘"; SEARCH -> "🔍"
+        // Arborescence : les dossiers sous « Favoris ».
+        in FAV_DIRS -> if (g == FAV_DIRS.last()) "  └" else "  ├" in ProCinema.KEYS -> ProCinema.shelf(g)!!.icon; else -> if (isLockedGroup(g)) "🔒" else if (sportWord.containsMatchIn(g)) "⚽" else "▸"
     }
 
     private fun showGroups() {
@@ -1100,7 +1137,7 @@ class ProActivity : AppCompatActivity() {
         channelList.setSelection(if (i >= 0) i else 0)
         if (focusChannels && list.isNotEmpty()) channelList.requestFocus()
         updateDetails()
-        if (list.isEmpty() && g == FAVS && listPanel.visibility == View.VISIBLE) showMessage("Pas encore de favoris.\nAppui long (ou Menu) sur une chaîne > ★", 3000)
+        if (list.isEmpty() && isFavGroup(g) && listPanel.visibility == View.VISIBLE) showMessage("Pas encore de favoris ici.\nAppui long (ou Menu) sur une chaîne > ★", 3000)
     }
 
     private fun updateDetails() {
@@ -1405,13 +1442,11 @@ class ProActivity : AppCompatActivity() {
         val fav = c.url in favs
         val items = mutableListOf<Pair<String, () -> Unit>>()
         items += "▶ Regarder" to { play(c) }
-        items += (if (fav) "☆ Retirer des favoris" else "★ Ajouter aux favoris") to {
-            prefs.toggleFavorite(c.url)
-            favs = prefs.favorites
-            store.favOrder = if (fav) store.favOrder - c.url else store.favOrder + c.url
-            refreshGroupsKeep()
-        }
-        if (fav) items += "↕ Déplacer dans les favoris" to { moveFavorite(c) }
+        if (fav) {
+            items += "↕ Déplacer dans les favoris" to { moveFavorite(c) }
+            items += "📁 Changer de dossier (${folderOf(c).label})" to { pickFolder(c) }
+            items += "☆ Retirer des favoris" to { removeFavorite(c) }
+        } else items += "★ Ajouter aux favoris" to { pickFolder(c) }
         items += "📅 Guide de la chaîne" to { openGuide(c.url) }
         if (Catchup.has(c)) items += "⏪ Replay (émissions passées)" to { replayList(c) }
         items += "🗓 Programmes à venir" to { upcoming(c) }
@@ -1438,7 +1473,7 @@ class ProActivity : AppCompatActivity() {
                 .setNegativeButton(R.string.cancel, null).show()
         }
         items += "☑ Masquer ou effacer plusieurs chaînes…" to { hideMany(c) }
-        if (group !in listOf(ALL, FAVS, RECENTS, SEARCH)) items += "🙈 Masquer toute la catégorie « $group »" to { hideGroup(group) }
+        if (!isSpecial(group)) items += "🙈 Masquer toute la catégorie « $group »" to { hideGroup(group) }
         dialog(c.name, items)
     }
 
@@ -1502,7 +1537,13 @@ class ProActivity : AppCompatActivity() {
             if (ProCinemaUser.CAN_ADD) dialog(label(g), listOf("➕ Ajouter un lien" to { addCinemaLink(g) }))
             return
         }
-        if (g == FAVS) { dialog(label(g), listOf("↕ Ranger les favoris" to { channelsOf(FAVS).firstOrNull()?.let { moveFavorite(it) } ?: Unit }, "📅 Guide des favoris" to { group = FAVS; openGuide() })); return }
+        if (isFavGroup(g)) {
+            dialog(label(g), listOf(
+                "↕ Ranger : déplacer une chaîne" to { (channelsOf(g).getOrNull(if (g == group) channelList.selectedItemPosition else 0) ?: channelsOf(g).firstOrNull())?.let { c -> if (g != group) selectGroup(g, focusChannels = true); moveFavorite(c) } ?: Unit },
+                "📅 Guide des favoris" to { group = g; openGuide() },
+            ))
+            return
+        }
         val locked = isLockedGroup(g)
         dialog(g, listOf(
             "🙈 Masquer la catégorie" to { hideGroup(g) },
@@ -1515,7 +1556,7 @@ class ProActivity : AppCompatActivity() {
     }
 
     private fun moveGroup(g: String, delta: Int) {
-        val visible = groups.filter { it != ALL && it != FAVS && it != RECENTS && it != SEARCH && it !in ProCinema.KEYS }
+        val visible = groups.filter { !isSpecial(it) && it !in ProCinema.KEYS }
         val names = visible.toMutableList()
         val i = names.indexOf(g); if (i < 0) return
         names.removeAt(i)
@@ -1525,21 +1566,111 @@ class ProActivity : AppCompatActivity() {
         groupList.setSelection(groups.indexOf(g).coerceAtLeast(0))
     }
 
+    /**
+     * Ajouter aux favoris (ou changer de dossier) : le dossier qui convient est en premier,
+     * OK une seule fois suffit (le sport va au Sport, les films au Cinéma).
+     */
+    private fun pickFolder(c: Channel) {
+        val already = c.url in favs
+        val best = if (already) folderOf(c) else FavFolders.guess(c)
+        val order = listOf(best) + FavFolders.Folder.values().filter { it != best }
+        dialog(if (already) "📁 ${c.name} : quel dossier ?" else "★ ${c.name} : dans quel favori ?", order.map { f ->
+            "${f.icon}  ${f.label}" + (if (f == best) (if (already) "  (actuel)" else "  (conseillé)") else "") to {
+                if (!already) {
+                    prefs.favorites = prefs.favorites + c.url
+                    favs = prefs.favorites
+                    store.favOrder = store.favOrder - c.url + c.url
+                }
+                store.favFolders = store.favFolders + (c.url to f.key)
+                refreshGroupsKeep()
+                Toast.makeText(this, "★ ${c.name} → Favoris > ${f.label}", Toast.LENGTH_SHORT).show()
+            }
+        })
+    }
+
+    private fun removeFavorite(c: Channel) {
+        prefs.favorites = prefs.favorites - c.url
+        favs = prefs.favorites
+        store.favOrder = store.favOrder - c.url
+        store.favFolders = store.favFolders - c.url
+        refreshGroupsKeep()
+    }
+
+    // ---------- Déplacer un favori (appuyer, monter ou descendre, déposer) ----------
+
+    /** Favori en cours de déplacement (null : aucun). */
+    private var moving: Channel? = null
+    private var movedByFinger = false
+
+    /** Prend la chaîne pour la déplacer dans son dossier de favoris (ou dans « Favoris »). */
     private fun moveFavorite(c: Channel) {
-        val favs = channelsOf(FAVS).map { it.url }.toMutableList()
         if (c.url !in favs) return
-        fun move(d: Int) {
-            val i = favs.indexOf(c.url)
-            favs.removeAt(i); favs.add((i + d).coerceIn(0, favs.size), c.url)
-            store.favOrder = favs
-            refreshGroupsKeep()
-            moveFavorite(c)
+        if (listPanel.visibility != View.VISIBLE) showList()
+        if (!isFavGroup(group) || channelsOf(group).none { it.url == c.url }) selectGroup(FAV_DIR + folderOf(c).key, focusChannels = true)
+        val i = channelAdapter.rows.indexOfFirst { it.url == c.url }
+        if (i < 0) return
+        moving = c; movedByFinger = false
+        channelAdapter.movingUrl = c.url
+        channelAdapter.notifyDataSetChanged()
+        channelList.setSelection(i)
+        channelList.requestFocus()
+        handler.removeCallbacks(pendingPreview)
+        showMessage("↕ ${c.name}\n" + (if (isTv(this)) "▲ ▼ pour monter ou descendre, OK pour déposer" else "Glissez avec le doigt, lâchez pour déposer"), 5000)
+    }
+
+    /** Monte ou descend la chaîne prise (place visible tout de suite). */
+    private fun moveTo(to: Int) {
+        val c = moving ?: return
+        val rows = channelAdapter.rows
+        val from = rows.indexOfFirst { it.url == c.url }
+        val target = to.coerceIn(0, rows.size - 1)
+        if (from < 0 || target == from) return
+        channelAdapter.rows = FavFolders.move(rows, from, target)
+        channelList.setSelection(target)
+        groupTitle.text = "${label(group)}  ·  ↕ ${target + 1} / ${rows.size}"
+    }
+
+    /** Dépose la chaîne à sa nouvelle place et garde cet ordre. */
+    private fun dropMove() {
+        val c = moving ?: return
+        moving = null
+        channelAdapter.movingUrl = null
+        val now = channelAdapter.rows.map { it.url }
+        val all = favChannels().map { it.url }
+        store.favOrder = if (group == FAVS) now else FavFolders.reorder(all, now)
+        refreshGroupsKeep()
+        val pos = channelAdapter.rows.indexOfFirst { it.url == c.url }
+        if (pos >= 0) channelList.setSelection(pos)
+        showMessage("✓ ${c.name} : ${pos + 1}ᵉ place", 2000)
+    }
+
+    /** Doigt : la chaîne prise suit le doigt, lâcher la dépose (sans bouger : menu de la chaîne). */
+    private fun onMoveTouch(e: MotionEvent): Boolean {
+        val c = moving ?: return false
+        when (e.actionMasked) {
+            MotionEvent.ACTION_MOVE -> {
+                val y = e.y.toInt()
+                var pos = channelList.pointToPosition(e.x.toInt().coerceIn(1, (channelList.width - 1).coerceAtLeast(1)), y)
+                val edge = dp(48)
+                if (y < edge && channelList.firstVisiblePosition > 0) pos = channelList.firstVisiblePosition - 1
+                if (y > channelList.height - edge && channelList.lastVisiblePosition < channelAdapter.count - 1) pos = channelList.lastVisiblePosition + 1
+                val from = channelAdapter.rows.indexOfFirst { it.url == c.url }
+                if (pos != android.widget.AdapterView.INVALID_POSITION && pos != from) {
+                    movedByFinger = true
+                    val first = channelList.firstVisiblePosition
+                    val top = channelList.getChildAt(0)?.top ?: 0
+                    channelAdapter.rows = FavFolders.move(channelAdapter.rows, from, pos)
+                    // La liste reste où elle est (pas de saut), sauf au bord : elle défile.
+                    if (y < edge || y > channelList.height - edge) channelList.setSelection(pos) else channelList.setSelectionFromTop(first, top)
+                    groupTitle.text = "${label(group)}  ·  ↕ ${pos + 1} / ${channelAdapter.count}"
+                }
+            }
+            MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                if (movedByFinger) dropMove()
+                else { moving = null; channelAdapter.movingUrl = null; channelAdapter.notifyDataSetChanged(); if (e.actionMasked == MotionEvent.ACTION_UP) channelMenu(c) }
+            }
         }
-        val pos = favs.indexOf(c.url) + 1
-        dialog("${c.name}  ($pos / ${favs.size})", listOf(
-            "▲ Monter" to { move(-1) }, "▼ Descendre" to { move(+1) },
-            "⤒ En premier" to { move(-9999) }, "⤓ En dernier" to { move(+9999) }, "✓ Terminé" to {},
-        ))
+        return true
     }
 
     private fun refreshGroupsKeep() {
@@ -1705,7 +1836,7 @@ class ProActivity : AppCompatActivity() {
         hideMenu(); hideList()
         if (all.isEmpty()) { showMessage("Aucune chaîne pour le guide.", 3000); return }
         Current.channels = all
-        val cat = when (group) { ALL -> GuideActivity.ALL; FAVS -> GuideActivity.FAVS; RECENTS -> GuideActivity.RECENTS; else -> group }
+        val cat = when (group) { ALL -> GuideActivity.ALL; FAVS, in FAV_DIRS -> GuideActivity.FAVS; RECENTS -> GuideActivity.RECENTS; else -> group }
         engine.stop(); resumeOnReturn = true
         GuideActivity.open(this, cat, url ?: playing?.url)
     }
@@ -2319,11 +2450,14 @@ class ProActivity : AppCompatActivity() {
         hidden = prefs.hidden, deleted = prefs.deleted,
         hiddenGroups = store.hiddenGroups, groupOrder = store.groupOrder,
         removed = store.syncRemoved + store.removedUrls.map { ChannelSync.hash(it) },
+        favFolders = store.favFolders,
     )
 
     private fun applySync(st: ChannelSync.State) {
         prefs.favorites = st.favorites; favs = prefs.favorites
         store.favOrder = st.favOrder
+        // Un appareil encore à l'ancienne version n'envoie pas les dossiers : on garde les nôtres.
+        if (st.favFolders.isNotEmpty()) store.favFolders = st.favFolders
         prefs.hidden = st.hidden
         prefs.deleted = st.deleted
         store.hiddenGroups = st.hiddenGroups

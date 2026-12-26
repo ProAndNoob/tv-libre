@@ -100,6 +100,8 @@ object ProUi {
         var rows: List<Channel> = emptyList()
             set(v) { field = v; notifyDataSetChanged() }
         var playingUrl: String? = null
+        /** Favori en cours de déplacement : ligne en surbrillance avec ≡. */
+        var movingUrl: String? = null
 
         override fun getCount() = rows.size
         override fun getItem(p: Int) = rows[p]
@@ -139,8 +141,10 @@ object ProUi {
             val c = rows[p]
             h.num.text = if (showNumbers()) numberOf(c).takeIf { it > 0 }?.toString().orEmpty() else ""
             h.num.visibility = if (showNumbers()) View.VISIBLE else View.GONE
-            h.name.text = badges(c) + c.name
-            h.name.setTextColor(if (c.url == playingUrl) ACCENT else TEXT)
+            val isMoving = c.url == movingUrl
+            h.name.text = (if (isMoving) "≡ " else "") + badges(c) + c.name
+            h.name.setTextColor(if (c.url == playingUrl || isMoving) ACCENT else TEXT)
+            v.background = if (isMoving) rounded(0xFFC98A00.toInt(), dp(ctx, 6).toFloat()) else selector(ctx)
             if (c.logo.isNotBlank()) h.logo.load(c.logo) { crossfade(false); error(R.drawable.ic_launcher) } else h.logo.setImageResource(R.drawable.ic_launcher)
             val (now, next) = Epg.nowNext(c)
             when {
