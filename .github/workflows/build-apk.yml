@@ -283,7 +283,7 @@ jobs:
             ch=$((ch + c))
           done
           echo "::notice title=Transfert TV Libre::$n/3 serveurs, mes liens: $liens, $ch chaînes chargées"
-          sport=$(for f in $(adb shell run-as com.tvlibre.player ls files/sabeg | tr -d '\r' | grep '\.m3u$'); do adb shell run-as com.tvlibre.player cat "files/sabeg/$f"; done | grep -oE "beIN Sports 1 HD|Alkass One|Sky Sports Main Event|Abu Dhabi Sports 1|OSN Movies Premiere|Ushua[^ ]* TV|Discovery Channel|BBC Earth" | sort -u | wc -l)
+          sport=$(for f in $(adb shell run-as com.tvlibre.player ls files/sabeg | tr -d '\r' | grep '\.m3u$' | grep -v '^cat'); do adb shell run-as com.tvlibre.player cat "files/sabeg/$f"; done | grep -oE "beIN Sports 1 HD|Alkass One|Sky Sports Main Event|Abu Dhabi Sports 1|OSN Movies Premiere|Ushua[^ ]* TV|Discovery Channel|BBC Earth" | sort -u | wc -l)
           if [ "$sport" = 8 ]; then echo "::notice title=Transfert TV Libre::beIN, Alkass, Sky, Abu Dhabi, OSN, Ushuaïa, Discovery, BBC Earth : 8/8 arrivées"; else echo "::error title=Transfert TV Libre::chaînes sport/cinéma/documentaires $sport/8"; fail=1; fi
           if [ "$n" != 3 ] || [ "$liens" = 0 ] || [ "$ch" = 0 ]; then echo "::error title=Transfert TV Libre::incomplet"; adb logcat -d | grep -iE "tvlibre|transfert|Security" | tail -40; fail=1; fi
           adb exec-out screencap -p > "ecran-transfert.png" || true

@@ -55,9 +55,10 @@ class MondivaLockTest {
 
     /** Listes de l'appareil, sans les listes gratuites ajoutées toutes seules (fournies, donc gardées). */
     private fun own(store: ProStore): List<String> {
-        val auto = ProActivity.AUTO_FALLBACK.map { it.second }.toSet()
-        assertTrue(store.playlists.filter { it.url in auto }.all { store.isProvided(it) })
-        return store.playlists.filter { it.url !in auto }.map { it.id }
+        // Listes gratuites ajoutées toutes seules (copie de l'appli ou fichier du dépôt) : identifiant "catp…".
+        val auto = store.playlists.filter { it.id.startsWith(ProStore.CATALOGUE_PREFIX + "p") }
+        assertTrue(auto.all { store.isProvided(it) })
+        return store.playlists.filter { it !in auto }.map { it.id }
     }
 
     private fun idle(ms: Long = 300) = shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(ms))
