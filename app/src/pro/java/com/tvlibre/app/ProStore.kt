@@ -317,6 +317,14 @@ class ProStore(private val ctx: Context) {
     var favOrder: List<String>
         get() = sp.getString("favOrder", "").orEmpty().split('\n').filter { it.isNotEmpty() }
         set(v) = sp.edit().putString("favOrder", v.distinct().joinToString("\n")).apply()
+    /** Dossier de chaque favori (Français, Arabe, Sport, Cinéma) : adresse → clé du dossier. */
+    var favFolders: Map<String, String>
+        get() = FavFolders.decode(sp.getString("favFolders", "").orEmpty())
+        set(v) = sp.edit().putString("favFolders", FavFolders.encode(v)).apply()
+    /** Listes de favoris écrites par l'utilisateur et dossiers renommés : clé → nom. */
+    var favNames: Map<String, String>
+        get() = FavFolders.decodeNames(sp.getString("favNames", "").orEmpty())
+        set(v) = sp.edit().putString("favNames", FavFolders.encodeNames(v)).apply()
 
     // ---------- Activation ----------
 
