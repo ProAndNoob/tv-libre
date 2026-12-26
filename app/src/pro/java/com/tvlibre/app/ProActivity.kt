@@ -173,7 +173,7 @@ class ProActivity : AppCompatActivity() {
         importAll(silent = true)
         loadCinema()
         if (store.eventAlerts) askNotifications()
-        handler.postDelayed({ eventsChanged() }, 3_000)
+        eventsChanged()
         val last = prefs.lastChannel?.let { l -> all.firstOrNull { it.url == l.url } }
         when {
             intent.getStringExtra(EXTRA_OPEN) == "recordings" -> recordings()
@@ -314,10 +314,19 @@ class ProActivity : AppCompatActivity() {
     }
 
     /** Guide mis à jour : notifications programmées, et la fenêtre des matchs une fois à l'ouverture. */
+    private val eventsRun = Runnable { computeEvents() }
+
+    /** Le guide prévient souvent pendant son chargement : un seul calcul, 5 s après le dernier signal. */
     private fun eventsChanged() {
+        handler.removeCallbacks(eventsRun)
+        handler.postDelayed(eventsRun, 5_000)
+    }
+
+    private fun computeEvents() {
         val list = all
         if (list.isEmpty() || Epg.data.isEmpty() || !introFinished || !store.activated) return
-        eventsJob?.cancel()
+        // Un calcul à la fois (des dizaines de milliers de chaînes) : on relance après.
+        if (eventsJob?.isActive == true) { eventsChanged(); return }
         eventsJob = lifecycleScope.launch {
             val now = System.currentTimeMillis()
             val events = withContext(Dispatchers.Default) {

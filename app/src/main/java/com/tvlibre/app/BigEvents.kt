@@ -14,13 +14,21 @@ object BigEvents {
     }
 
     private fun plain(s: String): String =
-        Normalizer.normalize(s.lowercase(), Normalizer.Form.NFD).replace(Regex("\\p{Mn}+"), "")
+        Normalizer.normalize(s.lowercase(), Normalizer.Form.NFD).replace(marks, "")
 
-    /** Chaîne beIN Sports (beIN, bein sport 1 HD, بي ان سبورت…). */
+    /**
+     * Chaîne beIN Sports (beIN, bein sport 1 HD, بي ان سبورت…). Appelé pour des dizaines de milliers
+     * de chaînes : simples recherches de texte, sans expression régulière ni normalisation.
+     */
     fun isBein(c: Channel): Boolean {
-        val n = plain(c.name + " " + c.tvgId)
-        return Regex("\\bbe\\s?-?in\\b").containsMatchIn(n) && !n.contains("bein movies") && !n.contains("bein drama") ||
-            n.contains("بي ان") || n.contains("بي إن") || n.contains("beinsport")
+        val n = (c.name + " " + c.tvgId).lowercase()
+        if (n.contains("بي ان") || n.contains("بي إن")) return true
+        val i = n.indexOf("be")
+        if (i < 0) return false
+        val tight = n.replace(" ", "").replace("-", "").replace("_", "").replace(".", "")
+        if (!tight.contains("bein")) return false
+        return !tight.contains("beinmovies") && !tight.contains("beindrama") && !tight.contains("beinseries") &&
+            !tight.contains("beingiz") && !tight.contains("beinbox")
     }
 
     private val replay = Regex(
@@ -34,6 +42,9 @@ object BigEvents {
     private val bigWords = Regex(
         "champions league|ligue des champions|europa|coupe du monde|world cup|كأس العالم|دوري أبطال|euro 20|can 20|africa cup|coupe d'afrique|كأس أمم|olymp|أولمب|final|نهائي|grand prix|roland|wimbledon|us open|open d'australie|nba|super bowl|mondial|championnat du monde|world championship|clasico|كلاسيكو|derby|ديربي",
     )
+
+    private val nonWord = Regex("\\W+")
+    private val marks = Regex("\\p{Mn}+")
 
     fun isAthletics(text: String): Boolean = athleticsWords.containsMatchIn(plain(text))
 
@@ -59,7 +70,7 @@ object BigEvents {
             if (!isBein(c) || Playlists.isAdult(c)) continue
             for (p in progs(c)) {
                 if (p.stop <= now || p.start > until || !isEvent(p)) continue
-                if (seen.add(plain(p.title).replace(Regex("\\W+"), "") + "|" + p.start / 60_000)) out += Event(c, p)
+                if (seen.add(plain(p.title).replace(nonWord, "") + "|" + p.start / 60_000)) out += Event(c, p)
             }
         }
         return out.sortedWith(compareBy<Event>({ !it.live(now) }, { it.prog.start }, { !it.athletics }))
