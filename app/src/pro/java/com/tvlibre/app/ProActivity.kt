@@ -400,17 +400,18 @@ class ProActivity : AppCompatActivity() {
     /** Guide mis à jour : notifications programmées, et la fenêtre des matchs une fois à l'ouverture. */
     private val eventsRun = Runnable { computeEvents() }
 
-    /** Le guide prévient souvent pendant son chargement : un seul calcul, 5 s après le dernier signal. */
+    /** Le guide prévient souvent pendant son chargement : un seul calcul, 15 s après le dernier signal. */
     private fun eventsChanged() {
         handler.removeCallbacks(eventsRun)
-        handler.postDelayed(eventsRun, 5_000)
+        handler.postDelayed(eventsRun, 15_000)
     }
 
     private fun computeEvents() {
         val list = all
         if (list.isEmpty() || Epg.data.isEmpty() || !introFinished || !store.activated) return
         // Un calcul à la fois (des dizaines de milliers de chaînes) : on relance après.
-        if (eventsJob?.isActive == true) { eventsChanged(); return }
+        // Ni pendant le chargement des listes (mémoire déjà très prise sur les petites box), ni deux calculs à la fois.
+        if (loading || eventsJob?.isActive == true) { eventsChanged(); return }
         eventsJob = lifecycleScope.launch {
             val now = System.currentTimeMillis()
             val events = withContext(Dispatchers.Default) {
