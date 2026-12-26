@@ -64,10 +64,8 @@ class ProActivity : AppCompatActivity() {
         private const val IPTV_ORG = "https://iptv-org.github.io/iptv/"
         /** Sans Internet vers GitHub : les mêmes listes (arabe, français, anglais, kabyle, sport). */
         val AUTO_FALLBACK = listOf(
-            "Algérie" to "countries/dz", "France" to "countries/fr", "Maroc" to "countries/ma", "Tunisie" to "countries/tn",
-            "Arabie saoudite" to "countries/sa", "Émirats" to "countries/ae", "Qatar" to "countries/qa", "Égypte" to "countries/eg",
-            "Liban" to "countries/lb", "Royaume-Uni" to "countries/uk", "Chaînes en arabe" to "languages/ara",
-            "Chaînes en français" to "languages/fra", "Chaînes en anglais" to "languages/eng", "Chaînes en kabyle" to "languages/kab",
+            "Algérie" to "countries/dz", "Chaînes en arabe" to "languages/ara", "Chaînes en français" to "languages/fra",
+            "Chaînes en anglais" to "languages/eng", "Chaînes en kabyle" to "languages/kab",
             "Chaînes en tamazight" to "languages/tzm", "Sport" to "categories/sports",
         ).map { (n, p) -> n to "$IPTV_ORG$p.m3u" }
 
@@ -1282,7 +1280,8 @@ class ProActivity : AppCompatActivity() {
             due.forEach { store.setTried(it.id, now) }
             if (shown) DownloadNotice.progress(this@ProActivity, title, 0)
             // Petite mémoire (box) : moins de listes à la fois, sinon une très grosse liste ferme l'appli.
-            val atOnce = if (Runtime.getRuntime().maxMemory() < 400_000_000L) 2 else 6
+            val mem = Runtime.getRuntime().maxMemory()
+            val atOnce = if (mem < 300_000_000L) 1 else if (mem < 400_000_000L) 2 else 6
             for (chunk in due.chunked(atOnce)) {
               val results = chunk.map { p -> p to async(Dispatchers.IO) { runCatching { load(p).also { if (it.isNotEmpty()) store.saveCache(p.id, it) } } } }
               for ((p, job) in results) {
