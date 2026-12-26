@@ -53,6 +53,13 @@ class MondivaLockTest {
         store.codeHash = SabegCodes.HASHES.first()
     }
 
+    /** Listes de l'appareil, sans les listes gratuites ajoutées toutes seules (fournies, donc gardées). */
+    private fun own(store: ProStore): List<String> {
+        val auto = ProActivity.AUTO_FALLBACK.map { it.second }.toSet()
+        assertTrue(store.playlists.filter { it.url in auto }.all { store.isProvided(it) })
+        return store.playlists.filter { it.url !in auto }.map { it.id }
+    }
+
     private fun idle(ms: Long = 300) = shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(ms))
 
     @Suppress("UNCHECKED_CAST")
@@ -65,7 +72,7 @@ class MondivaLockTest {
         idle(40_000)
         val store = ProStore(ctx)
         // Seules les listes fournies restent.
-        assertEquals(listOf("integrees", "cat1"), store.playlists.map { it.id })
+        assertEquals(listOf("integrees", "cat1"), own(store))
         assertTrue(Prefs(ctx).epgUrls.isEmpty())
         assertTrue(Prefs(ctx).userPlaylists.none { "get.php" in it })
 
@@ -77,7 +84,7 @@ class MondivaLockTest {
         store.add(ProStore.Playlist("p9", "X", "http://127.0.0.1:9/x.m3u"))
         store.addSingle("Y", "http://127.0.0.1:9/y.m3u8")
         a.addFromText("http://127.0.0.1:9/z.m3u", "Z")
-        assertEquals(listOf("integrees", "cat1"), store.playlists.map { it.id })
+        assertEquals(listOf("integrees", "cat1"), own(store))
 
         // Téléphone et box : jumelage et (sur téléphone) caster.
         val sync = entries(a, "syncEntries").map { it.title }
@@ -104,6 +111,6 @@ class MondivaLockTest {
         idle()
         assertEquals(setOf("Algérie|a3"), Prefs(ctx).hidden)
         assertEquals(setOf("Info"), ProStore(ctx).hiddenGroups)
-        assertEquals(listOf("integrees"), ProStore(ctx).playlists.map { it.id })
+        assertEquals(listOf("integrees"), own(ProStore(ctx)))
     }
 }
