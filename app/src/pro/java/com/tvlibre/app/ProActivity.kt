@@ -63,11 +63,11 @@ class ProActivity : AppCompatActivity() {
         /** var : les tests la remplacent (pas d'Internet). */
         @JvmStatic var autoUrl = "https://raw.githubusercontent.com/ProAndNoob/tv-libre/main/playlists/automatique.txt"
         private const val IPTV_ORG = "https://iptv-org.github.io/iptv/"
-        /** Sans Internet vers GitHub : les mêmes listes (arabe, français, anglais, kabyle, sport). */
+        /** Sans Internet vers GitHub : les mêmes listes (arabe, français, anglais, kabyle, tamazight). */
         val AUTO_FALLBACK = listOf(
             "Algérie" to "countries/dz", "Chaînes en arabe" to "languages/ara", "Chaînes en français" to "languages/fra",
             "Chaînes en anglais" to "languages/eng", "Chaînes en kabyle" to "languages/kab",
-            "Chaînes en tamazight" to "languages/tzm", "Sport" to "categories/sports",
+            "Chaînes en tamazight" to "languages/tzm",
         ).map { (n, p) -> n to "$IPTV_ORG$p.m3u" }
 
         fun parseLists(text: String): List<Pair<String, String>> = text.lines().map { it.trim() }

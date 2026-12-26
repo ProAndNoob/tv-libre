@@ -1,10 +1,9 @@
 # Listes gratuites ajoutées toutes seules dans SABEG IPTV et Mondiva IPTV Pro (installation neuve et mises à jour).
 # Une ligne = Nom|lien. Chaque lien n'est ajouté qu'une fois ; une liste effacée par l'utilisateur ne revient pas.
-# Les listes par langue contiennent déjà les chaînes des pays arabes et francophones.
+# Seulement des chaînes en arabe, français, anglais et berbère (le sport de ces langues est dedans).
 Algérie|https://iptv-org.github.io/iptv/countries/dz.m3u
 Chaînes en arabe|https://iptv-org.github.io/iptv/languages/ara.m3u
 Chaînes en français|https://iptv-org.github.io/iptv/languages/fra.m3u
 Chaînes en anglais|https://iptv-org.github.io/iptv/languages/eng.m3u
 Chaînes en kabyle|https://iptv-org.github.io/iptv/languages/kab.m3u
 Chaînes en tamazight|https://iptv-org.github.io/iptv/languages/tzm.m3u
-Sport|https://iptv-org.github.io/iptv/categories/sports.m3u
