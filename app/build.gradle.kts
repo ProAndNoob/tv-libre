@@ -45,8 +45,8 @@ android {
     }
 
     // SABEG IPTV et Mondiva IPTV Pro : mêmes numéros de version.
-    val proCode = 23
-    val proName = "3.5"
+    val proCode = 25
+    val proName = "3.7"
 
     flavorDimensions += "store"
     productFlavors {
