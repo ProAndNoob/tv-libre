@@ -37,42 +37,54 @@ object PhoneSendDialog {
         val send = PhoneSend(dir, export, deliver)
         val lan = send.start()
         if (BuildConfig.DEBUG) android.util.Log.i("TVLibreTelephone", "${lan ?: "-"} ${relayNow.url}")
-        val side = (minOf(a.resources.displayMetrics.widthPixels, a.resources.displayMetrics.heightPixels) * (if (isTv(a)) 0.50 else 0.42)).toInt()
-        fun qrBlock(caption: String, link: String, under: String) = LinearLayout(a).apply {
-            orientation = LinearLayout.VERTICAL
-            gravity = Gravity.CENTER_HORIZONTAL
-            setPadding(dp(8), 0, dp(8), 0)
-            addView(TextView(a).apply { text = caption; textSize = 16f; setTypeface(typeface, android.graphics.Typeface.BOLD); gravity = Gravity.CENTER })
-            addView(ImageView(a).apply { setImageBitmap(QrCode.bitmap(link, side)); setBackgroundColor(Color.WHITE); adjustViewBounds = true }, LinearLayout.LayoutParams(side, side))
-            addView(TextView(a).apply { text = under; textSize = 12f; gravity = Gravity.CENTER }, LinearLayout.LayoutParams(side, -2))
+        // Un seul QR code, grand, noir sur blanc : il marche par Internet et aussi sur le même Wi-Fi,
+        // sans taille limite (deux codes côte à côte gênaient le téléphone, qui ne savait lequel lire).
+        val dm = a.resources.displayMetrics
+        val tv = isTv(a)
+        val side = (minOf(dm.widthPixels, dm.heightPixels) * (if (tv) 0.62 else 0.80)).toInt()
+        val qr = ImageView(a).apply {
+            setImageBitmap(QrCode.bitmap(relayNow.url, side))
+            setBackgroundColor(Color.WHITE)
+            scaleType = ImageView.ScaleType.CENTER // taille exacte : pas de flou
         }
-        val codes = LinearLayout(a).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_HORIZONTAL
-            // Un seul QR code (par Internet) : il marche aussi sur le même Wi-Fi, sans taille limite.
-            addView(qrBlock("📱 Scannez avec le téléphone", relayNow.url,
-                "Lien M3U, compte Xtream ou fichiers (même gros). La page affiche « ✅ Box prête » puis « Reçu par la box »."))
+        val texts = LinearLayout(a).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(if (tv) dp(20) else 0, dp(4), 0, 0)
+            addView(TextView(a).apply {
+                text = "📱 Visez ce QR code avec l'appareil photo du téléphone, puis touchez le lien."
+                textSize = if (tv) 20f else 17f
+                setTypeface(typeface, android.graphics.Typeface.BOLD)
+            })
+            addView(TextView(a).apply {
+                textSize = 15f
+                text = "Sur la page du téléphone : « ✅ Box prête », puis lien M3U, compte Xtream ou fichiers (même gros), et « Reçu par la box ».\n\n" +
+                    "Laissez cette fenêtre ouverte pendant l'envoi. C'est toujours le même QR code : vous pouvez garder la page en favori sur le téléphone."
+                setPadding(0, dp(8), 0, dp(8))
+            })
+            addView(log) // ce qui arrive
+            if (lan != null) addView(TextView(a).apply {
+                textSize = 12f
+                text = "Autre moyen, même Wi-Fi seulement : tapez $lan"
+                setPadding(0, dp(8), 0, 0)
+            })
         }
         val box = LinearLayout(a).apply {
-            orientation = LinearLayout.VERTICAL
-            gravity = Gravity.CENTER_HORIZONTAL
+            orientation = if (tv) LinearLayout.HORIZONTAL else LinearLayout.VERTICAL
+            gravity = if (tv) Gravity.CENTER_VERTICAL else Gravity.CENTER_HORIZONTAL
             setPadding(dp(16), dp(4), dp(16), 0)
-            addView(log) // ce qui arrive, en premier (bien visible)
-            addView(codes)
-            addView(TextView(a).apply {
-                textSize = 13f
-                text = "Visez le QR code avec l'appareil photo du téléphone, puis touchez le lien. Laissez cette fenêtre ouverte pendant l'envoi : " +
-                    "c'est toujours le même QR code, vous pouvez garder la page en favori sur le téléphone." +
-                    (if (lan != null) "\nAutre moyen, sur le même Wi-Fi seulement : tapez $lan" else "")
-                setPadding(0, dp(6), 0, 0)
-            })
+            addView(qr, LinearLayout.LayoutParams(side, side))
+            addView(texts, if (tv) LinearLayout.LayoutParams(0, -2, 1f) else LinearLayout.LayoutParams(-1, -2))
         }
         AlertDialog.Builder(a).setTitle(title)
             .setView(ScrollView(a).apply { addView(box) })
             .setPositiveButton("Fermer", null)
             .setOnDismissListener { send.stop(); relayNow.stop() }
             .show()
-            // La box ne se met pas en veille tant que la fenêtre est ouverte (sinon plus rien n'arrive).
-            .window?.addFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+            .window?.let { w ->
+                // La box ne se met pas en veille tant que la fenêtre est ouverte (sinon plus rien n'arrive).
+                w.addFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+                // Fenêtre large sur la télé : le QR code et le texte côte à côte.
+                if (tv) w.setLayout((dm.widthPixels * 0.92).toInt(), android.view.ViewGroup.LayoutParams.WRAP_CONTENT)
+            }
     }
 }

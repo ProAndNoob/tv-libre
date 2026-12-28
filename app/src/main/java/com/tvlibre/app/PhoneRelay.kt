@@ -18,7 +18,7 @@ import kotlin.concurrent.thread
 class PhoneRelay(private val dir: File, private val key: String = newKey(), private val onItem: (PhoneSend.Item) -> Unit) {
     val topic: String = "tvlibre-envoi-$key"
     /** Adresse mise dans le QR code : la page en français, avec la clé après « # » (jamais envoyée au site). */
-    val url: String get() = "$PAGE#k=$key"
+    val url: String get() = "$PAGE#$key"
 
     /** Réponse à la page du téléphone : « ✅ Reçu par la box : … ». */
     fun ack(text: String) {

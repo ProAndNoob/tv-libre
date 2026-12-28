@@ -328,6 +328,10 @@ jobs:
           adresse=$(adb logcat -d -s TVLibreTelephone | grep -o 'http://[^ ]*' | tail -1 | tr -d '\r')
           port=$(echo "$adresse" | sed -E 's#http://[^:]*:([0-9]+)/.*#\1#'); jeton=$(echo "$adresse" | sed -E 's#http://[^/]*/([^/]*)/.*#\1#')
           adb exec-out screencap -p > "ecran-telephone.png" || true
+          # Le téléphone doit lire UN seul QR code sur l'écran de la télé, avec la bonne adresse.
+          lu=$(python3 -c "import sys,zxingcpp;from PIL import Image;r=zxingcpp.read_barcodes(Image.open('ecran-telephone.png'));print(len(r));[print(x.text) for x in r]" 2>&1 | head -5)
+          if [ "$(echo "$lu" | head -1)" = 1 ] && echo "$lu" | grep -q "raw.githack.com/ProAndNoob/tv-libre/main/docs/envoi.html#[a-z0-9]\{12\}$"; then echo "::notice title=QR code sur la télé::un seul code, lu : $(echo "$lu" | tail -1)"; else echo "::error title=QR code sur la télé::$(echo "$lu" | tr '\n' ' ')"; fail=1; fi
+          python3 -c "from PIL import Image;i=Image.open('ecran-telephone.png');i.thumbnail((960,540));i.convert('L').save('qr-petit.png')" 2>/dev/null && { echo "=== QR-PNG-DEBUT ==="; base64 -w 100 qr-petit.png; echo "=== QR-PNG-FIN ==="; }
           if [ -z "$port" ] || [ -z "$jeton" ]; then echo "::error title=QR code téléphone::adresse absente ($adresse)"; fail=1; else
             adb forward tcp:$port tcp:$port >/dev/null
             base="http://127.0.0.1:$port/$jeton"
@@ -349,12 +353,12 @@ jobs:
             else echo "::notice title=Envois du téléphone::$recu ; $video"; fi
             # Par Internet : notre page « Envoyer à la box » (docs/envoi.html) dans un vrai navigateur de
             # téléphone, servie d'une autre adresse (comme raw.githack.com) : fichier puis lien, réponse « Reçu par la box ».
-            cle=$(adb logcat -d -s TVLibreTelephone | grep -o '#k=[a-z0-9]*' | tail -1 | cut -c4-)
+            cle=$(adb logcat -d -s TVLibreTelephone | grep -o 'envoi.html#[a-z0-9]*' | tail -1 | cut -d'#' -f2)
             canal="tvlibre-envoi-$cle"
             printf '#EXTM3U\n#EXTINF:-1 group-title="Essai",Relais A\nhttp://10.0.2.2:9/ra.m3u8\n#EXTINF:-1 group-title="Essai",Relais B\nhttp://10.0.2.2:9/rb.m3u8\n#EXTINF:-1 group-title="Essai",Relais C\nhttp://10.0.2.2:9/rc.m3u8\n' > relais-essai.m3u
             (cd src/docs && python3 -m http.server 8099 >/dev/null 2>&1 &)
             sleep 2
-            if node pw/pw.js "http://localhost:8099/envoi.html#k=$cle" "$PWD/relais-essai.m3u" "https://iptv-org.github.io/iptv/countries/be.m3u"; then
+            if node pw/pw.js "http://localhost:8099/envoi.html#$cle" "$PWD/relais-essai.m3u" "https://iptv-org.github.io/iptv/countries/be.m3u"; then
               echo "::notice title=Page Envoyer à la box::fichier et lien envoyés par ppng.io, « Reçu par la box » affiché deux fois"
               for i in 1 2 3 4 5 6 7 8 9 10 11 12; do
                 sleep 5
@@ -593,6 +597,8 @@ jobs:
           SH
 
       # Vrai navigateur (Chromium, écran de téléphone) pour essayer la page ntfy.sh du QR code.
+      - name: Lecteur de QR code (comme un téléphone)
+        run: python3 -m pip install --quiet --user --break-system-packages zxing-cpp pillow
       - name: Navigateur d'essai
         run: |
           mkdir -p pw && cd pw
