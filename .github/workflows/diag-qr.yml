@@ -9,7 +9,7 @@ jobs:
       - run: |
           UA='Mozilla/5.0 (Linux; Android 13; SM-A135F) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36'
           for u in "https://raw.githack.com/ProAndNoob/tv-libre/main/docs/envoi.html" "https://proandnoob.github.io/tv-libre/envoi.html" "https://proandnoob.github.io/tv-libre/docs/envoi.html" "https://cdn.statically.io/gh/ProAndNoob/tv-libre/main/docs/envoi.html" "https://cdn.jsdelivr.net/gh/ProAndNoob/tv-libre@main/docs/envoi.html" "https://raw.githubusercontent.com/ProAndNoob/tv-libre/main/docs/envoi.html"; do
-            echo "=== $u"; curl -s -A "$UA" -o /tmp/b -w "%{http_code} %{content_type} %{size_download}\n" -L "$u"; grep -c "ppng" /tmp/b
+            echo "=== $u"; curl -s -A "$UA" -o /tmp/b -w "%{http_code} %{content_type} %{size_download}\n" -L "$u"; grep -c "ppng" /tmp/b || true
           done
           gh api repos/ProAndNoob/tv-libre/pages 2>&1 | head -5 || true
         env:
