@@ -56,6 +56,9 @@ class ProEngine(
         .setMediaSourceFactory(defaultSources)
         .build()
 
+    /** Écran en 50 Hz pour les chaînes en 25/50 images/s (sinon image saccadée sur les box en 60 Hz). */
+    private val frameRate = (ctx as? android.app.Activity)?.takeIf { !light }?.let { DisplayRate.Matcher(it) }
+
     var channel: Channel? = null
         private set
     private var alt = 0
@@ -107,6 +110,8 @@ class ProEngine(
                     handler.postAtTime({ if (channel === c && player.playWhenReady && player.playbackState == Player.STATE_BUFFERING) fail() }, WATCH, android.os.SystemClock.uptimeMillis() + if (isVod()) 60_000 else 25_000)
                 }
                 if (state == Player.STATE_READY) handler.removeCallbacksAndMessages(WATCH)
+                // HD qui coupe (connexion trop juste) : la qualité baisse toute seule au lieu de saccader.
+                if (state == Player.STATE_BUFFERING && played) Quality.easeOff(player)
             }
         })
     }
@@ -136,6 +141,7 @@ class ProEngine(
         channel = c
         alt = 0; asFile = false; tsRetries = 0; tsAsHls = false; vodRetried = false; resumeAt = 0
         applyQuality(c.name)
+        frameRate?.watch(player)
         playAlt()
     }
 
@@ -143,6 +149,7 @@ class ProEngine(
     fun pause() {
         handler.removeCallbacksAndMessages(null)
         player.playWhenReady = false
+        frameRate?.reset()
     }
 
     /** Retour dans l'appli : la chaîne repart du direct ; un film reprend là où il était. */
@@ -157,10 +164,12 @@ class ProEngine(
         handler.removeCallbacksAndMessages(null)
         channel = null
         player.stop()
+        frameRate?.reset()
     }
 
     fun release() {
         handler.removeCallbacksAndMessages(null)
+        frameRate?.reset()
         player.release()
     }
 
