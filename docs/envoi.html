@@ -19,6 +19,7 @@ progress{width:100%;height:14px}
 </head>
 <body>
 <h1>📺 Envoyer à la box</h1>
+<div id="st" class="m at">⏳ Recherche de la box…</div>
 <div id="bad" class="err" style="display:none">Lien incomplet : scannez à nouveau le QR code affiché sur la télé.</div>
 <div id="all">
 <div class="c"><h2>🔗 Lien M3U</h2>
@@ -39,16 +40,17 @@ progress{width:100%;height:14px}
 var NTFY = 'https://ntfy.sh/';
 var topic = (location.hash.match(/[#&]t=([a-z0-9-]+)/) || [])[1] || '';
 // QR code plus court (versions récentes) : « #k=xxxxxxxxxxxx » seulement.
-var key = (location.hash.match(/[#&]k=([a-z0-9]+)/) || [])[1] || '';
+var key = (location.hash.match(/[#&]k=([a-z0-9]+)/) || location.hash.match(/^#([a-z0-9]{12})$/) || [])[1] || '';
 if (!topic && key) topic = 'tvlibre-envoi-' + key;
 if (!/^tvlibre-envoi-[a-z0-9]{12,16}$/.test(topic)) { document.getElementById('bad').style.display = 'block'; document.getElementById('all').style.display = 'none'; }
-var since = Math.floor(Date.now() / 1000) - 5;
+var since = '5m';
 var waiting = [];
+var lastReady = 0, opened = Date.now();
 function el(i) { return document.getElementById(i); }
 function show(e, cls, text) { e.className = 'm ' + cls; e.textContent = text; }
-// La box répond sur le canal « …-ok » quand elle a bien reçu.
+// La box écrit sur le canal « …-ok » : « @pret » chaque minute tant que la fenêtre du QR code
+// est ouverte, puis une ligne pour chaque envoi bien reçu.
 function listen() {
-  if (!waiting.length) return;
   var x = new XMLHttpRequest();
   x.open('GET', NTFY + topic + '-ok/json?poll=1&since=' + since);
   x.onload = function () {
@@ -56,14 +58,23 @@ function listen() {
       try { var m = JSON.parse(l); } catch (e) { return; }
       if (m.event !== 'message') return;
       since = m.id;
+      if (m.message === '@pret') { if (m.time * 1000 > Date.now() - 150000) lastReady = Date.now(); return; }
+      if (m.time * 1000 < opened - 5000) return;
+      lastReady = Date.now();
       var w = waiting.shift();
       if (w) { show(w.e, 'ok', '✅ Reçu par la box : ' + m.message); clearTimeout(w.timer); }
     });
-    setTimeout(listen, 2000);
+    status();
+    setTimeout(listen, 2500);
   };
-  x.onerror = function () { setTimeout(listen, 3000); };
+  x.onerror = function () { show(el('st'), 'ko', '⚠ Pas de connexion Internet sur le téléphone ?'); setTimeout(listen, 4000); };
   x.send();
 }
+function status() {
+  if (lastReady && Date.now() - lastReady < 150000) show(el('st'), 'ok', '✅ Box prête : vous pouvez envoyer.');
+  else if (Date.now() - opened > 20000) show(el('st'), 'ko', '⚠ La box ne répond pas. Sur la télé, ouvrez « Envoyer depuis le téléphone » et laissez la fenêtre du QR code ouverte. Si c\'est déjà le cas, mettez l\'appli à jour (Réglages > Mise à jour) et scannez le nouveau QR code.');
+}
+if (topic && /^tvlibre-envoi-/.test(topic)) listen();
 function wait(e) {
   var w = { e: e };
   w.timer = setTimeout(function () {
@@ -71,14 +82,13 @@ function wait(e) {
     show(e, 'ko', 'La box n\'a pas répondu. La fenêtre du QR code est-elle encore ouverte sur la télé ? La box est-elle reliée à Internet ?');
   }, 120000);
   waiting.push(w);
-  if (waiting.length === 1) listen();
 }
 // Envoi par ppng.io (fait pour les navigateurs) : la box reçoit pendant que le téléphone envoie.
 // Un envoi à la fois sur le canal : les suivants attendent leur tour.
 var PIPE = 'https://ppng.io/';
 var queue = [], busy = false;
 function send(name, body, e, progress, done) {
-  queue.push({ name: name, body: body, e: e, progress: progress, done: done });
+  queue.push({ name: name, body: body, e: e, progress: progress, done: done, tries: 0 });
   show(e, 'at', '⏳ En attente…');
   next();
 }
@@ -94,10 +104,16 @@ function next() {
   x.onload = function () {
     busy = false;
     if (x.status >= 200 && x.status < 300) { if (j.progress) j.progress.value = 100; show(j.e, 'at', '⏳ Envoyé, en attente de la box…'); wait(j.e); if (j.done) j.done(); }
+    else if (++j.tries < 3) { queue.unshift(j); setTimeout(next, 2500); return; }
     else show(j.e, 'ko', 'Envoi refusé (' + x.status + '). Réessayez.');
     setTimeout(next, 1500);
   };
-  x.onerror = function () { busy = false; show(j.e, 'ko', 'Pas de connexion Internet sur le téléphone ? Réessayez.'); setTimeout(next, 1500); };
+  x.onerror = function () {
+    busy = false;
+    // La box se reconnecte à ppng.io toutes les 40 s : un envoi tombé à ce moment-là est refait.
+    if (++j.tries < 3) { queue.unshift(j); setTimeout(next, 2500); return; }
+    show(j.e, 'ko', 'Envoi impossible. Vérifiez Internet sur le téléphone, puis réessayez.'); setTimeout(next, 1500);
+  };
   x.send(j.body);
 }
 function lien() {
