@@ -57,6 +57,15 @@ class PhoneRelay(private val dir: File, private val onItem: (PhoneSend.Item) -> 
                 if (running && !ok) Thread.sleep(3_000)
             }
         }
+        // « Box prête » pour la page du téléphone (elle l'affiche en haut), redit chaque minute.
+        thread(name = "envoi-pret", isDaemon = true) {
+            var n = 0
+            while (running && n++ < 180) { // 3 h au plus (ntfy.sh limite les messages par jour)
+                ack(READY)
+                var t = 0
+                while (running && t < 60) { Thread.sleep(1_000); t++ }
+            }
+        }
         thread(name = "envoi-internet", isDaemon = true) {
             while (running) {
                 runCatching { poll() }
@@ -75,9 +84,12 @@ class PhoneRelay(private val dir: File, private val onItem: (PhoneSend.Item) -> 
         val con = URL("$PIPE$topic").openConnection() as HttpURLConnection
         pipe = con
         con.connectTimeout = 15_000
-        con.readTimeout = 0
+        // Attente limitée puis nouvelle connexion : une connexion restée muette trop longtemps est
+        // souvent coupée sans prévenir par la box Internet (la box ne recevrait plus rien).
+        con.readTimeout = WAIT_MS
         try {
-            if (con.responseCode !in 200..299) return false
+            val code = try { con.responseCode } catch (e: java.net.SocketTimeoutException) { return true }
+            if (code !in 200..299) return false
             val file = fileName(con.getHeaderField("Content-Disposition"))
             if (file != null) {
                 val name = PhoneSend.safeName(file)
@@ -149,6 +161,10 @@ class PhoneRelay(private val dir: File, private val onItem: (PhoneSend.Item) -> 
     companion object {
         const val NTFY = "https://ntfy.sh/"
         const val PIPE = "https://ppng.io/"
+        /** Message « box prête » sur le canal de réponse (la page ne le compte pas comme un reçu). */
+        const val READY = "@pret"
+        /** Attente d'un envoi sur ppng.io avant de se reconnecter (et silence permis pendant un envoi). */
+        const val WAIT_MS = 40_000
         /** Première ligne « #NOM: … » mise par la page quand un nom est donné au lien. */
         const val TITLE = "#NOM:"
 

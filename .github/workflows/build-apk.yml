@@ -609,6 +609,10 @@ jobs:
             p.on('response', r => { if (r.url().includes('ntfy.sh')) console.log('ntfy ' + r.request().method() + ' ' + r.status() + ' ' + r.url().slice(0, 120)); });
             globalThis.pg = p;
             await p.goto(process.argv[2], { waitUntil: 'load', timeout: 60000 });
+            await p.waitForFunction(() => document.getElementById('st').innerText.includes('Box prête'), null, { timeout: 60000 });
+            console.log('::notice title=Page Envoyer à la box::' + (await p.innerText('#st')));
+            // Attendre plus de 40 s : la box s'est reconnectée à ppng.io au moins une fois avant l'envoi.
+            await p.waitForTimeout(50000);
             await p.setInputFiles('#fi', process.argv[3]);
             await p.click('#bf');
             await p.waitForFunction(() => document.getElementById('fl').innerText.includes('Reçu par la box'), null, { timeout: 60000 });
