@@ -50,6 +50,7 @@ object PhoneSendDialog {
         val texts = LinearLayout(a).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(if (tv) dp(20) else 0, dp(4), 0, 0)
+            addView(log) // ce qui arrive, en premier (bien visible)
             addView(TextView(a).apply {
                 text = "📱 Visez ce QR code avec l'appareil photo du téléphone, puis touchez le lien."
                 textSize = if (tv) 20f else 17f
@@ -61,7 +62,6 @@ object PhoneSendDialog {
                     "Laissez cette fenêtre ouverte pendant l'envoi. C'est toujours le même QR code : vous pouvez garder la page en favori sur le téléphone."
                 setPadding(0, dp(8), 0, dp(8))
             })
-            addView(log) // ce qui arrive
             if (lan != null) addView(TextView(a).apply {
                 textSize = 12f
                 text = "Autre moyen, même Wi-Fi seulement : tapez $lan"
