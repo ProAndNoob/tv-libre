@@ -31,7 +31,7 @@ object PhoneSendDialog {
         }
         val dir = File(a.filesDir, "recus")
         // Par Internet : marche même si le téléphone ne peut pas joindre la box sur le Wi-Fi.
-        val relayNow = PhoneRelay(dir, deliver).also { it.start() }
+        val relayNow = PhoneRelay(dir, PhoneRelay.savedKey(a), deliver).also { it.start() }
         relay = relayNow
         // Même Wi-Fi : sans limite de taille (gros fichiers TS).
         val send = PhoneSend(dir, export, deliver)
@@ -49,9 +49,9 @@ object PhoneSendDialog {
         val codes = LinearLayout(a).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_HORIZONTAL
-            addView(qrBlock("🌐 Par Internet (conseillé)", relayNow.url,
-                "Lien M3U, compte Xtream ou fichiers (même gros). La page affiche « Reçu par la box »."))
-            if (lan != null) addView(qrBlock("📶 Même Wi-Fi (gros fichiers)", lan, lan))
+            // Un seul QR code (par Internet) : il marche aussi sur le même Wi-Fi, sans taille limite.
+            addView(qrBlock("📱 Scannez avec le téléphone", relayNow.url,
+                "Lien M3U, compte Xtream ou fichiers (même gros). La page affiche « ✅ Box prête » puis « Reçu par la box »."))
         }
         val box = LinearLayout(a).apply {
             orientation = LinearLayout.VERTICAL
@@ -61,7 +61,9 @@ object PhoneSendDialog {
             addView(codes)
             addView(TextView(a).apply {
                 textSize = 13f
-                text = "Visez un QR code avec l'appareil photo du téléphone, puis touchez le lien. Laissez cette fenêtre ouverte pendant l'envoi."
+                text = "Visez le QR code avec l'appareil photo du téléphone, puis touchez le lien. Laissez cette fenêtre ouverte pendant l'envoi : " +
+                    "c'est toujours le même QR code, vous pouvez garder la page en favori sur le téléphone." +
+                    (if (lan != null) "\nAutre moyen, sur le même Wi-Fi seulement : tapez $lan" else "")
                 setPadding(0, dp(6), 0, 0)
             })
         }
@@ -70,5 +72,7 @@ object PhoneSendDialog {
             .setPositiveButton("Fermer", null)
             .setOnDismissListener { send.stop(); relayNow.stop() }
             .show()
+            // La box ne se met pas en veille tant que la fenêtre est ouverte (sinon plus rien n'arrive).
+            .window?.addFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
     }
 }

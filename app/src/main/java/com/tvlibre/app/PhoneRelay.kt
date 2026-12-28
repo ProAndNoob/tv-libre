@@ -15,9 +15,7 @@ import kotlin.concurrent.thread
  * La box répond « reçu » sur ntfy.sh « canal-ok », que la page lit. Le canal ntfy.sh reste écouté
  * aussi (envois faits avec l'appli ntfy ou curl).
  */
-class PhoneRelay(private val dir: File, private val onItem: (PhoneSend.Item) -> Unit) {
-    /** Clé secrète tirée au hasard (12 lettres/chiffres : QR code moins dense, plus facile à lire). */
-    private val key: String = (1..12).map { java.security.SecureRandom().nextInt(ALPHABET.size).let { ALPHABET[it] } }.joinToString("")
+class PhoneRelay(private val dir: File, private val key: String = newKey(), private val onItem: (PhoneSend.Item) -> Unit) {
     val topic: String = "tvlibre-envoi-$key"
     /** Adresse mise dans le QR code : la page en français, avec la clé après « # » (jamais envoyée au site). */
     val url: String get() = "$PAGE#k=$key"
@@ -187,6 +185,19 @@ class PhoneRelay(private val dir: File, private val onItem: (PhoneSend.Item) -> 
         /** Page « Envoyer à la box » du dépôt (docs/envoi.html), servie en https par raw.githack.com. */
         const val PAGE = "https://raw.githack.com/ProAndNoob/tv-libre/main/docs/envoi.html"
         private val ALPHABET = ('a'..'z') + ('0'..'9')
+
+        /** Clé secrète tirée au hasard (12 lettres/chiffres : QR code moins dense, plus facile à lire). */
+        fun newKey(): String {
+            val r = java.security.SecureRandom()
+            return (1..12).map { ALPHABET[r.nextInt(ALPHABET.size)] }.joinToString("")
+        }
+
+        /** Clé gardée par la box : le même QR code (et la page gardée en favori) sert à chaque fois. */
+        fun savedKey(ctx: android.content.Context): String {
+            val p = ctx.getSharedPreferences("envoi_telephone", android.content.Context.MODE_PRIVATE)
+            p.getString("cle", null)?.takeIf { Regex("[a-z0-9]{12}").matches(it) }?.let { return it }
+            return newKey().also { p.edit().putString("cle", it).apply() }
+        }
 
         /** Une ligne de ntfy.sh (/json) -> message ; null pour les lignes « open », « keepalive »… */
         fun parse(line: String): Message? = runCatching {
