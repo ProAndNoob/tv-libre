@@ -867,13 +867,17 @@ class PlayerActivity : AppCompatActivity() {
         error.setText(R.string.stream_checking)
         error.visibility = View.VISIBLE
         Thread {
-            val code = first?.let { StreamCheck.httpStatus(it) } ?: -1
+            val (why, code) = first?.let { StreamCheck.diagnose(it) } ?: (StreamCheck.Why.NO_ANSWER to -1)
             runOnUiThread {
                 if (session != vlcSession || isFinishing || isDestroyed) return@runOnUiThread
-                error.text = when {
-                    code == -1 -> getString(R.string.stream_dead)
-                    code >= 400 -> getString(R.string.stream_dead_code, code)
-                    else -> getString(R.string.stream_format)
+                error.text = when (why) {
+                    StreamCheck.Why.NO_ANSWER -> getString(R.string.stream_dead)
+                    StreamCheck.Why.CERTIFICATE -> getString(R.string.stream_certificate)
+                    StreamCheck.Why.REFUSED -> getString(R.string.stream_refused, code)
+                    StreamCheck.Why.GONE -> getString(R.string.stream_dead_code, code)
+                    StreamCheck.Why.SERVER_ERROR -> getString(R.string.stream_server_error, code)
+                    StreamCheck.Why.WEB_PAGE -> getString(R.string.stream_web_page)
+                    StreamCheck.Why.FORMAT, StreamCheck.Why.UNTESTABLE -> getString(R.string.stream_format)
                 }
                 error.visibility = View.VISIBLE
                 // Dernier secours : le direct de la chaîne sur YouTube (une fois par chaîne).

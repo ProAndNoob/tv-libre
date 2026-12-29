@@ -6,7 +6,8 @@ package com.tvlibre.app
  * toutes les listes, les siennes comprises. Rien n'est effacé, les autres versions sont cachées.
  * - Une chaîne qui n'a aucune version FR ou EN n'est pas un doublon : gardée.
  * - Les versions arabes sont gardées (beIN Sports…), comme les chaînes de langue inconnue.
- * - beIN Sports : toutes les langues gardées (demande de l'auteur).
+ * - beIN Sports et Alkass : toutes les langues gardées (demande de l'auteur).
+ * - La langue n'est lue qu'au début ou à la fin du nom (« FR| … », « … DE »).
  * - Chaînes numérotées (Eurosport 1 / Eurosport 2) : différentes, jamais regroupées.
  */
 object SportLanguages {
@@ -15,23 +16,29 @@ object SportLanguages {
         "en" to listOf("en", "eng", "english", "uk", "gb", "us", "usa", "ie", "anglais"),
         "ar" to listOf("ar", "ara", "arabic", "arab", "arabia", "mena", "عربي", "العربية"),
         "x" to listOf(
-            "de", "ger", "deu", "german", "deutsch", "deutschland", "at", "it", "ita", "italia", "italy", "es", "esp", "spa", "spain", "españa",
+            "de", "ger", "deu", "german", "deutsch", "deutschland", "it", "ita", "italia", "italy", "es", "esp", "spa", "spain", "españa",
             "pt", "por", "portugal", "br", "brasil", "brazil", "pl", "pol", "polska", "poland", "nl", "ned", "nederland", "ro", "rom", "romania",
             "tr", "tur", "turk", "türk", "turkey", "gr", "greece", "hu", "hun", "cz", "cze", "sk", "se", "swe", "sweden", "dk", "den", "denmark",
-            "no", "nor", "norway", "fi", "fin", "finland", "ru", "rus", "russia", "bg", "bul", "rs", "srb", "serbia", "hr", "cro", "croatia",
-            "si", "slo", "ba", "mk", "al", "alb", "ua", "ukr", "latam", "latino", "mx", "ar-es", "ex-yu", "exyu", "balkan", "il", "in", "hindi", "asia",
+            "nor", "norway", "fi", "fin", "finland", "ru", "rus", "russia", "bg", "bul", "rs", "srb", "serbia", "hr", "cro", "croatia",
+            "slo", "mk", "alb", "ua", "ukr", "latam", "latino", "mx", "ar-es", "ex-yu", "exyu", "balkan", "il", "hindi", "asia",
         ),
     )
     private val TOKEN_LANG: Map<String, String> = CODES.flatMap { (l, ws) -> ws.map { it to l } }.toMap()
-    private val bein = Regex("""\bbein\b|بي\s*إن""", RegexOption.IGNORE_CASE)
+    private val quality = hashSetOf("hd", "fhd", "uhd", "sd", "4k", "hevc", "h265", "1080p", "720p", "backup", "vip", "raw", "live")
     private val split = Regex("""[\s|:/\-\[\]()•.,_]+""")
 
     private fun tokens(s: String) = s.lowercase().split(split).filter { it.isNotEmpty() }
 
     /** "fr", "en", "ar", "x" (autre langue) ou "" (inconnue). */
     fun language(c: Channel): String {
-        tokens(c.name).firstNotNullOfOrNull { TOKEN_LANG[it] }?.let { return it }
-        tokens(c.group).firstNotNullOfOrNull { TOKEN_LANG[it] }?.let { return it }
+        // Seulement au début ou à la fin (« FR| … », « … DE », « … (Italia) ») : « Equipe de France » n'est pas allemand.
+        fun edge(s: String): String? {
+            val t = tokens(s).filter { it !in quality }
+            if (t.isEmpty()) return null
+            return TOKEN_LANG[t.first()] ?: TOKEN_LANG[t.last()]
+        }
+        edge(c.name)?.let { return it }
+        edge(c.group)?.let { return it }
         c.lang.lowercase().split(';', ',').map { it.trim() }.firstNotNullOfOrNull { l ->
             when { l.startsWith("fr") -> "fr"; l.startsWith("en") -> "en"; l.startsWith("ar") -> "ar"; l.length in 2..12 -> "x"; else -> null }
         }?.let { return it }
@@ -46,7 +53,7 @@ object SportLanguages {
     /** Versions en d'autres langues à cacher (chaînes de sport qui existent aussi en FR ou EN). */
     fun extras(all: List<Channel>): Set<Channel> {
         val out = HashSet<Channel>()
-        all.filter { !StreamUrl.isVod(it.url) && NorthAmerica.isSport(it) && !bein.containsMatchIn(it.name) }
+        all.filter { !StreamUrl.isVod(it.url) && NorthAmerica.isSport(it) && !Playlists.isBeinAlkass(it) }
             .groupBy { baseKey(it) }
             .forEach { (k, l) ->
                 if (k.length < 2) return@forEach

@@ -37,10 +37,14 @@
     <string name="bad_link">Lien non reconnu : il doit commencer par http:// ou https://</string>
     <string name="not_playlist">ce lien ouvre une page web, pas une playlist</string>
     <string name="stream_checking">Vérification du lien…</string>
-    <string name="stream_dead">Lien mort : le serveur ne répond plus. Essaie une autre chaîne.</string>
-    <string name="stream_dead_code">Lien mort ou expiré (erreur %1$d). Essaie une autre chaîne.</string>
+    <string name="stream_dead">Lien mort : le serveur ne répond plus. Essayez une autre chaîne.</string>
+    <string name="stream_dead_code">Lien mort ou expiré (erreur %1$d). Essayez une autre chaîne.</string>
+    <string name="stream_refused">Le serveur refuse l\'accès (erreur %1$d) : abonnement terminé, lien expiré ou appareil non autorisé. Toute la liste reste noire dans ce cas : demandez une liste à jour à celui qui l\'a fournie.</string>
+    <string name="stream_server_error">Le serveur de cette liste est en panne (erreur %1$d). Réessayez plus tard.</string>
+    <string name="stream_web_page">Le serveur renvoie une page web au lieu de la vidéo : lien expiré ou protégé. Demandez une liste à jour.</string>
+    <string name="stream_certificate">Le certificat de sécurité du serveur n\'est pas valide : la connexion est refusée.</string>
     <string name="stream_format">Le lien répond, mais ce format n\'est pas lisible (même par VLC).</string>
-    <string name="stream_error">Flux indisponible pour le moment. Essaie une autre chaîne.</string>
+    <string name="stream_error">Flux indisponible pour le moment. Essayez une autre chaîne.</string>
     <string name="fav_added">Ajoutée aux favoris</string>
     <string name="fav_removed">Retirée des favoris</string>
     <string name="menu_fav">★ Ajouter aux favoris</string>
