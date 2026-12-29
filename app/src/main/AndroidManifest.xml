@@ -16,7 +16,6 @@
     <!-- Bouton « Ouvrir TiviMate » après l'envoi des chaînes (Android 11 et plus). -->
     <queries>
         <package android:name="ar.tvplayer.tv" />
-        <package android:name="com.tvlibre.player" />
         <package android:name="com.esaba.downloader" />
     </queries>
 

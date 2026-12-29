@@ -101,8 +101,6 @@ class MainActivity : AppCompatActivity() {
         const val UPDATE_VERSION_URL = "$RELEASE/version.txt"
         const val UPDATE_APK_URL = "$RELEASE/TVLibre.apk"
         /** M'toussa TV : appli sœur, installée depuis TV Libre en un bouton. */
-        const val MTOUSSA_APK_URL = "https://github.com/ProAndNoob/tv-libre/releases/download/lecteur/Lecteur.apk"
-        const val MTOUSSA_PACKAGE = "com.tvlibre.player"
         /** Toutes mes playlists réunies en une liste, rangée par catégorie. */
         const val ALL_MINE = "mes-playlists-toutes"
     }
@@ -275,8 +273,7 @@ class MainActivity : AppCompatActivity() {
                     .showSoftInput(search, android.view.inputmethod.InputMethodManager.SHOW_IMPLICIT)
             }),
             HomeView.Tile("⚙", getString(R.string.home_settings), { settings() }),
-        ) + (if (BuildConfig.APPLICATION_ID == "com.tvlibre.app" && BuildConfig.WITH_PRESETS)
-            listOf(HomeView.Tile("📲", mtoussaLabel(), { mtoussa() })) else emptyList())
+        )
         shelvesShown = VodShelves.encode(prefs.vodShelves)
         val v = HomeView(this, playlistTitle(), tiles)
         home = v
@@ -321,23 +318,8 @@ class MainActivity : AppCompatActivity() {
      * pourcentage) puis ouvre l'installateur d'Android. Elle s'installe par-dessus : chaînes,
      * favoris et playlists sont gardés. Sans navigateur ni Downloader.
      */
-    /** M'toussa TV déjà là : on l'ouvre ; sinon on la télécharge et on l'installe. */
-    private fun mtoussa() {
-        val launch = packageManager.getLeanbackLaunchIntentForPackage(MTOUSSA_PACKAGE)
-            ?: packageManager.getLaunchIntentForPackage(MTOUSSA_PACKAGE)
-        if (launch != null) {
-            try { startActivity(launch); return } catch (_: Exception) {}
-        }
-        installUpdate(MTOUSSA_APK_URL)
-    }
-
-    private fun mtoussaLabel(): String = getString(
-        if (packageManager.getLaunchIntentForPackage(MTOUSSA_PACKAGE) != null ||
-            packageManager.getLeanbackLaunchIntentForPackage(MTOUSSA_PACKAGE) != null) R.string.mtoussa_open else R.string.mtoussa_install
-    )
-
     private fun installUpdate(apkUrl: String = UPDATE_APK_URL) {
-        AppInstaller.install(this, apkUrl, if (apkUrl == UPDATE_APK_URL) "TV Libre" else "SABEG IPTV")
+        AppInstaller.install(this, apkUrl, "TV Libre")
     }
 
 
@@ -740,8 +722,7 @@ class MainActivity : AppCompatActivity() {
             getString(R.string.set_sort, getString(if (prefs.sortAz) R.string.sort_az else R.string.sort_list)),
             getString(R.string.tivimate),
             getString(R.string.tm_auto, onOff(prefs.tivimateAuto)),
-        ) + (if (BuildConfig.APPLICATION_ID == "com.tvlibre.app" && BuildConfig.WITH_PRESETS) listOf("📲 " + mtoussaLabel()) else emptyList()) +
-            "👁 Aperçu en descendant dans la liste : ${onOff(prefs.previewOnMove)}" +
+        ) + "👁 Aperçu en descendant dans la liste : ${onOff(prefs.previewOnMove)}" +
             "⬆ Mise à jour de l'appli (version ${BuildConfig.VERSION_NAME})"
         AlertDialog.Builder(this)
             .setTitle(R.string.settings)
@@ -756,7 +737,6 @@ class MainActivity : AppCompatActivity() {
                     6 -> exportTiviMate()
                     items.lastIndex -> (application as? TvLibreApp)?.checkUpdate(manual = true)
                     items.lastIndex - 1 -> { prefs.previewOnMove = !prefs.previewOnMove; if (!prefs.previewOnMove) stopPreview(); settings() }
-                    8 -> mtoussa()
                     else -> {
                         prefs.tivimateAuto = !prefs.tivimateAuto
                         if (prefs.tivimateAuto) TiviMateService.start(applicationContext)

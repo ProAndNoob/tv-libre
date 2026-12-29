@@ -16,7 +16,6 @@ import androidx.appcompat.app.AlertDialog
 object Downloader {
     const val PACKAGE = "com.esaba.downloader"
     const val TV_LIBRE_URL = "https://github.com/ProAndNoob/tv-libre/releases/download/latest/TVLibre.apk"
-    const val PRO_URL = "https://github.com/ProAndNoob/tv-libre/releases/download/lecteur/Lecteur.apk"
 
     /** Code court de Downloader (aftv.news) pour TV Libre : plus simple à taper à la télécommande. */
     private fun codeLine(url: String) = if (url == TV_LIBRE_URL) "Code Downloader : 5082500\n\n" else ""

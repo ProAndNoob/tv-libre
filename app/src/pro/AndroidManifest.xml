@@ -18,10 +18,6 @@
     <!-- Mise à jour installée depuis l'appli. -->
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
 
-    <queries>
-        <package android:name="com.tvlibre.app" />
-    </queries>
-
     <application>
         <!-- L'écran de TV Libre reste dans le code mais n'est pas l'accueil de M'toussa TV. -->
         <activity android:name=".MainActivity" tools:node="merge">

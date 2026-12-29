@@ -23,18 +23,16 @@ class DuplicatesTest {
     }
 
     @Test
-    fun deletedServerNotReimportedFromTvLibre() {
+    fun oldTvLibreSourceRemovedServersKept() {
+        // SABEG IPTV séparée de TV Libre : la source 127.0.0.1 part, mes serveurs restent.
         val store = ProStore(ApplicationProvider.getApplicationContext())
-        val url = "http://mort.example:8080/get.php?username=a&password=b&type=m3u_plus"
-        val data = Transfer.Data(listOf(Transfer.Item("Mort", url = url)), listOf(Transfer.Item("📝 Sport", m3u = "#EXTM3U\n#EXTINF:-1,A\nhttp://a.example/a.m3u8\n")), emptyList())
-        store.merge(data)
-        val p = store.playlists.first { it.url == url }
-        val f = store.playlists.first { it.name == "📝 Sport" }
-        store.remove(p.id); store.remove(f.id)
-        store.merge(data)
-        assertTrue(store.playlists.none { it.url == url || it.name == "📝 Sport" })
-        // Rajouté à la main : il revient.
-        store.add(ProStore.Playlist(store.newId(), "Mort", url))
+        val url = "http://mon.example:8080/get.php?username=a&password=b&type=m3u_plus"
+        store.playlists = listOf(
+            ProStore.Playlist("tvlibre", "TV Libre", ProStore.TV_LIBRE_LOCAL, autoHours = 6),
+            ProStore.Playlist("tlx", "Mon serveur", url, autoHours = 12),
+        )
+        store.dropTvLibre()
+        assertTrue(store.playlists.none { it.url == ProStore.TV_LIBRE_LOCAL })
         assertTrue(store.playlists.any { it.url == url })
         assertTrue(url !in store.removedUrls)
     }

@@ -191,10 +191,11 @@ class ProActivity : AppCompatActivity() {
     private fun start() {
         // Mondiva : seulement les listes fournies ; téléphone et box gérés ensemble.
         if (BuildConfig.LOCKED) { store.purgeForeign(); handler.removeCallbacks(syncLoop); handler.postDelayed(syncLoop, 5_000) }
-        // Tout ce que j'ai dans TV Libre (serveurs, Xtream, playlists, mes liens) arrive tout seul.
+        // Plus aucun lien avec TV Libre : l'ancienne source « TV Libre » est retirée.
+        store.dropTvLibre()
         // Toutes les chaînes gratuites pour tout le monde (pas seulement la liste intégrée).
         store.addFreeLists(AUTO_FALLBACK)
-        importAll(silent = true)
+        refreshPlaylists(force = false)
         lifecycleScope.launch {
             val text = withContext(Dispatchers.IO) { runCatching { Loader.download(autoUrl) }.getOrNull() } ?: return@launch
             if (!isFinishing && store.addFreeLists(parseLists(text)) > 0) refreshPlaylists(force = false)
@@ -504,7 +505,7 @@ class ProActivity : AppCompatActivity() {
 
     /** Toutes les 30 min : playlists à mettre à jour (selon le réglage de chacune). */
     private val autoRefresh = object : Runnable {
-        override fun run() { importAll(silent = true); loadCinema(); handler.postDelayed(this, 30 * 60_000L) }
+        override fun run() { refreshPlaylists(force = false); loadCinema(); handler.postDelayed(this, 30 * 60_000L) }
     }
 
     /** Horloge, avancement des émissions, contrôle adulte (toutes les 20 s). */
@@ -2235,7 +2236,7 @@ class ProActivity : AppCompatActivity() {
         if (broken.isNotEmpty()) out += ProSettings.Entry(R.drawable.ic_s_warn, "Listes en panne", "${broken.size} liste(s) sans réponse", page = { brokenPage() })
         out += ProSettings.Entry(R.drawable.ic_s_update, "Tout mettre à jour maintenant") { refreshPlaylists(force = true); Toast.makeText(this, "Mise à jour des playlists…", Toast.LENGTH_SHORT).show() }
         out += ProSettings.Entry(R.drawable.ic_s_globe, "Chercher de nouvelles listes") { catalogue() }
-        if (!BuildConfig.LOCKED) out += ProSettings.Entry(R.drawable.ic_s_import, "Importer", "TV Libre, TiviMate, fichier") { importMenu() }
+        if (!BuildConfig.LOCKED) out += ProSettings.Entry(R.drawable.ic_s_import, "Importer", "TiviMate, fichier") { importMenu() }
         if (list.isNotEmpty()) out += ProSettings.Entry(R.drawable.ic_s_delete, "Effacer des serveurs", "Morts ou inutiles", danger = true) { deleteServers() }
         return out
     }
@@ -2253,7 +2254,7 @@ class ProActivity : AppCompatActivity() {
 
     /**
      * Effacer plusieurs serveurs d'un coup : ❌ (sans chaîne) en tête, « Cocher les ❌ » les coche
-     * tous ; rien n'est effacé sans « Effacer ». L'import depuis TV Libre ne les remet pas.
+     * tous ; rien n'est effacé sans « Effacer ».
      */
     private fun deleteServers() {
         val list = store.playlists.sortedByDescending { it.enabled && lists[it.id].isNullOrEmpty() }
@@ -2494,70 +2495,14 @@ class ProActivity : AppCompatActivity() {
     private fun importMenu() {
         if (BuildConfig.LOCKED) return
         dialog("📥 Importer", listOf(
-            "📺 Tout importer de TV Libre (serveurs, Xtream, playlists, mes liens)" to { importAll(silent = false) },
             "💾 Sauvegarde TiviMate (ou autre lecteur)" to { pickForBackup = true; pickFile.launch(arrayOf("*/*")) },
             "🔗 Lien de ma liste TiviMate" to { addPlaylist() },
             "📄 Fichier M3U de l'appareil" to { pickForBackup = false; pickFile.launch(arrayOf("*/*")) },
         ))
     }
 
-    /** Lit tout ce que j'ai ajouté dans TV Libre sur cet appareil (null : TV Libre absente ou ancienne). */
-    private fun readTvLibre(): Transfer.Data? = runCatching {
-        contentResolver.openInputStream(Uri.parse(Transfer.URI))?.use { Transfer.decode(it.readBytes().toString(Charsets.UTF_8)) }
-    }.getOrNull()
-
     /** À faire une fois toutes les playlists chargées. */
     private var afterLoad: (() -> Unit)? = null
-
-    /**
-     * Importe d'un coup tous mes serveurs, codes Xtream, playlists, mes liens et mes playlists 📝
-     * de TV Libre. Fait à chaque ouverture et toutes les 30 min : un ajout dans TV Libre arrive ici.
-     */
-    private fun importAll(silent: Boolean) {
-        if (BuildConfig.LOCKED) { refreshPlaylists(force = false); return }
-        lifecycleScope.launch {
-            val d = withContext(Dispatchers.IO) { readTvLibre() }
-            if (isFinishing) return@launch
-            if (d == null) {
-                if (silent) refreshPlaylists(force = false) else importTvLibre()
-                return@launch
-            }
-            val m = withContext(Dispatchers.IO) { store.merge(d) }
-            if (m.added > 0 || m.filesUpdated > 0) {
-                Toast.makeText(this@ProActivity, "📺 TV Libre : ${m.added} serveurs / playlists ajoutés. Chargement…", Toast.LENGTH_LONG).show()
-            }
-            if (!silent) {
-                showMessage("TV Libre : ${d.playlists.size + d.files.size} sources. Chargement des chaînes…", 8000)
-                afterLoad = {
-                    AlertDialog.Builder(this@ProActivity)
-                        .setTitle("✅ TV Libre importée")
-                        .setMessage("${d.playlists.size} serveurs et playlists, ${d.files.size} listes (mes liens, 📝).\n" +
-                            "${getString(R.string.app_name)} : ${store.playlists.count { it.enabled }} playlists, ${all.size} chaînes.")
-                        .setPositiveButton(R.string.ok, null).show()
-                }
-            }
-            refreshPlaylists(force = false)
-        }
-    }
-
-    /** TV Libre met toutes ses chaînes (et serveurs) à disposition sur la box : 127.0.0.1:8089. */
-    private fun importTvLibre() {
-        if (BuildConfig.LOCKED) return
-        val existing = store.playlists.firstOrNull { it.url == ProStore.TV_LIBRE_LOCAL }
-        if (existing == null) store.add(ProStore.Playlist("tvlibre", "TV Libre (mes chaînes, mes serveurs)", ProStore.TV_LIBRE_LOCAL, autoHours = 6))
-        else if (!existing.enabled) store.update(existing.copy(enabled = true))
-        lifecycleScope.launch {
-            val ok = withContext(Dispatchers.IO) { runCatching { Loader.download(ProStore.TV_LIBRE_LOCAL).contains("#EXTINF") }.getOrDefault(false) }
-            if (ok) { refreshPlaylists(force = true, only = "tvlibre"); Toast.makeText(this@ProActivity, "TV Libre : chaînes importées", Toast.LENGTH_LONG).show() }
-            else AlertDialog.Builder(this@ProActivity).setTitle("TV Libre")
-                .setMessage("Ouvrez TV Libre sur cette box, puis Réglages > « 📤 Envoyer toutes mes chaînes vers TiviMate ». Revenez ici et refaites Importer : toutes vos chaînes et vos serveurs arrivent.")
-                .setPositiveButton("Ouvrir TV Libre") { _, _ ->
-                    packageManager.getLaunchIntentForPackage("com.tvlibre.app")?.let { startActivity(it) }
-                        ?: Toast.makeText(this@ProActivity, "TV Libre n'est pas installée sur cet appareil", Toast.LENGTH_LONG).show()
-                }
-                .setNegativeButton(R.string.cancel, null).show()
-        }
-    }
 
     private fun importFile(uri: Uri) {
         if (BuildConfig.LOCKED) return

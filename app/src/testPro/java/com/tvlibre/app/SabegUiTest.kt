@@ -63,10 +63,11 @@ class SabegUiTest {
         ProActivity.autoUrl = "http://127.0.0.1:9/automatique.txt"
         val store = ProStore(ctx)
         store.playlists = listOf(
-            ProStore.Playlist("tvlibre", "TV Libre", ProStore.TV_LIBRE_LOCAL, autoHours = 6),
+            ProStore.Playlist("serveur", "Mon serveur", ProStore.FILE + java.io.File(ctx.filesDir, "serveur-source.m3u").absolutePath, autoHours = 0),
             ProStore.Playlist("integrees", "Intégrées", Playlists.MINE_ID, autoHours = 24),
         )
-        store.saveCache("tvlibre", fake.take(3))
+        java.io.File(ctx.filesDir, "serveur-source.m3u").writeText(M3uParser.write(fake.take(3)))
+        store.saveCache("serveur", fake.take(3))
         store.saveCache("integrees", fake.drop(2)) // TF1 en double : gardée une seule fois
         store.startOnLast = false
         store.codeHash = SabegCodes.HASHES.first() // appli déjà activée

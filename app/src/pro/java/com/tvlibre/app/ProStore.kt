@@ -114,14 +114,8 @@ class ProStore(private val ctx: Context) {
         Prefs(ctx).let { pr -> if (pr.epgUrls.isNotEmpty()) pr.epgUrls = emptyList() }
     }
 
-    /** Première ouverture : les chaînes de TV Libre (sur cet appareil) et la liste intégrée. */
-    private fun defaults(): String = encode(
-        if (BuildConfig.LOCKED) listOf(Playlist("integrees", "Chaînes libres (intégrées)", Playlists.MINE_ID, autoHours = 24))
-        else listOf(
-            Playlist("tvlibre", "TV Libre (mes chaînes, mes serveurs)", TV_LIBRE_LOCAL, autoHours = 6),
-            Playlist("integrees", "Chaînes libres (intégrées)", Playlists.MINE_ID, autoHours = 24),
-        )
-    )
+    /** Première ouverture : la liste intégrée (rien ne vient de TV Libre). */
+    private fun defaults(): String = encode(listOf(Playlist("integrees", "Chaînes libres (intégrées)", Playlists.MINE_ID, autoHours = 24)))
 
     /**
      * Listes gratuites ajoutées toutes seules (installation neuve comme mise à jour) : chaque
@@ -234,47 +228,16 @@ class ProStore(private val ctx: Context) {
         return Playlist(id, name, FILE + f.absolutePath, autoHours = 0).also { add(it) }
     }
 
-    /** Résultat d'un transfert depuis TV Libre. */
-    data class Merged(val added: Int, val filesUpdated: Int, val total: Int)
-
     /**
-     * Ajoute tout ce qui vient de TV Libre : chaque serveur / Xtream / lien de playlist devient
-     * une playlist (déjà là : gardée telle quelle), mes liens et mes playlists 📝 deviennent des
-     * fichiers (mis à jour à chaque transfert). Rien n'est retiré, rien n'est filtré sauf l'adulte.
+     * SABEG IPTV est séparée de TV Libre : l'ancienne source « TV Libre » (127.0.0.1) est retirée.
+     * Les serveurs et listes déjà copiés ici restent : ce sont les miens.
      */
-    @Synchronized fun merge(d: Transfer.Data): Merged {
-        if (BuildConfig.LOCKED) return Merged(0, 0, playlists.size)
+    @Synchronized fun dropTvLibre() {
         val old = playlists
-        // Ce que j'ai effacé dans M'toussa TV n'est jamais remis.
-        val known = old.map { it.url }.toHashSet().apply { addAll(removedUrls) }
-        val goneIds = removedIds
-        val fresh = mutableListOf<Playlist>()
-        for (it in d.playlists) {
-            val url = it.url.trim()
-            if (url.isEmpty() || Playlists.isAdultUrl(url) || Playlists.isAdultText(it.name)) continue
-            if (!known.add(url)) continue
-            val name = it.name.ifBlank { guessName(url) }
-            fresh += Playlist("tl" + (url.hashCode().toLong() and 0xffffffffL).toString(36), name, url, autoHours = if (Xtream.fromUrl(url) != null) 12 else 24)
-        }
-        var updated = 0
-        for (it in d.files) {
-            if (Playlists.isAdultText(it.name)) continue
-            val id0 = "tlf" + (it.name.hashCode().toLong() and 0xffffffffL).toString(36)
-            if (id0 in goneIds) continue
-            val id = "tlf" + (it.name.hashCode().toLong() and 0xffffffffL).toString(36)
-            val f = File(dir, "$id-source.m3u")
-            val text = M3uParser.write(Playlists.noAdult(M3uParser.parse(it.m3u)))
-            if (!f.exists() || f.readText() != text) {
-                f.writeText(text); updated++
-                sp.edit().remove("loaded:$id").apply()
-            }
-            if (old.none { p -> p.id == id } && fresh.none { p -> p.id == id }) fresh += Playlist(id, it.name, FILE + f.absolutePath, autoHours = 0)
-        }
-        // Le passage par 127.0.0.1 (copie aplatie) n'est plus utile : désactivé, pas effacé.
-        val now = (old + fresh).map { p -> if (p.url == TV_LIBRE_LOCAL && (d.playlists.isNotEmpty() || d.files.isNotEmpty())) p.copy(enabled = false) else p }
-        if (fresh.isNotEmpty() || now != old) playlists = now
-        if (d.epg.isNotEmpty()) Prefs(ctx).let { pr -> pr.epgUrls = (pr.epgUrls + d.epg).distinct() }
-        return Merged(fresh.count { !it.isFile }, updated, now.size)
+        val gone = old.filter { it.url == TV_LIBRE_LOCAL }
+        if (gone.isEmpty()) return
+        gone.forEach { cacheFile(it.id).delete(); sp.edit().remove("loaded:${it.id}").remove("tried:${it.id}").apply() }
+        playlists = old - gone.toSet()
     }
 
     // ---------- Groupes ----------
