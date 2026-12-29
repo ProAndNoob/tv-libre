@@ -28,6 +28,8 @@ class NorthAmericaTest {
             ch("TVA Sports", "", "TVASports.ca"),
             ch("NBA TV", "USA"),
             ch("beIN Sports USA", "Sports", "beINSportsUSA.us"),
+            ch("HBO", "Movies", "HBO.us"), ch("Movies!", "", "Movies.us"), ch("Super Écran 1", "", "SuperEcran1.ca"),
+            ch("Pluto TV Action Movies", "Movies", "PlutoAction.us"), ch("TCM", "", "TCM.us"),
         ).forEach { assertFalse(it.toString(), NorthAmerica.isHidden(it)) }
     }
 
