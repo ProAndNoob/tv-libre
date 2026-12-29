@@ -259,7 +259,7 @@ https://amg00378-amg00378c4-freelivesports-emea-5637.playouts.now.amagi.tv/playl
 
     fun isAdult(c: Channel): Boolean =
         isAdultText(c.name) || isAdultText(c.group) || isAdultText(c.tvgId) || isAdultUrl(c.url) || isIsrael(c) ||
-            Religion.isOtherFaith(c)
+            Religion.isOtherFaith(c) || NorthAmerica.isHidden(c)
 
     /**
      * Chaînes d'Israël : retirées partout, listes ajoutées comprises (demande de l'auteur,
