@@ -36,7 +36,7 @@ class SabegUiTest {
         Channel("Canal Algérie", "http://127.0.0.1:9/a.m3u8", group = "Algérie", tvgId = "CanalAlgerie.dz"),
         Channel("A3", "http://127.0.0.1:9/b.m3u8", group = "Algérie"),
         Channel("TF1", "http://127.0.0.1:9/c.m3u8", group = "France", catchup = "append", catchupSource = "?utc={utc}", catchupDays = 7),
-        Channel("France 24", "http://127.0.0.1:9/d.m3u8", group = "Info"),
+        Channel("France 5", "http://127.0.0.1:9/d.m3u8", group = "Culture"),
         Channel("Sport 1", "http://127.0.0.1:9/e.ts", group = "Sport"),
     )
 
@@ -353,7 +353,7 @@ class SabegUiTest {
         Epg.data = Epg.keysFor(fake[3]).associateWith { listOf(Prog(now - 60_000, now + 3_600_000, Epg.ADULT)) }
         val a = Robolectric.buildActivity(ProActivity::class.java).setup().get()
         idle(19_000)
-        a.play(a.all.first { it.name == "France 24" }); idle()
+        a.play(a.all.first { it.name == "France 5" }); idle()
         assertTrue(a.listPanel.visibility == View.VISIBLE) // retour à la liste, lecture coupée
     }
 }

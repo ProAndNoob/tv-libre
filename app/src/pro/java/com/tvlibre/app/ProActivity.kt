@@ -53,6 +53,9 @@ class ProActivity : AppCompatActivity() {
         const val RECENTS = "\u0001recents"
         const val ALL = "\u0001toutes"
         const val SEARCH = "\u0001recherche"
+        /** Dossier spécial : toutes les chaînes beIN et Alkass des listes, toutes langues. */
+        const val BEIN_ALKASS = "⚽ beIN & Alkass"
+        private val BEIN_ALKASS_RX = Regex("""\bbein\b|alkass|al\s*kass|الكأس|الكاس|بي\s*إن""", RegexOption.IGNORE_CASE)
         /** Dossiers des favoris (sous « Favoris ») : « \u0001fav:fr », « \u0001fav:sport »… */
         const val FAV_DIR = "\u0001fav:"
         /** Un groupe par serveur ajouté par l'utilisateur : « \u0001srv:<id> » (toutes ses chaînes en direct). */
@@ -1213,6 +1216,11 @@ class ProActivity : AppCompatActivity() {
             val l = byKey[k]!!
             byG[display[k]!!] = if (tidy) l.sortedWith(ProGroups.byName) else l
         }
+        // Dossier spécial beIN & Alkass (demande de l'auteur) : toutes leurs chaînes déjà dans les listes, toutes langues.
+        val beinAlkass = sortedKeys.filter { kindOf(it) == 0 && userKey(it) !in hiddenKeys }.flatMap { byKey[it]!! }
+            .filter { BEIN_ALKASS_RX.containsMatchIn(it.name) }.distinctBy { it.url }
+            .map { it.copy(group = BEIN_ALKASS) }.sortedWith(ProGroups.byName)
+        if (beinAlkass.isNotEmpty()) byG[BEIN_ALKASS] = beinAlkass
         val liveNames = sortedKeys.filter { kindOf(it) == 0 }.map { display[it]!! }
         val visible = sortedKeys.filter { userKey(it) !in hiddenKeys }.map { display[it]!! }
         // « Toutes les chaînes » : seulement le direct (les films et séries ont leurs groupes à part).
@@ -1236,7 +1244,7 @@ class ProActivity : AppCompatActivity() {
             for (c in l) byU.putIfAbsent(c.url, c)
         }
         // En bas : Cinéma français, Cinéma anglais, Séries, Reportages.
-        val groups = listOf(SEARCH, ALL, FAVS, RECENTS) + servers.keys + visible + ProCinema.KEYS
+        val groups = listOf(SEARCH, ALL, FAVS, RECENTS) + (if (beinAlkass.isNotEmpty()) listOf(BEIN_ALKASS) else emptyList()) + servers.keys + visible + ProCinema.KEYS
         return Built(all, numbers, groups, byG, byU, liveNames, backups, servers)
     }
 
@@ -1254,8 +1262,18 @@ class ProActivity : AppCompatActivity() {
     internal fun refreshAll(after: () -> Unit = {}) {
         // Mes serveurs passent avant les listes fournies : en double, c'est leur chaîne qui est montrée.
         val enabled = store.playlists.filter { it.enabled }.sortedBy { if (store.isProvided(it)) 1 else 0 }
-        val input = enabled.map { lists[it.id].orEmpty() }
-        val mine = enabled.filter { !store.isProvided(it) }.map { SERVER + it.id to lists[it.id].orEmpty() }
+        // Listes fournies : religions autres que l'islam, USA/Canada hors sport et cinéma, info (sauf Algérie), Pluto cachés.
+        // Listes de l'utilisateur : intactes, sauf le sport en plusieurs langues (seulement FR et EN, beIN : toutes).
+        val raw = enabled.map { store.isProvided(it) to lists[it.id].orEmpty() }
+        val mineRaw = enabled.filter { !store.isProvided(it) }.map { SERVER + it.id to lists[it.id].orEmpty() }
+        var mine = mineRaw
+        fun input(): List<List<Channel>> {
+            val lists = raw.map { (provided, l) -> if (provided) Playlists.trimProvided(l) else l }
+            val extra = SportLanguages.extras(lists.flatten())
+            if (extra.isEmpty()) return lists
+            mine = mineRaw.map { (k, l) -> k to l.filterNot { it in extra } }
+            return lists.map { l -> l.filterNot { it in extra } }
+        }
         val dead = if (store.hideDead) DeadChannels.deadUrls() else emptySet()
         val hiddenCh = prefs.notShown
         val order = store.groupOrder
@@ -1263,9 +1281,9 @@ class ProActivity : AppCompatActivity() {
         val tidy = store.tidy
         val hideDup = store.hideDuplicates
         val gen = ++buildGen
-        if (input.sumOf { it.size } < 3_000) { compute(input, hiddenCh, order, hiddenG, tidy, hideDup, dead, mine)?.let { applyBuilt(it) }; after(); return }
+        if (raw.sumOf { it.second.size } < 3_000) { input().let { inp -> compute(inp, hiddenCh, order, hiddenG, tidy, hideDup, dead, mine) }?.let { applyBuilt(it) }; after(); return }
         lifecycleScope.launch {
-            val b = runCatching { withContext(Dispatchers.Default) { compute(input, hiddenCh, order, hiddenG, tidy, hideDup, dead, mine) { gen == buildGen } } }
+            val b = runCatching { withContext(Dispatchers.Default) { val inp = input(); compute(inp, hiddenCh, order, hiddenG, tidy, hideDup, dead, mine) { gen == buildGen } } }
                 .getOrElse { e -> if (e is kotlinx.coroutines.CancellationException) throw e; Guard.record(applicationContext, "rangement", e); showMessage("⚠ Trop de chaînes pour la mémoire de l'appareil.\nDésactivez quelques playlists (Réglages > Playlists).", 8000); after(); return@launch }
             if (!isFinishing) { if (b != null && gen == buildGen) applyBuilt(b); after() }
         }

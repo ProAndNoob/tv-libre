@@ -31,6 +31,7 @@ class ProStore(private val ctx: Context) {
         const val LINKS_ID = "liens"
         /** Listes ajoutées depuis « Chercher de nouvelles listes » (catalogue sur GitHub). */
         const val CATALOGUE_PREFIX = "cat"
+
         private fun clean(s: String) = s.replace('\t', ' ').replace('\n', ' ').trim()
 
         fun encode(list: List<Playlist>): String = list.joinToString("\n") {

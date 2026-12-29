@@ -118,7 +118,9 @@ class MesChainesTest {
             ch("BFM TV (1080p)").copy(group = "TNT"), ch("BFM Lyon (576p)"), ch("BFM2 (1080p)"),
             ch("BFM Business"), ch("BFM TV (576p)").copy(group = "TNT"), ch("TF1").copy(group = "TNT"),
         )
-        assertEquals(listOf("BFM TV (1080p)", "TF1"), Playlists.cleanUp(list).map { it.name })
+        assertEquals(listOf("BFM TV (1080p)", "BFM TV (576p)", "TF1"), Playlists.onlyOneBfm(list).map { it.name })
+        // Depuis le 29/12/2026 les chaînes d'information sont cachées dans les listes fournies.
+        assertEquals(listOf("TF1"), Playlists.cleanUp(list).map { it.name })
     }
 
     @Test
