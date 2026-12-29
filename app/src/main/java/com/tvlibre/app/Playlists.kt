@@ -352,6 +352,19 @@ https://amg00378-amg00378c4-freelivesports-emea-5637.playouts.now.amagi.tv/playl
      * l'utilisateur, demande de l'auteur du 29/12/2026) : chaînes religieuses autres que l'islam,
      * chaînes des USA et du Canada hors sport et cinéma, chaînes d'information (sauf Algérie), Pluto TV, cachées.
      */
+    /**
+     * beIN et Alkass (dossier spécial de SABEG IPTV) : reconnus par le nom, la catégorie ou
+     * l'identifiant du guide, toutes écritures (« beIN SPORTS 1 », « BEINSPORTS1 », « bein1 »,
+     * « AR| SPORT 1 » rangé dans « BEIN SPORTS », « بي إن سبورت », « Al Kass One », « الكأس »).
+     */
+    private val beinAlkass = Regex(
+        """(?<![a-z])bein(?![a-z])|bein\s*sport|beinsport|bein\s*(max|xtra|movies?|series|drama|gourmet|junior|box|news|nba|premium|ent)|al\s*-?\s*kass|alkass|بي\s*[إا]ن|بين\s*سبورت|الكأس|الكاس""",
+        RegexOption.IGNORE_CASE,
+    )
+
+    fun isBeinAlkass(c: Channel): Boolean =
+        beinAlkass.containsMatchIn(c.name) || beinAlkass.containsMatchIn(c.group) || beinAlkass.containsMatchIn(c.tvgId)
+
     /** Pluto TV : toutes ses chaînes cachées dans les listes fournies (demande de l'auteur, 29/12/2026). */
     fun isPluto(c: Channel): Boolean =
         c.name.contains("pluto", ignoreCase = true) || c.group.contains("pluto", ignoreCase = true) ||
