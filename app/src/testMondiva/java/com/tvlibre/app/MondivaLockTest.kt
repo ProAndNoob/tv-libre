@@ -38,6 +38,8 @@ class MondivaLockTest {
     }
 
     @Before fun seed() {
+        ProActivity.deadCheck = false // adresses fictives (voir DeadChannelsTest)
+        DeadChannels.reset()
         Seats.backend = FakeSeats()
         Prefs(ctx).epgBuiltIn = false
         Prefs(ctx).epgUrls = listOf("http://127.0.0.1:9/epg.xml")
