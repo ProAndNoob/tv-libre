@@ -53,6 +53,9 @@ class ProActivity : AppCompatActivity() {
         const val RECENTS = "\u0001recents"
         const val ALL = "\u0001toutes"
         const val SEARCH = "\u0001recherche"
+        /** Dossier spécial : toutes les chaînes beIN et Alkass des listes, toutes langues. */
+        const val BEIN_ALKASS = "⚽ beIN & Alkass"
+        private val BEIN_ALKASS_RX = Regex("""\bbein\b|alkass|al\s*kass|الكأس|الكاس|بي\s*إن""", RegexOption.IGNORE_CASE)
         /** Dossiers des favoris (sous « Favoris ») : « \u0001fav:fr », « \u0001fav:sport »… */
         const val FAV_DIR = "\u0001fav:"
         private const val RELEASE = "https://github.com/ProAndNoob/tv-libre/releases/download/" + BuildConfig.RELEASE_TAG
@@ -1195,6 +1198,11 @@ class ProActivity : AppCompatActivity() {
             val l = byKey[k]!!
             byG[display[k]!!] = if (tidy) l.sortedWith(ProGroups.byName) else l
         }
+        // Dossier spécial beIN & Alkass (demande de l'auteur) : toutes leurs chaînes déjà dans les listes, toutes langues.
+        val beinAlkass = sortedKeys.filter { kindOf(it) == 0 && userKey(it) !in hiddenKeys }.flatMap { byKey[it]!! }
+            .filter { BEIN_ALKASS_RX.containsMatchIn(it.name) }.distinctBy { it.url }
+            .map { it.copy(group = BEIN_ALKASS) }.sortedWith(ProGroups.byName)
+        if (beinAlkass.isNotEmpty()) byG[BEIN_ALKASS] = beinAlkass
         val liveNames = sortedKeys.filter { kindOf(it) == 0 }.map { display[it]!! }
         val visible = sortedKeys.filter { userKey(it) !in hiddenKeys }.map { display[it]!! }
         // « Toutes les chaînes » : seulement le direct (les films et séries ont leurs groupes à part).
@@ -1207,7 +1215,7 @@ class ProActivity : AppCompatActivity() {
         // Favori ou chaîne récente qui est un doublon masqué : on montre la chaîne gardée.
         for ((dup, kept) in dupOf) byU[kept]?.let { byU.putIfAbsent(dup, it) }
         // En bas : Cinéma français, Cinéma anglais, Séries, Reportages.
-        val groups = listOf(SEARCH, ALL, FAVS, RECENTS) + visible + ProCinema.KEYS
+        val groups = listOf(SEARCH, ALL, FAVS, RECENTS) + (if (beinAlkass.isNotEmpty()) listOf(BEIN_ALKASS) else emptyList()) + visible + ProCinema.KEYS
         return Built(all, numbers, groups, byG, byU, liveNames, backups)
     }
 
