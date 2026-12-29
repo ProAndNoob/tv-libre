@@ -372,6 +372,11 @@ class ProStore(private val ctx: Context) {
      * Même chaîne sur plusieurs serveurs : une seule ligne affichée, les autres serveurs servent
      * de secours (lien suivant si le premier ne marche pas). Rien n'est effacé.
      */
+    /** Chaînes qui ne marchent pas : masquées (vérifiées en arrière-plan, remises quand elles remarchent). */
+    var hideDead: Boolean
+        get() = sp.getBoolean("hideDead", true)
+        set(v) = sp.edit().putBoolean("hideDead", v).apply()
+
     var hideDuplicates: Boolean
         get() = sp.getBoolean("hideDuplicates", true)
         set(v) = sp.edit().putBoolean("hideDuplicates", v).apply()
