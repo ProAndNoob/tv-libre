@@ -21,4 +21,12 @@ class SportLanguagesTest {
             SportLanguages.trim(list).map { it.name },
         )
     }
+
+    @Test fun alkassEtNomsArabesJamaisCaches() {
+        val list = listOf(
+            ch("Al Kass One HD"), ch("EN| Alkass One"), ch("AR| Al Kass Two"), ch("Al Jazeera Sport", "Sport"), ch("EN| Al Jazeera Sport"),
+            ch("Equipe de France Sport"), ch("FR| Equipe de France Sport"), ch("beIN Sports 2 IT"), ch("beIN Sports 2 EN"),
+        )
+        assertEquals(list.map { it.name }, SportLanguages.trim(list).map { it.name })
+    }
 }

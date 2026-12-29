@@ -15,8 +15,8 @@ android {
         applicationId = "com.tvlibre.app"
         minSdk = 21
         targetSdk = 36
-        versionCode = 63
-        versionName = "3.7"
+        versionCode = 64
+        versionName = "3.8"
         // Moteur VLC en version ARM 32 bits seulement (APK ~2 fois plus léger) : elle tourne aussi
         // sur presque tous les appareils 64 bits (Fire TV, box, téléphones).
         ndk { abiFilters += listOf("armeabi-v7a") }
@@ -51,8 +51,8 @@ android {
     }
 
     // SABEG IPTV et Mondiva IPTV Pro : mêmes numéros de version.
-    val proCode = 42
-    val proName = "5.3"
+    val proCode = 43
+    val proName = "5.4"
 
     flavorDimensions += "store"
     productFlavors {

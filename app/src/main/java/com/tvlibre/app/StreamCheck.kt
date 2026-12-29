@@ -128,6 +128,55 @@ object StreamCheck {
         -1
     }
 
+    enum class Why { NO_ANSWER, CERTIFICATE, REFUSED, GONE, SERVER_ERROR, WEB_PAGE, FORMAT, UNTESTABLE }
+
+    /**
+     * Pourquoi une chaîne reste noire, pour un message clair : serveur muet, certificat refusé,
+     * accès refusé (401/403 : abonnement, lien expiré ou appareil non autorisé), lien disparu
+     * (404/410), panne du serveur (5xx), page web au lieu d'une vidéo, ou format illisible.
+     * Simple lecture du début de la réponse : rien n'est contourné.
+     */
+    fun diagnose(full: String): Pair<Why, Int> = try {
+        val (url, headers) = StreamUrl.split(full)
+        var current = URL(url)
+        var result: Pair<Why, Int> = Why.NO_ANSWER to -1
+        for (i in 0 until 5) {
+            val conn = (current.openConnection() as HttpURLConnection).apply {
+                connectTimeout = 6_000
+                readTimeout = 8_000
+                instanceFollowRedirects = false
+                setRequestProperty("User-Agent", StreamUrl.USER_AGENT)
+                headers.forEach { (k, v) -> setRequestProperty(k, v) }
+            }
+            try {
+                val code = conn.responseCode
+                val loc = conn.getHeaderField("Location")
+                if (code in 300..399 && loc != null) { current = URL(current, loc); continue }
+                result = when {
+                    code == 401 || code == 403 || code == 451 -> Why.REFUSED to code
+                    code == 404 || code == 410 -> Why.GONE to code
+                    code >= 500 -> Why.SERVER_ERROR to code
+                    code >= 400 -> Why.REFUSED to code
+                    else -> {
+                        val type = conn.contentType.orEmpty().lowercase()
+                        val head = runCatching { conn.inputStream.use { s -> val b = ByteArray(512); val n = s.read(b); if (n > 0) String(b, 0, n) else "" } }.getOrDefault("")
+                        if ("text/html" in type || head.trimStart().startsWith("<", true)) Why.WEB_PAGE to code else Why.FORMAT to code
+                    }
+                }
+                break
+            } finally { conn.disconnect() }
+        }
+        result
+    } catch (e: java.net.MalformedURLException) {
+        Why.UNTESTABLE to 0 // rtmp://, udp://… : impossible à tester ici
+    } catch (e: javax.net.ssl.SSLException) {
+        Why.CERTIFICATE to -1
+    } catch (e: java.security.cert.CertificateException) {
+        Why.CERTIFICATE to -1
+    } catch (e: Throwable) {
+        Why.NO_ANSWER to -1
+    }
+
     /** Une playlist HLS doit commencer par #EXTM3U ; une page HTML d'erreur ne compte pas. */
     fun looksLikeStream(url: String, head: String): Boolean {
         val h = head.trimStart()
