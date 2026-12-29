@@ -230,11 +230,13 @@ class PlayerActivity : AppCompatActivity() {
                         title.text = if (codes.isEmpty()) name else "$name   🔊 ${Lang.label(codes)}"
                     }
                     override fun onIsPlayingChanged(isPlaying: Boolean) {
-                        if (isPlaying) { error.visibility = View.GONE; tsRetries = 0; watchdog.removeCallbacksAndMessages(null) }
+                        if (isPlaying) { error.visibility = View.GONE; tsRetries = 0; hadPicture = true; watchdog.removeCallbacksAndMessages(null) }
                     }
                     // Un direct .ts qui « se termine » = connexion coupée par le serveur : on reconnecte.
                     override fun onPlaybackStateChanged(state: Int) {
                         if (state == Player.STATE_ENDED) retryTs()
+                        // HD qui coupe (connexion trop juste) : la qualité baisse toute seule au lieu de saccader.
+                        if (state == Player.STATE_BUFFERING && hadPicture) Quality.easeOff(p)
                     }
                 })
             }
@@ -299,12 +301,17 @@ class PlayerActivity : AppCompatActivity() {
         title.text = names.getOrElse(index) { "" }
         if (!preview) { remember(); showInfo() }
         applyQuality(p, title.text.toString())
+        hadPicture = false
+        frameRate.watch(p)
         alt = 0
         asFile = false
         tsRetries = 0
         tsAsHls = false
         playAlt()
     }
+
+    private var hadPicture = false // l'image est passée au moins une fois sur cette chaîne
+    private val frameRate by lazy { DisplayRate.Matcher(this) }
 
     private var tsRetries = 0 // reconnexions du flux .ts en cours
     private var tsAsHls = false // flux .ts relu en .m3u8 (même serveur)
@@ -926,6 +933,7 @@ class PlayerActivity : AppCompatActivity() {
         retryHandler.removeCallbacksAndMessages(null)
         handler.removeCallbacks(hideControls)
         handler.removeCallbacks(infoTick)
+        frameRate.reset()
         player?.release()
         player = null
     }

@@ -793,6 +793,17 @@ object Quality {
 
     fun isHd(c: Channel) = height(c.name) >= 720
 
+    /**
+     * Le lecteur force la meilleure qualité (HD) mais l'image s'arrête pour charger : la connexion
+     * ne suit pas. On laisse alors le lecteur choisir la qualité selon le débit (il remonte tout
+     * seul quand la connexion le permet). Rien ne change si la qualité n'était pas forcée.
+     */
+    fun easeOff(p: androidx.media3.common.Player) {
+        val now = p.trackSelectionParameters
+        if (!now.forceHighestSupportedBitrate) return
+        p.trackSelectionParameters = now.buildUpon().setForceHighestSupportedBitrate(false).build()
+    }
+
     /** SD = la plus légère connue sous 720p ; HD = la meilleure à partir de 720p. */
     private fun sdAndHd(versions: List<Channel>): List<Channel> {
         val sd = versions.filter { height(it.name) in 1..719 }.minByOrNull { height(it.name) }
