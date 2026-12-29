@@ -88,7 +88,7 @@ object Loader {
                     }
                 }
                 // Tous mes serveurs : une seule liste, catégories fusionnées et rangées, doublons regroupés.
-                if (key == ALL_MINE) return Collected(ServerMerge.merge(perSource), errors, headerEpg, singleStream)
+                if (key == ALL_MINE) return Collected(SportLanguages.trim(ServerMerge.merge(perSource)), errors, headerEpg, singleStream)
                 perSource.flatten().let { if (preset != null) Playlists.cleanUp(if (preset.id == "demo") it else onlyAllowedLanguages(it, downloaded)) else Playlists.mergeDuplicates(Playlists.noAdult(
                     // Liste iptv-org (pays, langue, catégorie) : seulement français, arabe, anglais, berbère ; le sport est gardé.
                     if ("/iptv/" in key || "iptv-org" in key) onlyAllowedLanguages(it, downloaded) else it
@@ -96,6 +96,8 @@ object Loader {
                     .let { if (preset?.id == Playlists.MINE_ID) userChannels + Playlists.arrange(it) else it }
                     // Classeur automatique : chaque chaîne de sport va dans sa famille (rien n'est retiré).
                     .let { Playlists.sportByFamily(it) }
+                    // Sport en plusieurs langues : seulement FR et EN (et arabe) affichés.
+                    .let { SportLanguages.trim(it) }
         }
         return Collected(result, errors, headerEpg, singleStream)
     }
