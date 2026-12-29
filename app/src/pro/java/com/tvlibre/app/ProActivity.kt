@@ -58,6 +58,8 @@ class ProActivity : AppCompatActivity() {
         private val BEIN_ALKASS_RX = Regex("""\bbein\b|alkass|al\s*kass|الكأس|الكاس|بي\s*إن""", RegexOption.IGNORE_CASE)
         /** Dossiers des favoris (sous « Favoris ») : « \u0001fav:fr », « \u0001fav:sport »… */
         const val FAV_DIR = "\u0001fav:"
+        /** Un groupe par serveur ajouté par l'utilisateur : « \u0001srv:<id> » (toutes ses chaînes en direct). */
+        const val SERVER = "\u0001srv:"
         private const val RELEASE = "https://github.com/ProAndNoob/tv-libre/releases/download/" + BuildConfig.RELEASE_TAG
         const val UPDATE_VERSION_URL = "$RELEASE/version.txt"
         const val UPDATE_APK_URL = "$RELEASE/" + BuildConfig.APK_NAME
@@ -69,6 +71,8 @@ class ProActivity : AppCompatActivity() {
             "Sport|https://iptv-org.github.io/iptv/categories/sports.m3u"
         /** Listes ajoutées toutes seules chez tout le monde (fichier du dépôt : d'autres arrivent sans mise à jour). */
         /** var : les tests la remplacent (pas d'Internet). */
+        /** Vérification des chaînes mortes en arrière-plan (les tests la coupent : adresses fictives). */
+        @JvmStatic var deadCheck = true
         @JvmStatic var autoUrl = "https://raw.githubusercontent.com/ProAndNoob/tv-libre/main/playlists/automatique.txt"
         private const val IPTV_ORG = "https://iptv-org.github.io/iptv/"
         /** Sans Internet vers GitHub : les mêmes listes (arabe, français, anglais, kabyle, sport). */
@@ -144,6 +148,8 @@ class ProActivity : AppCompatActivity() {
         engine = ProEngine(this, onGiveUp = ::openAdvanced, onAdult = ::cutAdult, onPlaying = {
             if (message.text.startsWith("⏳")) message.visibility = View.GONE
             if (!store.lastPlayOk) store.lastPlayOk = true
+            // Elle marche à l'écran : jamais masquée comme « morte ».
+            engine.channel?.url?.let { u -> if (DeadChannels.isDead(u)) { DeadChannels.works(u); deadChanged = true } else DeadChannels.works(u) }
         })
         playerView.player = engine.player
 
@@ -154,6 +160,7 @@ class ProActivity : AppCompatActivity() {
 
         // Chaînes gardées sur l'appareil : affichées tout de suite, même sans Internet.
         group = store.lastGroup.ifEmpty { ALL }
+        DeadChannels.load(filesDir)
         loadSaved()
         lifecycleScope.launch { EpgStore.loadSaved(applicationContext) }
         Recorder.armAll(this)
@@ -1109,6 +1116,8 @@ class ProActivity : AppCompatActivity() {
         val liveGroups: List<String>,
         /** Chaîne gardée -> liens de la même chaîne sur les autres serveurs (doublons masqués). */
         val backups: Map<String, List<String>> = emptyMap(),
+        /** Mes serveurs : groupe « \u0001srv:<id> » -> ses chaînes en direct (doublons compris). */
+        val servers: Map<String, List<Channel>> = emptyMap(),
     )
 
     /** Lit les copies des playlists : tout de suite si elles sont petites, sinon en arrière-plan. */
@@ -1133,12 +1142,14 @@ class ProActivity : AppCompatActivity() {
 
     /** Tous les groupes en direct (masqués compris), pour les réglages des groupes. */
     private var liveGroups: List<String> = emptyList()
+    /** Mes serveurs (groupe -> chaînes en direct). */
+    private var servers: Map<String, List<Channel>> = emptyMap()
 
     /**
      * Rassemble les chaînes de toutes les playlists actives : doublons retirés, groupes nettoyés et
      * fusionnés, ordre fixe (voir [ProGroups]), films et séries des serveurs à part, à la fin.
      */
-    private fun compute(input: List<List<Channel>>, hiddenCh: Set<String>, order: List<String>, hiddenG: Set<String>, tidy: Boolean, hideDup: Boolean = false, alive: () -> Boolean = { true }): Built? {
+    private fun compute(input: List<List<Channel>>, hiddenCh: Set<String>, order: List<String>, hiddenG: Set<String>, tidy: Boolean, hideDup: Boolean = false, dead: Set<String> = emptySet(), mine: List<Pair<String, List<Channel>>> = emptyList(), alive: () -> Boolean = { true }): Built? {
         val seen = HashSet<String>()
         // Doublons entre serveurs (chaînes en direct) : la première vue est gardée, les autres deviennent ses secours.
         val firstOf = HashMap<String, String>() // clé de la chaîne -> adresse gardée
@@ -1150,18 +1161,24 @@ class ProActivity : AppCompatActivity() {
         val names = HashMap<String, String>() // nom brut -> nom propre (peu de groupes, beaucoup de chaînes)
         val keyCache = HashMap<String, String>()
         var count = 0
-        for (list in input) for (c in list) {
+        // Les [mine].size premières listes sont les miennes (serveurs, liens, fichiers que j'ai ajoutés) :
+        // jamais masquées (ni « morte », ni doublon) ; seules les listes fournies par l'appli le sont.
+        val myLists = mine.size
+        for ((li, list) in input.withIndex()) for (c in list) {
+            val own = li < myLists
             // Un rangement plus récent a commencé : celui-ci s'arrête (pas deux copies en mémoire).
             if ((++count and 4095) == 0 && !alive()) return null
             if (!seen.add(c.url)) continue
             if (Playlists.isAdult(c)) continue // interdit partout, même dans les listes ajoutées
+            // Chaîne qui ne marche pas : masquée (pas effacée) ; une autre copie qui marche prend sa place.
+            if (!own && dead.isNotEmpty() && c.url in dead) continue
             if (hiddenCh.isNotEmpty() && Playlists.channelKey(c) in hiddenCh) continue
             val kind = ProGroups.kind(c)
             if (hideDup && kind == ProGroups.Kind.LIVE) {
                 val dk = ProGroups.dupKey(c.name)
                 if (dk.isNotEmpty()) {
                     val kept = firstOf.putIfAbsent(dk, c.url)
-                    if (kept != null) { backups.getOrPut(kept) { mutableListOf() } += c.url; dupOf[c.url] = kept; continue }
+                    if (kept != null && !own) { backups.getOrPut(kept) { mutableListOf() } += c.url; dupOf[c.url] = kept; continue }
                 }
             }
             val raw = c.group.ifBlank { "Autres" }
@@ -1214,13 +1231,24 @@ class ProActivity : AppCompatActivity() {
         for (l in byG.values) for (c in l) byU.putIfAbsent(c.url, c)
         // Favori ou chaîne récente qui est un doublon masqué : on montre la chaîne gardée.
         for ((dup, kept) in dupOf) byU[kept]?.let { byU.putIfAbsent(dup, it) }
+        // Mes serveurs : chacun avec toutes ses chaînes en direct (même celles rangées ailleurs ou en double).
+        val servers = LinkedHashMap<String, List<Channel>>()
+        for ((key, list) in mine) {
+            if (!alive()) return null
+            val l = list.filter { c ->
+                ProGroups.kind(c) == ProGroups.Kind.LIVE && !Playlists.isAdult(c) &&
+                    (hiddenCh.isEmpty() || Playlists.channelKey(c) !in hiddenCh)
+            }.distinctBy { it.url }
+            servers[key] = l
+            for (c in l) byU.putIfAbsent(c.url, c)
+        }
         // En bas : Cinéma français, Cinéma anglais, Séries, Reportages.
-        val groups = listOf(SEARCH, ALL, FAVS, RECENTS) + (if (beinAlkass.isNotEmpty()) listOf(BEIN_ALKASS) else emptyList()) + visible + ProCinema.KEYS
-        return Built(all, numbers, groups, byG, byU, liveNames, backups)
+        val groups = listOf(SEARCH, ALL, FAVS, RECENTS) + (if (beinAlkass.isNotEmpty()) listOf(BEIN_ALKASS) else emptyList()) + servers.keys + visible + ProCinema.KEYS
+        return Built(all, numbers, groups, byG, byU, liveNames, backups, servers)
     }
 
     private fun applyBuilt(b: Built) {
-        all = b.all; numbers = b.numbers; groups = withFavDirs(b.groups); byGroup = b.byGroup; byUrl = b.byUrl; liveGroups = b.liveGroups; backups = b.backups
+        all = b.all; numbers = b.numbers; groups = withFavDirs(b.groups); byGroup = b.byGroup; byUrl = b.byUrl; liveGroups = b.liveGroups; backups = b.backups; servers = b.servers
         if (BuildConfig.DEBUG) android.util.Log.i("MtoussaGroupes", "${all.size} en direct ; " + groups.drop(4).take(40).joinToString(" ¦ "))
         favs = prefs.favorites
         Current.channels = all
@@ -1231,23 +1259,30 @@ class ProActivity : AppCompatActivity() {
 
     /** Range à nouveau les chaînes (après un changement de playlist, de groupe, de favori…). */
     internal fun refreshAll(after: () -> Unit = {}) {
-        // Listes fournies : religions autres que l'islam, USA/Canada hors sport cachés. Listes de l'utilisateur : intactes.
-        val raw = store.playlists.filter { it.enabled }.map { ProStore.isProvided(it) to lists[it.id].orEmpty() }
-        // Sport en plusieurs langues (toutes les listes) : seulement FR et EN (et arabe) affichés.
+        // Mes serveurs passent avant les listes fournies : en double, c'est leur chaîne qui est montrée.
+        val enabled = store.playlists.filter { it.enabled }.sortedBy { if (store.isProvided(it)) 1 else 0 }
+        // Listes fournies : religions autres que l'islam, USA/Canada hors sport et cinéma, info (sauf Algérie), Pluto cachés.
+        // Listes de l'utilisateur : intactes, sauf le sport en plusieurs langues (seulement FR et EN, beIN : toutes).
+        val raw = enabled.map { store.isProvided(it) to lists[it.id].orEmpty() }
+        val mineRaw = enabled.filter { !store.isProvided(it) }.map { SERVER + it.id to lists[it.id].orEmpty() }
+        var mine = mineRaw
         fun input(): List<List<Channel>> {
             val lists = raw.map { (provided, l) -> if (provided) Playlists.trimProvided(l) else l }
             val extra = SportLanguages.extras(lists.flatten())
-            return if (extra.isEmpty()) lists else lists.map { l -> l.filterNot { it in extra } }
+            if (extra.isEmpty()) return lists
+            mine = mineRaw.map { (k, l) -> k to l.filterNot { it in extra } }
+            return lists.map { l -> l.filterNot { it in extra } }
         }
+        val dead = if (store.hideDead) DeadChannels.deadUrls() else emptySet()
         val hiddenCh = prefs.notShown
         val order = store.groupOrder
         val hiddenG = store.hiddenGroups
         val tidy = store.tidy
         val hideDup = store.hideDuplicates
         val gen = ++buildGen
-        if (raw.sumOf { it.second.size } < 3_000) { compute(input(), hiddenCh, order, hiddenG, tidy, hideDup)?.let { applyBuilt(it) }; after(); return }
+        if (raw.sumOf { it.second.size } < 3_000) { input().let { inp -> compute(inp, hiddenCh, order, hiddenG, tidy, hideDup, dead, mine) }?.let { applyBuilt(it) }; after(); return }
         lifecycleScope.launch {
-            val b = runCatching { withContext(Dispatchers.Default) { compute(input(), hiddenCh, order, hiddenG, tidy, hideDup) { gen == buildGen } } }
+            val b = runCatching { withContext(Dispatchers.Default) { val inp = input(); compute(inp, hiddenCh, order, hiddenG, tidy, hideDup, dead, mine) { gen == buildGen } } }
                 .getOrElse { e -> if (e is kotlinx.coroutines.CancellationException) throw e; Guard.record(applicationContext, "rangement", e); showMessage("⚠ Trop de chaînes pour la mémoire de l'appareil.\nDésactivez quelques playlists (Réglages > Playlists).", 8000); after(); return@launch }
             if (!isFinishing) { if (b != null && gen == buildGen) applyBuilt(b); after() }
         }
@@ -1260,7 +1295,7 @@ class ProActivity : AppCompatActivity() {
         RECENTS -> prefs.recents.mapNotNull { byUrl[it] ?: cinemaByUrl[it] }.distinctBy { it.url }
         SEARCH -> emptyList()
         in ProCinema.KEYS -> cinemaOf(g)
-        else -> byGroup[g].orEmpty()
+        else -> if (g.startsWith(SERVER)) servers[g].orEmpty() else byGroup[g].orEmpty()
     }
 
     /** Tous les favoris, dans l'ordre choisi (numéro de chaîne pour ceux jamais rangés). */
@@ -1296,19 +1331,27 @@ class ProActivity : AppCompatActivity() {
 
     private fun isFavGroup(g: String) = g == FAVS || g.startsWith(FAV_DIR)
     /** Groupes de l'appli (pas ceux des playlists). */
-    private fun isSpecial(g: String) = g == ALL || g == RECENTS || g == SEARCH || isFavGroup(g)
+    private fun isSpecial(g: String) = g == ALL || g == RECENTS || g == SEARCH || isFavGroup(g) || g.startsWith(SERVER)
 
     private fun label(g: String) = when (g) {
         ALL -> "Toutes les chaînes"; FAVS -> "Favoris"; RECENTS -> "Récents"; SEARCH -> "Rechercher"
         in favDirs() -> favLabel(g.removePrefix(FAV_DIR))
-        else -> ProCinema.shelf(g)?.label ?: g
+        else -> if (g.startsWith(SERVER)) serverLabel(g) else ProCinema.shelf(g)?.label ?: g
     }
 
     private fun icon(g: String) = when (g) {
         ALL -> "📺"; FAVS -> "★"; RECENTS -> "🕘"; SEARCH -> "🔍"
         // Arborescence : les dossiers sous « Favoris ».
         in favDirs() -> if (g == favDirs().last()) "  └" else "  ├"
-        in ProCinema.KEYS -> ProCinema.shelf(g)!!.icon; else -> if (isLockedGroup(g)) "🔒" else if (sportWord.containsMatchIn(g)) "⚽" else "▸"
+        in ProCinema.KEYS -> ProCinema.shelf(g)!!.icon
+        else -> if (g.startsWith(SERVER)) (if (servers[g].isNullOrEmpty()) "⚠" else "🖥") else if (isLockedGroup(g)) "🔒" else if (sportWord.containsMatchIn(g)) "⚽" else "▸"
+    }
+
+    /** Nom d'un de mes serveurs dans la liste des groupes. */
+    private fun serverLabel(g: String): String {
+        val id = g.removePrefix(SERVER)
+        val p = store.playlists.firstOrNull { it.id == id } ?: return "Serveur"
+        return p.name + if (servers[g].isNullOrEmpty()) (if (loading) " (chargement…)" else " (ne répond pas)") else ""
     }
 
     private fun showGroups() {
@@ -1339,6 +1382,8 @@ class ProActivity : AppCompatActivity() {
         if (focusChannels && list.isNotEmpty()) channelList.requestFocus()
         updateDetails()
         if (list.isEmpty() && isFavGroup(g) && listPanel.visibility == View.VISIBLE) showMessage("Pas encore de favoris ici.\nAppui long (ou Menu) sur une chaîne > ★", 3000)
+        if (list.isEmpty() && g.startsWith(SERVER) && !loading && listPanel.visibility == View.VISIBLE)
+            showMessage("Ce serveur n'a donné aucune chaîne.\nRéglages > Playlists > « Tout mettre à jour maintenant ».", 4000)
     }
 
     private fun updateDetails() {
@@ -1498,11 +1543,80 @@ class ProActivity : AppCompatActivity() {
     /** Demandes reçues pendant un chargement : faites juste après (rien n'est perdu). */
     private val pending = mutableListOf<Pair<Boolean, String?>>()
 
+    // ---------- Chaînes qui ne marchent pas ----------
+
+    private var deadJob: kotlinx.coroutines.Job? = null
+    /** Des chaînes ont changé d'état (morte / revenue) : la liste sera rangée à nouveau. */
+    @Volatile private var deadChanged = false
+
+    /** Lecture en plein écran : on ne vérifie rien (pas de saccades, pas de connexion prise au serveur). */
+    private fun watchingFull() = engine.channel != null && listPanel.visibility != View.VISIBLE && menuPanel.visibility != View.VISIBLE
+
+    /**
+     * Vérifie en arrière-plan les chaînes en direct des listes fournies par l'appli, depuis la connexion
+     * de l'appareil : un serveur à la fois par machine (pas deux connexions sur un même compte),
+     * trois machines à la fois, pause pendant qu'on regarde en plein écran. Les mortes sont
+     * masquées, celles qui reviennent sont remises.
+     */
+    private fun startDeadCheck() {
+        if (!deadCheck || !store.hideDead || deadJob?.isActive == true || isFinishing) return
+        val now0 = System.currentTimeMillis()
+        val todo = LinkedHashMap<String, MutableList<String>>()
+        // Mes listes (serveurs, liens, fichiers ajoutés) ne sont jamais vérifiées ni masquées.
+        val seenUrl = HashSet<String>()
+        for (p in store.playlists) if (!store.isProvided(p)) lists[p.id]?.forEach { seenUrl.add(it.url) }
+        for (p in store.playlists.filter { it.enabled && store.isProvided(it) }) for (c in lists[p.id].orEmpty()) {
+            if (!seenUrl.add(c.url) || !DeadChannels.due(c.url, now0)) continue
+            if (ProGroups.kind(c) != ProGroups.Kind.LIVE || StreamUrl.isVod(c.url) || Playlists.isAdult(c)) continue
+            todo.getOrPut(DeadChannels.host(c.url)) { mutableListOf() } += c.url
+        }
+        if (todo.isEmpty()) return
+        deadJob = lifecycleScope.launch {
+            val gate = kotlinx.coroutines.sync.Semaphore(3)
+            val hosts = todo.entries.map { (host, urls) ->
+                launch(Dispatchers.IO) {
+                    gate.acquire()
+                    try {
+                        var seen = 0; var failed = 0
+                        val batch = LinkedHashMap<String, Boolean>()
+                        for (u in urls) {
+                            // Appli cachée, plein écran, ou même serveur que la chaîne regardée : on attend.
+                            while (withContext(Dispatchers.Main) { mustWait(host) }) kotlinx.coroutines.delay(10_000)
+                            val ok = runCatching { StreamCheck.works(u) }.getOrDefault(false)
+                            // Pas d'Internet du tout : on ne juge rien, on reprendra plus tard.
+                            if (!ok && !ServerCheck.online()) return@launch
+                            seen++; if (!ok) failed++
+                            batch[u] = ok
+                            if (batch.size >= 20) { if (DeadChannels.record(batch, System.currentTimeMillis(), seen, failed) > 0) deadChanged = true; batch.clear(); DeadChannels.save(filesDir) }
+                        }
+                        if (DeadChannels.record(batch, System.currentTimeMillis(), seen, failed) > 0) deadChanged = true
+                        DeadChannels.save(filesDir)
+                    } finally { gate.release() }
+                }
+            }
+            // Toutes les 2 min : la liste est rangée à nouveau si des chaînes ont changé (pas pendant qu'on la parcourt).
+            while (hosts.any { it.isActive }) {
+                kotlinx.coroutines.delay(120_000)
+                applyDeadChanges()
+            }
+            applyDeadChanges()
+        }
+    }
+
+    private fun mustWait(host: String) = !lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.STARTED) || watchingFull() ||
+        engine.channel?.url?.let { DeadChannels.host(it) == host } == true
+
+    private fun applyDeadChanges() {
+        if (!deadChanged || isFinishing || listPanel.visibility == View.VISIBLE || loading) return
+        deadChanged = false
+        refreshAll()
+    }
+
     private fun refreshPlaylists(force: Boolean, only: String? = null) {
         if (loading) { if ((force to only) !in pending) pending += force to only; return }
         val now = System.currentTimeMillis()
         val due = store.playlists.filter { p -> p.enabled && (only == null || p.id == only) && (force || isDue(p, now)) }
-        if (due.isEmpty()) { refreshEpg(false); afterLoad?.let { afterLoad = null; it() }; return }
+        if (due.isEmpty()) { refreshEpg(false); afterLoad?.let { afterLoad = null; it() }; startDeadCheck(); return }
         loading = true
         if (all.isEmpty()) showMessage("Chargement des chaînes…")
         // Une erreur imprévue ne bloque pas les chargements suivants.
@@ -1555,6 +1669,7 @@ class ProActivity : AppCompatActivity() {
                 if (shown) DownloadNotice.done(this@ProActivity, title, "${all.size} chaînes" + if (errors.isNotEmpty()) " (${errors.size} listes sans réponse)" else "")
                 settingsPanel.refresh()
                 if (pending.isEmpty()) afterLoad?.let { afterLoad = null; it() }
+                startDeadCheck()
                 if (message.text.startsWith("Chargement") || message.text.startsWith("Aucune")) message.visibility = View.GONE
                 if (errors.isNotEmpty() && force) showMessage(errors.joinToString("\n").take(400), 6000)
                 else if (all.isEmpty() && listPanel.visibility == View.VISIBLE) showMessage("Aucune chaîne.\nMenu ☰ > Playlists > ➕ pour ajouter un lien.")
@@ -1738,7 +1853,7 @@ class ProActivity : AppCompatActivity() {
 
     internal fun groupMenu(g: String) {
         if (g == SEARCH) { search(); return }
-        if (g == ALL || g == RECENTS) { dialog(label(g), listOf("📅 Guide TV de ce groupe" to { openGuide() })); return }
+        if (g == ALL || g == RECENTS || g.startsWith(SERVER)) { dialog(label(g), listOf("📅 Guide TV de ce groupe" to { openGuide() })); return }
         if (g in ProCinema.KEYS) {
             if (ProCinemaUser.CAN_ADD) dialog(label(g), listOf("➕ Ajouter un lien" to { addCinemaLink(g) }))
             return
@@ -2630,6 +2745,13 @@ class ProActivity : AppCompatActivity() {
         ) }),
         ProSettings.Section(R.drawable.ic_s_groups, "Chaînes et groupes", ProSettings.Page("Chaînes et groupes") { listOf(
             ProSettings.Entry(R.drawable.ic_s_tidy, "Rangement automatique", if (store.tidy) "Groupes fusionnés et rangés, chaînes par nom" else "Ordre des serveurs", toggle = store.tidy) { store.tidy = !store.tidy; refreshAll() },
+            ProSettings.Entry(R.drawable.ic_s_warn, "Masquer les chaînes qui ne marchent pas", "Listes gratuites de l'appli seulement (vos serveurs restent tels quels). ${DeadChannels.deadCount()} masquée(s)", toggle = store.hideDead) {
+                store.hideDead = !store.hideDead; refreshAll(); startDeadCheck()
+            },
+            ProSettings.Entry(R.drawable.ic_s_update, "Revérifier toutes les chaînes", "Remet toutes les chaînes, puis masque de nouveau celles qui ne marchent pas") {
+                deadJob?.cancel(); DeadChannels.clear(); DeadChannels.save(filesDir); refreshAll(); startDeadCheck()
+                Toast.makeText(this, "Toutes les chaînes sont remises ; vérification en cours…", Toast.LENGTH_LONG).show()
+            },
             ProSettings.Entry(R.drawable.ic_s_dup, "Masquer les chaînes en double", "Une seule ligne par chaîne, les autres serveurs servent de secours", toggle = store.hideDuplicates) { store.hideDuplicates = !store.hideDuplicates; refreshAll() },
             ProSettings.Entry(R.drawable.ic_s_eye, "Groupes : afficher / masquer", "${store.hiddenGroups.size} masqué(s)") { hideGroups() },
             ProSettings.Entry(R.drawable.ic_s_sort, "Groupes : ordre") { orderGroups() },

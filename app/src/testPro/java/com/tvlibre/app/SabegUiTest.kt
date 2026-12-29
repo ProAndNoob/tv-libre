@@ -61,6 +61,9 @@ class SabegUiTest {
         ctx.getSharedPreferences("sabeg", android.content.Context.MODE_PRIVATE).edit()
             .putStringSet("autoOffered", ProActivity.AUTO_FALLBACK.map { it.second }.toSet()).commit()
         ProActivity.autoUrl = "http://127.0.0.1:9/automatique.txt"
+        // Adresses fictives : pas de vérification des chaînes mortes ici (voir DeadChannelsTest).
+        ProActivity.deadCheck = false
+        DeadChannels.reset()
         val store = ProStore(ctx)
         store.playlists = listOf(
             ProStore.Playlist("tvlibre", "TV Libre", ProStore.TV_LIBRE_LOCAL, autoHours = 6),

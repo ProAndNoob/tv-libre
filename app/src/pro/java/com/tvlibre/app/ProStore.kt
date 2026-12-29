@@ -32,8 +32,6 @@ class ProStore(private val ctx: Context) {
         /** Listes ajoutées depuis « Chercher de nouvelles listes » (catalogue sur GitHub). */
         const val CATALOGUE_PREFIX = "cat"
 
-        /** Liste fournie par l'appli (intégrée, listes gratuites ajoutées toutes seules) : pas une liste de l'utilisateur. */
-        fun isProvided(p: Playlist): Boolean = p.id == "integrees" || p.id.startsWith(CATALOGUE_PREFIX)
         private fun clean(s: String) = s.replace('\t', ' ').replace('\n', ' ').trim()
 
         fun encode(list: List<Playlist>): String = list.joinToString("\n") {
@@ -412,6 +410,11 @@ class ProStore(private val ctx: Context) {
      * Même chaîne sur plusieurs serveurs : une seule ligne affichée, les autres serveurs servent
      * de secours (lien suivant si le premier ne marche pas). Rien n'est effacé.
      */
+    /** Chaînes qui ne marchent pas : masquées (vérifiées en arrière-plan, remises quand elles remarchent). */
+    var hideDead: Boolean
+        get() = sp.getBoolean("hideDead", true)
+        set(v) = sp.edit().putBoolean("hideDead", v).apply()
+
     var hideDuplicates: Boolean
         get() = sp.getBoolean("hideDuplicates", true)
         set(v) = sp.edit().putBoolean("hideDuplicates", v).apply()
