@@ -89,6 +89,7 @@ class ProActivity : AppCompatActivity() {
 
     private lateinit var store: ProStore
     private lateinit var prefs: Prefs
+    private lateinit var usage: ServerUsage
     private lateinit var engine: ProEngine
     private val handler = Handler(Looper.getMainLooper())
 
@@ -143,6 +144,7 @@ class ProActivity : AppCompatActivity() {
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         store = ProStore(this)
         prefs = Prefs(this)
+        usage = ServerUsage(this)
         Quality.mode = prefs.quality
         buildUi()
         engine = ProEngine(this, onGiveUp = ::openAdvanced, onAdult = ::cutAdult, onPlaying = {
@@ -206,6 +208,8 @@ class ProActivity : AppCompatActivity() {
         // Toutes les chaînes gratuites pour tout le monde (pas seulement la liste intégrée).
         store.addFreeLists(AUTO_FALLBACK)
         refreshPlaylists(force = false)
+        usage.seen(store.playlists.map { it.id })
+        handler.removeCallbacks(unusedCheck); handler.postDelayed(unusedCheck, 3 * 60_000L)
         lifecycleScope.launch {
             val text = withContext(Dispatchers.IO) { runCatching { Loader.download(autoUrl) }.getOrNull() } ?: return@launch
             if (!isFinishing && store.addFreeLists(parseLists(text)) > 0) refreshPlaylists(force = false)
@@ -876,7 +880,7 @@ class ProActivity : AppCompatActivity() {
     private fun hideList() {
         if (moving != null) cancelMove()
         handler.removeCallbacks(pendingPreview)
-        if (previewing) playing?.let { prefs.addRecent(it.url) }
+        if (previewing) playing?.let { prefs.addRecent(it.url); noteUse(it.url) }
         previewing = false
         listPanel.visibility = View.GONE
         placePlayer(false)
@@ -1436,7 +1440,7 @@ class ProActivity : AppCompatActivity() {
         if (!keepList && playing?.url != c.url) previous = playing
         playing = c
         prefs.lastChannel = c
-        if (!keepList) prefs.addRecent(c.url)
+        if (!keepList) { prefs.addRecent(c.url); noteUse(c.url) }
         if (!keepList) { hideList(); hideMenu() }
         message.visibility = View.GONE
         channelAdapter.playingUrl = c.url
@@ -2368,6 +2372,10 @@ class ProActivity : AppCompatActivity() {
         out += ProSettings.Entry(R.drawable.ic_s_globe, "Chercher de nouvelles listes") { catalogue() }
         if (!BuildConfig.LOCKED) out += ProSettings.Entry(R.drawable.ic_s_import, "Importer", "TiviMate, fichier") { importMenu() }
         if (list.isNotEmpty()) out += ProSettings.Entry(R.drawable.ic_s_delete, "Effacer des serveurs", "Morts ou inutiles", danger = true) { deleteServers() }
+        if (!BuildConfig.LOCKED) {
+            val low = usage.low(list.map { it.id }).toSet()
+            if (low.isNotEmpty()) out += ProSettings.Entry(R.drawable.ic_s_delete, "Serveurs peu utilisés", "${low.size} à effacer ?", danger = true) { suggestUnused(list.filter { it.id in low }) }
+        }
         return out
     }
 
@@ -2382,6 +2390,58 @@ class ProActivity : AppCompatActivity() {
     /** Liste activée qui n'a donné aucune chaîne au dernier essai (erreur notée). */
     private fun isBroken(p: ProStore.Playlist) = p.enabled && lists[p.id].isNullOrEmpty() && store.lastError(p.id).isNotEmpty() && !loading
 
+    // ---------- Serveurs peu utilisés : l'appli propose, l'utilisateur décide ----------
+
+    /** Chaîne regardée : notée pour chaque serveur qui la contient. */
+    private fun noteUse(url: String) {
+        if (BuildConfig.LOCKED) return
+        runCatching { lists.forEach { (id, l) -> if (l.any { it.url == url }) usage.played(id) } }
+    }
+
+    private val unusedCheck = object : Runnable {
+        override fun run() {
+            handler.postDelayed(this, 30 * 60_000L)
+            if (BuildConfig.LOCKED || isFinishing || !store.activated || loading || unusedAsking) return
+            usage.seen(store.playlists.map { it.id })
+            if (!usage.mayAsk()) return
+            // Jamais pendant qu'on regarde en plein écran : seulement quand la liste est ouverte.
+            if (playing != null && listPanel.visibility != View.VISIBLE) return
+            val low = usage.low(store.playlists.map { it.id }).toSet()
+            val cands = store.playlists.filter { it.id in low }
+            if (cands.isNotEmpty()) suggestUnused(cands)
+        }
+    }
+    private var unusedAsking = false
+
+    /** Propose d'effacer les serveurs pas ou très peu regardés. Rien n'est effacé sans « Effacer ». */
+    private fun suggestUnused(cands: List<ProStore.Playlist>) {
+        unusedAsking = true
+        usage.askedAt = System.currentTimeMillis()
+        val labels = cands.map { p -> "${p.name}  (${lists[p.id]?.size ?: 0} chaînes · ${usage.label(p.id)})" }.toTypedArray()
+        val checked = BooleanArray(cands.size)
+        val d = AlertDialog.Builder(this).setTitle("🧹 Serveurs peu utilisés")
+            .setMultiChoiceItems(labels, checked) { _, i, on -> checked[i] = on }
+            .setPositiveButton("🗑 Effacer") { _, _ ->
+                val chosen = cands.filterIndexed { i, _ -> checked[i] }
+                // Ceux qui ne sont pas cochés sont gardés : plus proposés pendant 2 mois.
+                usage.keep(cands.filterIndexed { i, _ -> !checked[i] }.map { it.id })
+                if (chosen.isEmpty()) return@setPositiveButton
+                AlertDialog.Builder(this).setTitle("Effacer ${chosen.size} serveur(s) ?")
+                    .setMessage(chosen.joinToString("\n") { it.name }.take(1500))
+                    .setPositiveButton("Effacer") { _, _ ->
+                        chosen.forEach { p -> store.remove(p.id); lists.remove(p.id); usage.forget(p.id) }
+                        refreshAll()
+                        Toast.makeText(this, "🗑 ${chosen.size} serveur(s) effacé(s)", Toast.LENGTH_LONG).show()
+                    }
+                    .setNegativeButton(R.string.cancel, null).show()
+            }
+            .setNeutralButton("Plus tard", null)
+            .setNegativeButton("Tout garder") { _, _ -> usage.keep(cands.map { it.id }) }
+            .create()
+        d.setOnDismissListener { unusedAsking = false }
+        d.show()
+    }
+
     /**
      * Effacer plusieurs serveurs d'un coup : ❌ (sans chaîne) en tête, « Cocher les ❌ » les coche
      * tous ; rien n'est effacé sans « Effacer ».
@@ -2390,7 +2450,7 @@ class ProActivity : AppCompatActivity() {
         val list = store.playlists.sortedByDescending { it.enabled && lists[it.id].isNullOrEmpty() }
         if (list.isEmpty()) return
         fun dead(p: ProStore.Playlist) = p.enabled && lists[p.id].isNullOrEmpty()
-        val labels = list.map { p -> "${if (dead(p)) "❌" else "✅"} ${p.name}  (${lists[p.id]?.size ?: 0})" }.toTypedArray()
+        val labels = list.map { p -> "${if (dead(p)) "❌" else "✅"} ${p.name}  (${lists[p.id]?.size ?: 0})${if (ServerUsage.tracked(p.id)) " · " + usage.label(p.id) else ""}" }.toTypedArray()
         val checked = BooleanArray(list.size)
         val d = AlertDialog.Builder(this).setTitle("🗑 Effacer des serveurs")
             .setMultiChoiceItems(labels, checked) { _, i, on -> checked[i] = on }
@@ -2400,7 +2460,7 @@ class ProActivity : AppCompatActivity() {
                 AlertDialog.Builder(this).setTitle("Effacer ${chosen.size} serveur(s) ?")
                     .setMessage(chosen.joinToString("\n") { it.name }.take(1500))
                     .setPositiveButton("Effacer") { _, _ ->
-                        chosen.forEach { p -> store.remove(p.id); lists.remove(p.id) }
+                        chosen.forEach { p -> store.remove(p.id); lists.remove(p.id); usage.forget(p.id) }
                         refreshAll()
                         Toast.makeText(this, "🗑 ${chosen.size} serveur(s) effacé(s)", Toast.LENGTH_LONG).show()
                     }
