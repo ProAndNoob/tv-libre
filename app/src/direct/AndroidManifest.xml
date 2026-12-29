@@ -5,12 +5,4 @@
     <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE" android:maxSdkVersion="32" />
     <uses-permission android:name="android.permission.READ_MEDIA_VIDEO" />
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
-
-    <application>
-        <!-- Tous mes serveurs et playlists pour M'toussa TV (vérifie l'appli et sa signature). -->
-        <provider
-            android:name=".TransferProvider"
-            android:authorities="com.tvlibre.app.transfert"
-            android:exported="true" />
-    </application>
 </manifest>
