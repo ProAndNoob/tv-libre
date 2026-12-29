@@ -39,7 +39,7 @@ object Religion {
     /** Vrai pour une chaîne religieuse qui n'est pas de l'islam (à cacher). */
     fun isOtherFaith(c: Channel): Boolean {
         // Films et séries (« Le Seigneur des anneaux », « La Passion du Christ »…) : jamais touchés.
-        if (StreamCheck.isVod(c.url) || vodGroup.containsMatchIn(c.group)) return false
+        if (StreamUrl.isVod(c.url) || vodGroup.containsMatchIn(c.group)) return false
         if (islamic.containsMatchIn(c.name)) return false
         if (otherFaith.containsMatchIn(c.name) || otherFaith.containsMatchIn(c.group)) return true
         if (!religiousGroup.containsMatchIn(c.group)) return false

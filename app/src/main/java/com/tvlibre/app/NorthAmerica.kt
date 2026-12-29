@@ -20,7 +20,7 @@ object NorthAmerica {
 
     /** Vrai pour une chaîne américaine ou canadienne qui n'est pas du sport (à cacher). */
     fun isHidden(c: Channel): Boolean {
-        if (StreamCheck.isVod(c.url) || vodGroup.containsMatchIn(c.group)) return false
+        if (StreamUrl.isVod(c.url) || vodGroup.containsMatchIn(c.group)) return false
         val us = Countries.of(c) in setOf("us", "ca") || prefix.containsMatchIn(c.name) || prefix.containsMatchIn(c.group)
         return us && !isSport(c)
     }
