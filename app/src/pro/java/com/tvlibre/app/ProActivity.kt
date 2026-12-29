@@ -1223,16 +1223,18 @@ class ProActivity : AppCompatActivity() {
 
     /** Range à nouveau les chaînes (après un changement de playlist, de groupe, de favori…). */
     internal fun refreshAll(after: () -> Unit = {}) {
-        val input = store.playlists.filter { it.enabled }.map { lists[it.id].orEmpty() }
+        // Listes fournies : religions autres que l'islam, USA/Canada hors sport cachés. Listes de l'utilisateur : intactes.
+        val raw = store.playlists.filter { it.enabled }.map { ProStore.isProvided(it) to lists[it.id].orEmpty() }
+        fun input() = raw.map { (provided, l) -> if (provided) Playlists.trimProvided(l) else l }
         val hiddenCh = prefs.notShown
         val order = store.groupOrder
         val hiddenG = store.hiddenGroups
         val tidy = store.tidy
         val hideDup = store.hideDuplicates
         val gen = ++buildGen
-        if (input.sumOf { it.size } < 3_000) { compute(input, hiddenCh, order, hiddenG, tidy, hideDup)?.let { applyBuilt(it) }; after(); return }
+        if (raw.sumOf { it.second.size } < 3_000) { compute(input(), hiddenCh, order, hiddenG, tidy, hideDup)?.let { applyBuilt(it) }; after(); return }
         lifecycleScope.launch {
-            val b = runCatching { withContext(Dispatchers.Default) { compute(input, hiddenCh, order, hiddenG, tidy, hideDup) { gen == buildGen } } }
+            val b = runCatching { withContext(Dispatchers.Default) { compute(input(), hiddenCh, order, hiddenG, tidy, hideDup) { gen == buildGen } } }
                 .getOrElse { e -> if (e is kotlinx.coroutines.CancellationException) throw e; Guard.record(applicationContext, "rangement", e); showMessage("⚠ Trop de chaînes pour la mémoire de l'appareil.\nDésactivez quelques playlists (Réglages > Playlists).", 8000); after(); return@launch }
             if (!isFinishing) { if (b != null && gen == buildGen) applyBuilt(b); after() }
         }

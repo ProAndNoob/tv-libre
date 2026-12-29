@@ -258,8 +258,7 @@ https://amg00378-amg00378c4-freelivesports-emea-5637.playouts.now.amagi.tv/playl
     fun isAdultText(text: String?): Boolean = !text.isNullOrBlank() && adultWords.containsMatchIn(text)
 
     fun isAdult(c: Channel): Boolean =
-        isAdultText(c.name) || isAdultText(c.group) || isAdultText(c.tvgId) || isAdultUrl(c.url) || isIsrael(c) ||
-            Religion.isOtherFaith(c) || NorthAmerica.isHidden(c)
+        isAdultText(c.name) || isAdultText(c.group) || isAdultText(c.tvgId) || isAdultUrl(c.url) || isIsrael(c)
 
     /**
      * Chaînes d'Israël : retirées partout, listes ajoutées comprises (demande de l'auteur,
@@ -348,8 +347,16 @@ https://amg00378-amg00378c4-freelivesports-emea-5637.playouts.now.amagi.tv/playl
     }
 
     /** Nettoie une playlist proposée : une seule BFM, pas de doublon dans un même groupe. */
+    /**
+     * Listes fournies par l'appli seulement (jamais les listes, serveurs et liens ajoutés par
+     * l'utilisateur, demande de l'auteur du 29/12/2026) : chaînes religieuses autres que l'islam,
+     * chaînes des USA et du Canada hors sport, cachées.
+     */
+    fun trimProvided(list: List<Channel>): List<Channel> =
+        list.filterNot { Religion.isOtherFaith(it) || NorthAmerica.isHidden(it) }
+
     fun cleanUp(list: List<Channel>): List<Channel> =
-        oneLanguageEach(onlyOneBfm(noAdult(list)).filterNot(::isPaid))
+        oneLanguageEach(onlyOneBfm(trimProvided(noAdult(list))).filterNot(::isPaid))
             .let { if (Quality.both) withHdVersions(it) else it }
             .distinctBy { it.group + "|" + Tnt.key(it.name) + (if (Quality.both) "|" + Quality.isHd(it) else "") }
             .let { if (Quality.both) Quality.sdThenHd(it) else it }

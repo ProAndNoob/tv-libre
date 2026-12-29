@@ -37,7 +37,8 @@ class ReligionTest {
             ch("Al Hayat TV", "Religious", "AlHayatTV.us"),
             ch("Some channel", "Religious", "Some.fr"),
         ).forEach { assertTrue(it.toString(), Religion.isOtherFaith(it)) }
-        assertTrue(Playlists.isAdult(ch("KTO", "Religious", "KTO.fr")))
+        assertTrue(Playlists.trimProvided(listOf(ch("KTO", "Religious", "KTO.fr"))).isEmpty())
+        assertFalse(Playlists.isAdult(ch("KTO", "Religious", "KTO.fr"))) // listes de l'utilisateur : jamais touchées
     }
 
     @Test fun chainesGeneralesJamaisTouchees() {
