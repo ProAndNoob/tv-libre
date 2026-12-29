@@ -242,8 +242,8 @@ jobs:
           vivant "réouverture" || fail=1
           adb shell uiautomator dump /sdcard/ui.xml >/dev/null 2>&1
           if adb shell cat /sdcard/ui.xml | grep -q "Code d'activation"; then echo "::error title=M'toussa parcours::code redemandé à la réouverture"; fail=1; else echo "::notice title=M'toussa parcours::code retenu"; fi
-          # Transfert TV Libre -> M'toussa TV : TV Libre (même clé d'essai) avec des serveurs,
-          # puis M'toussa rouverte doit les avoir tous, sans rien ouvrir dans TV Libre.
+          # Séparation : TV Libre (même clé d'essai) avec des serveurs ; SABEG IPTV rouverte
+          # ne doit RIEN recevoir de TV Libre (aucun contact entre les deux applis).
           tl=$(ls apk/direct/debug/*.apk | head -1)
           adb uninstall com.tvlibre.app >/dev/null 2>&1
           adb install "$tl" || { echo "::error::installation TV Libre d'essai"; exit 1; }
@@ -284,19 +284,18 @@ jobs:
           adb logcat -b all -c
           adb shell monkey -p com.tvlibre.player -c android.intent.category.LAUNCHER 1 >/dev/null 2>&1
           sleep 75
-          vivant "transfert TV Libre" || fail=1
+          vivant "séparation TV Libre" || fail=1
           sp=$(adb shell run-as com.tvlibre.player cat shared_prefs/sabeg.xml)
-          n=$(echo "$sp" | grep -oE 'emirats\.m3u|suisse\.m3u|countries/dz\.m3u' | sort -u | wc -l)
+          n=$(echo "$sp" | grep -oE 'playlists/emirats\.m3u|playlists/suisse\.m3u' | sort -u | wc -l)
           liens=$(echo "$sp" | grep -c "Mes liens (TV Libre)")
           ch=0
           for f in $(adb shell run-as com.tvlibre.player ls files/sabeg | tr -d '\r' | grep '^tl.*\.m3u$' | grep -v source); do
             c=$(adb shell run-as com.tvlibre.player cat "files/sabeg/$f" | grep -c '#EXTINF')
             ch=$((ch + c))
           done
-          echo "::notice title=Transfert TV Libre::$n/3 serveurs, mes liens: $liens, $ch chaînes chargées"
-          sport=$(for f in $(adb shell run-as com.tvlibre.player ls files/sabeg | tr -d '\r' | grep '\.m3u$' | grep -v '^cat'); do adb shell run-as com.tvlibre.player cat "files/sabeg/$f"; done | grep -oE "beIN Sports 1 HD|Alkass One|Sky Sports Main Event|Abu Dhabi Sports 1|OSN Movies Premiere|Ushua[^ ]* TV|Discovery Channel|BBC Earth" | sort -u | wc -l)
-          if [ "$sport" = 8 ]; then echo "::notice title=Transfert TV Libre::beIN, Alkass, Sky, Abu Dhabi, OSN, Ushuaïa, Discovery, BBC Earth : 8/8 arrivées"; else echo "::error title=Transfert TV Libre::chaînes sport/cinéma/documentaires $sport/8"; fail=1; fi
-          if [ "$n" != 3 ] || [ "$liens" = 0 ] || [ "$ch" = 0 ]; then echo "::error title=Transfert TV Libre::incomplet"; adb logcat -d | grep -iE "tvlibre|transfert|Security" | tail -40; fail=1; fi
+          sport=$(for f in $(adb shell run-as com.tvlibre.player ls files/sabeg | tr -d '\r' | grep '\.m3u$'); do adb shell run-as com.tvlibre.player cat "files/sabeg/$f"; done | grep -oE "srv1\.example:8080/live/xxxuser/sex2024/100[0-9]|Essai lien" | sort -u | wc -l)
+          if [ "$n" = 0 ] && [ "$liens" = 0 ] && [ "$ch" = 0 ] && [ "$sport" = 0 ]; then echo "::notice title=Séparation TV Libre::rien reçu de TV Libre"
+          else echo "::error title=Séparation TV Libre::reçu de TV Libre : $n serveurs, mes liens $liens, $ch chaînes, $sport chaînes test"; fail=1; fi
           adb exec-out screencap -p > "ecran-transfert.png" || true
           # TV Libre : tuile « Ajouter un serveur Xtream » et envoi vers TiviMate (avec le signe ⬇).
           tlouvrir() { adb shell am force-stop com.tvlibre.app; adb logcat -b all -c; adb shell am start -n com.tvlibre.app/.MainActivity $@ >/dev/null; sleep 25; }
