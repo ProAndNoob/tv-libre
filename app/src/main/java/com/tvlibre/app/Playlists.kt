@@ -350,10 +350,15 @@ https://amg00378-amg00378c4-freelivesports-emea-5637.playouts.now.amagi.tv/playl
     /**
      * Listes fournies par l'appli seulement (jamais les listes, serveurs et liens ajoutés par
      * l'utilisateur, demande de l'auteur du 29/12/2026) : chaînes religieuses autres que l'islam,
-     * chaînes des USA et du Canada hors sport et cinéma, chaînes d'information, cachées.
+     * chaînes des USA et du Canada hors sport et cinéma, chaînes d'information (sauf Algérie), Pluto TV, cachées.
      */
+    /** Pluto TV : toutes ses chaînes cachées dans les listes fournies (demande de l'auteur, 29/12/2026). */
+    fun isPluto(c: Channel): Boolean =
+        c.name.contains("pluto", ignoreCase = true) || c.group.contains("pluto", ignoreCase = true) ||
+            host(c.url).let { it == "pluto.tv" || it.endsWith(".pluto.tv") } || c.tvgId.contains("pluto", ignoreCase = true)
+
     fun trimProvided(list: List<Channel>): List<Channel> =
-        list.filterNot { Religion.isOtherFaith(it) || NorthAmerica.isHidden(it) || News.isHidden(it) }
+        list.filterNot { Religion.isOtherFaith(it) || NorthAmerica.isHidden(it) || News.isHidden(it) || isPluto(it) }
 
     fun cleanUp(list: List<Channel>): List<Channel> =
         oneLanguageEach(onlyOneBfm(trimProvided(noAdult(list))).filterNot(::isPaid))

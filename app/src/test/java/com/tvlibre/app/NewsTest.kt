@@ -20,6 +20,7 @@ class NewsTest {
             ch("MBC 1"), ch("Echorouk TV", "Algérie"), ch("Ennahar TV", "Algérie", "EnnaharTV.dz"),
             ch("Al Jazeera Documentary", "Documentaires"), ch("Arte"), ch("TV5 Monde"),
         ).forEach { assertFalse(it.toString(), News.isHidden(it)) }
+        assertTrue(Playlists.trimProvided(listOf(ch("Pluto TV Films", "Movies"), Channel("X", "https://service-stitcher.clusters.pluto.tv/v1/x.m3u8"))).isEmpty())
         assertFalse(Playlists.isAdult(ch("France 24"))) // listes de l'utilisateur : jamais touchées
     }
 }

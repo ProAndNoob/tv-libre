@@ -8,8 +8,8 @@ package com.tvlibre.app
  * l'utilisateur non plus.
  */
 object News {
-    /** Chaînes d'info algériennes gardées (en attente de l'avis de l'auteur). */
-    var keepAlgeria = true
+    /** Chaînes d'info algériennes gardées (« Les informations algérienne gardez-les », 29/12/2026). */
+    const val keepAlgeria = true
 
     private val group = Regex("""(^|\W)(news|info|infos|information|actualit[ée]s?|noticias|nachrichten|أخبار|اخبار|إخبارية|اخبارية)(\W|$)""", RegexOption.IGNORE_CASE)
     private val name = Regex(
