@@ -68,6 +68,8 @@ class ProActivity : AppCompatActivity() {
             "Sport|https://iptv-org.github.io/iptv/categories/sports.m3u"
         /** Listes ajoutées toutes seules chez tout le monde (fichier du dépôt : d'autres arrivent sans mise à jour). */
         /** var : les tests la remplacent (pas d'Internet). */
+        /** Vérification des chaînes mortes en arrière-plan (les tests la coupent : adresses fictives). */
+        @JvmStatic var deadCheck = true
         @JvmStatic var autoUrl = "https://raw.githubusercontent.com/ProAndNoob/tv-libre/main/playlists/automatique.txt"
         private const val IPTV_ORG = "https://iptv-org.github.io/iptv/"
         /** Sans Internet vers GitHub : les mêmes listes (arabe, français, anglais, kabyle, sport). */
@@ -1535,7 +1537,7 @@ class ProActivity : AppCompatActivity() {
      * masquées, celles qui reviennent sont remises.
      */
     private fun startDeadCheck() {
-        if (!store.hideDead || deadJob?.isActive == true || isFinishing) return
+        if (!deadCheck || !store.hideDead || deadJob?.isActive == true || isFinishing) return
         val now0 = System.currentTimeMillis()
         val todo = LinkedHashMap<String, MutableList<String>>()
         val seenUrl = HashSet<String>()
@@ -1827,7 +1829,7 @@ class ProActivity : AppCompatActivity() {
 
     internal fun groupMenu(g: String) {
         if (g == SEARCH) { search(); return }
-        if (g == ALL || g == RECENTS) { dialog(label(g), listOf("📅 Guide TV de ce groupe" to { openGuide() })); return }
+        if (g == ALL || g == RECENTS || g.startsWith(SERVER)) { dialog(label(g), listOf("📅 Guide TV de ce groupe" to { openGuide() })); return }
         if (g in ProCinema.KEYS) {
             if (ProCinemaUser.CAN_ADD) dialog(label(g), listOf("➕ Ajouter un lien" to { addCinemaLink(g) }))
             return
