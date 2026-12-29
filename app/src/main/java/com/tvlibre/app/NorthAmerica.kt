@@ -16,7 +16,7 @@ object NorthAmerica {
     private val vodGroup = Regex("""film|movie|cin[ée]ma|vod|s[ée]rie|أفلام|فيلم|مسلسل""", RegexOption.IGNORE_CASE)
 
     private val movies = Regex(
-        """movie|film|cin[ée]ma|cinema|\bhbo\b|cinemax|showtime|starz|\bamc\b|\btcm\b|\bepix\b|\bmgm\b|hallmark|lifetime\s*movie|\bfxm\b|super\s*[ée]cran|crave|hollywood|western|thriller|action\b|horror|\bscreen\b""",
+        """movie|film|cin[ée]ma|cinema|\bhbo\b|cinemax|showtime|starz|\bamc\b|\btcm\b|\bepix\b|\bmgm\b|hallmark|lifetime\s*movie|\bfxm\b|super\s*[ée]cran|crave|hollywood|western|thriller|horror|\bscreen\b""",
         RegexOption.IGNORE_CASE,
     )
 
