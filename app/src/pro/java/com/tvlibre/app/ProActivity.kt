@@ -1158,20 +1158,24 @@ class ProActivity : AppCompatActivity() {
         val names = HashMap<String, String>() // nom brut -> nom propre (peu de groupes, beaucoup de chaînes)
         val keyCache = HashMap<String, String>()
         var count = 0
-        for (list in input) for (c in list) {
+        // Les [mine].size premières listes sont les miennes (serveurs, liens, fichiers que j'ai ajoutés) :
+        // jamais masquées (ni « morte », ni doublon) ; seules les listes fournies par l'appli le sont.
+        val myLists = mine.size
+        for ((li, list) in input.withIndex()) for (c in list) {
+            val own = li < myLists
             // Un rangement plus récent a commencé : celui-ci s'arrête (pas deux copies en mémoire).
             if ((++count and 4095) == 0 && !alive()) return null
             if (!seen.add(c.url)) continue
             if (Playlists.isAdult(c)) continue // interdit partout, même dans les listes ajoutées
             // Chaîne qui ne marche pas : masquée (pas effacée) ; une autre copie qui marche prend sa place.
-            if (dead.isNotEmpty() && c.url in dead) continue
+            if (!own && dead.isNotEmpty() && c.url in dead) continue
             if (hiddenCh.isNotEmpty() && Playlists.channelKey(c) in hiddenCh) continue
             val kind = ProGroups.kind(c)
             if (hideDup && kind == ProGroups.Kind.LIVE) {
                 val dk = ProGroups.dupKey(c.name)
                 if (dk.isNotEmpty()) {
                     val kept = firstOf.putIfAbsent(dk, c.url)
-                    if (kept != null) { backups.getOrPut(kept) { mutableListOf() } += c.url; dupOf[c.url] = kept; continue }
+                    if (kept != null && !own) { backups.getOrPut(kept) { mutableListOf() } += c.url; dupOf[c.url] = kept; continue }
                 }
             }
             val raw = c.group.ifBlank { "Autres" }
@@ -1224,7 +1228,7 @@ class ProActivity : AppCompatActivity() {
         for ((key, list) in mine) {
             if (!alive()) return null
             val l = list.filter { c ->
-                ProGroups.kind(c) == ProGroups.Kind.LIVE && !Playlists.isAdult(c) && c.url !in dead &&
+                ProGroups.kind(c) == ProGroups.Kind.LIVE && !Playlists.isAdult(c) &&
                     (hiddenCh.isEmpty() || Playlists.channelKey(c) !in hiddenCh)
             }.distinctBy { it.url }
             servers[key] = l
@@ -1531,7 +1535,7 @@ class ProActivity : AppCompatActivity() {
     private fun watchingFull() = engine.channel != null && listPanel.visibility != View.VISIBLE && menuPanel.visibility != View.VISIBLE
 
     /**
-     * Vérifie en arrière-plan les chaînes en direct de toutes les playlists, depuis la connexion
+     * Vérifie en arrière-plan les chaînes en direct des listes fournies par l'appli, depuis la connexion
      * de l'appareil : un serveur à la fois par machine (pas deux connexions sur un même compte),
      * trois machines à la fois, pause pendant qu'on regarde en plein écran. Les mortes sont
      * masquées, celles qui reviennent sont remises.
@@ -1540,8 +1544,10 @@ class ProActivity : AppCompatActivity() {
         if (!deadCheck || !store.hideDead || deadJob?.isActive == true || isFinishing) return
         val now0 = System.currentTimeMillis()
         val todo = LinkedHashMap<String, MutableList<String>>()
+        // Mes listes (serveurs, liens, fichiers ajoutés) ne sont jamais vérifiées ni masquées.
         val seenUrl = HashSet<String>()
-        for (p in store.playlists.filter { it.enabled }.sortedBy { if (store.isProvided(it)) 1 else 0 }) for (c in lists[p.id].orEmpty()) {
+        for (p in store.playlists) if (!store.isProvided(p)) lists[p.id]?.forEach { seenUrl.add(it.url) }
+        for (p in store.playlists.filter { it.enabled && store.isProvided(it) }) for (c in lists[p.id].orEmpty()) {
             if (!seenUrl.add(c.url) || !DeadChannels.due(c.url, now0)) continue
             if (ProGroups.kind(c) != ProGroups.Kind.LIVE || StreamUrl.isVod(c.url) || Playlists.isAdult(c)) continue
             todo.getOrPut(DeadChannels.host(c.url)) { mutableListOf() } += c.url
@@ -2721,7 +2727,7 @@ class ProActivity : AppCompatActivity() {
         ) }),
         ProSettings.Section(R.drawable.ic_s_groups, "Chaînes et groupes", ProSettings.Page("Chaînes et groupes") { listOf(
             ProSettings.Entry(R.drawable.ic_s_tidy, "Rangement automatique", if (store.tidy) "Groupes fusionnés et rangés, chaînes par nom" else "Ordre des serveurs", toggle = store.tidy) { store.tidy = !store.tidy; refreshAll() },
-            ProSettings.Entry(R.drawable.ic_s_warn, "Masquer les chaînes qui ne marchent pas", "Vérifiées toutes seules ; remises dès qu'elles remarchent. ${DeadChannels.deadCount()} masquée(s)", toggle = store.hideDead) {
+            ProSettings.Entry(R.drawable.ic_s_warn, "Masquer les chaînes qui ne marchent pas", "Listes gratuites de l'appli seulement (vos serveurs restent tels quels). ${DeadChannels.deadCount()} masquée(s)", toggle = store.hideDead) {
                 store.hideDead = !store.hideDead; refreshAll(); startDeadCheck()
             },
             ProSettings.Entry(R.drawable.ic_s_update, "Revérifier toutes les chaînes", "Remet toutes les chaînes, puis masque de nouveau celles qui ne marchent pas") {
