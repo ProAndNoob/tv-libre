@@ -1225,7 +1225,12 @@ class ProActivity : AppCompatActivity() {
     internal fun refreshAll(after: () -> Unit = {}) {
         // Listes fournies : religions autres que l'islam, USA/Canada hors sport cachés. Listes de l'utilisateur : intactes.
         val raw = store.playlists.filter { it.enabled }.map { ProStore.isProvided(it) to lists[it.id].orEmpty() }
-        fun input() = raw.map { (provided, l) -> if (provided) Playlists.trimProvided(l) else l }
+        // Sport en plusieurs langues (toutes les listes) : seulement FR et EN (et arabe) affichés.
+        fun input(): List<List<Channel>> {
+            val lists = raw.map { (provided, l) -> if (provided) Playlists.trimProvided(l) else l }
+            val extra = SportLanguages.extras(lists.flatten())
+            return if (extra.isEmpty()) lists else lists.map { l -> l.filterNot { it in extra } }
+        }
         val hiddenCh = prefs.notShown
         val order = store.groupOrder
         val hiddenG = store.hiddenGroups
